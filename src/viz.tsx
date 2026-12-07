@@ -1,8 +1,8 @@
 import { useState, type CSSProperties } from 'react';
-import { fmtClock, SEVERITY_LABEL, SEVERITY_ORDER, slaOf, useCountUp, useWidth } from './lib';
+import { fmtClock, SLA_BANDS, slaBand, slaOf, useCountUp } from './lib';
 import { eventWave, hourlyLoad } from './mock';
 import { useStore } from './store';
-import type { Customer, Incident, Severity } from './types';
+import type { Customer, Incident } from './types';
 
 export function CountUp({ value, decimals = 0 }: { value: number; decimals?: number }) {
   const shown = useCountUp(value);
@@ -19,155 +19,63 @@ export function HeroAmbient({ children }: { children?: React.ReactNode }) {
   );
 }
 
-/* ---------- Runway: every open case, flying towards its deadline ---------- */
+/* ---------- Bands: the case list's four SLA groups as one bar, and who is at risk ---------- */
 
-const MAX_MINUTES = 4320;
-const TICKS = [
-  { min: 15, label: '15 นาที' },
-  { min: 60, label: '1 ชม.' },
-  { min: 240, label: '4 ชม.' },
-  { min: 1440, label: '1 วัน' },
-];
-const DOT_SIZE: Record<Severity, number> = { critical: 16, high: 13, medium: 10, low: 8 };
-const LANE_HEIGHT = 26;
-const AXIS_HEIGHT = 22;
-const LEFT = 44;
-const RIGHT = 12;
-/* Rows stay this many however many customers there are: the riskiest get a row each, the rest share the last one. */
-const MAX_ROWS = 6;
+const BAND_CLASS = ['is-bad', 'is-warn', 'is-ok', 'is-paused'];
+/* Names stay on one or two lines however many customers are at risk. */
+const MAX_NAMES = 5;
 
-export function SlaRunway({ incidents, customers, now }: { incidents: Incident[]; customers: Customer[]; now: number }) {
-  const [ref, width] = useWidth<HTMLDivElement>(640);
-  const [hovered, setHovered] = useState<string | null>(null);
+export function SlaBands({ incidents, customers, now }: { incidents: Incident[]; customers: Customer[]; now: number }) {
   const { setScope } = useStore();
   const open = incidents.filter((i) => i.status !== 'closed');
 
-  /* Riskiest first: most cases past SLA, then the case closest to its deadline. */
-  const risk = new Map(
-    customers.map((c) => {
-      const states = open.filter((i) => i.customerId === c.id).map((i) => slaOf(i, c, now));
-      return [c.id, { count: states.length, breached: states.filter((s) => s.remaining <= 0).length, nearest: Math.min(Infinity, ...states.filter((s) => !s.paused).map((s) => s.remaining)) }];
-    }),
-  );
-  const ranked = customers
-    .filter((c) => (risk.get(c.id)?.count ?? 0) > 0)
-    .sort((a, b) => {
-      const ra = risk.get(a.id)!;
-      const rb = risk.get(b.id)!;
-      return rb.breached - ra.breached || (ra.nearest === rb.nearest ? 0 : ra.nearest < rb.nearest ? -1 : 1);
-    });
-  const lanes = ranked.length > MAX_ROWS ? ranked.slice(0, MAX_ROWS - 1) : ranked;
-  const rest = ranked.slice(lanes.length);
-  const laneOf = (customer: Customer) => (lanes.includes(customer) ? lanes.indexOf(customer) : lanes.length);
-  const laneCount = lanes.length + (rest.length ? 1 : 0);
-  const plot = Math.max(120, width - LEFT - RIGHT);
-  const breachZone = plot * 0.14;
-  const deadline = LEFT + breachZone;
-
-  const xOf = (remaining: number) => {
-    const minutes = remaining / 60000;
-    if (minutes <= 0) return deadline - Math.min(1, -minutes / 60) * (breachZone - 10);
-    return deadline + (Math.log1p(Math.min(minutes, MAX_MINUTES)) / Math.log1p(MAX_MINUTES)) * (plot - breachZone);
-  };
-
-  const items = open
-    .map((inc, index) => {
-      const customer = customers.find((c) => c.id === inc.customerId) as Customer | undefined;
-      if (!customer) return null;
-      const s = slaOf(inc, customer, now);
-      const lane = laneOf(customer);
-      return { inc, customer, s, x: xOf(s.remaining), y: lane * LANE_HEIGHT + LANE_HEIGHT / 2 + ((index % 3) - 1) * 5, breached: s.remaining <= 0, lane };
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    /* Critical is drawn last, so it is never hidden behind a quieter case. */
-    .sort((a, b) => SEVERITY_ORDER.indexOf(b.inc.severity) - SEVERITY_ORDER.indexOf(a.inc.severity));
-
-  const plotHeight = laneCount * LANE_HEIGHT;
-  const active = items.find((i) => i.inc.id === hovered);
-  const restNames = rest.map((c) => c.code).join(', ');
+  const rows = customers.map((customer) => {
+    const counts = [0, 0, 0, 0];
+    for (const inc of open) if (inc.customerId === customer.id) counts[slaBand(slaOf(inc, customer, now))] += 1;
+    return { customer, counts, risk: counts[0] + counts[1] };
+  });
+  const totals = SLA_BANDS.map((_, band) => rows.reduce((sum, r) => sum + r.counts[band], 0));
+  /* Riskiest first: most cases past SLA, then most near it. */
+  const atRisk = rows.filter((r) => r.risk > 0).sort((a, b) => b.counts[0] - a.counts[0] || b.counts[1] - a.counts[1]);
+  const named = atRisk.slice(0, MAX_NAMES);
+  const rest = atRisk.slice(MAX_NAMES);
 
   return (
-    <div className="rw" ref={ref}>
-      <div className="rw-head">
-        <span className="rw-title">
-          รันเวย์ SLA
-          {rest.length > 0 && (
-            <span className="rw-note">
-              {lanes.length} ลูกค้าที่เสี่ยงที่สุด · อีก {rest.length} รายรวมในแถวล่าง
-            </span>
+    <div className="sb">
+      {/* The same words and order as the groups in the list below, each with its count. */}
+      <div className="sb-key">
+        {SLA_BANDS.map((b, band) => (
+          <span key={b.label}>
+            <i className={BAND_CLASS[band]} />
+            {b.label} <b>{totals[band]}</b>
+          </span>
+        ))}
+      </div>
+      {open.length > 0 ? (
+        <span className="sb-bar" aria-hidden="true">
+          {totals.map((n, band) => n > 0 && <i key={band} className={BAND_CLASS[band]} style={{ flexGrow: n }} title={`${SLA_BANDS[band].label} ${n} เคส`} />)}
+        </span>
+      ) : (
+        <span className="sb-empty">ไม่มีเคสที่เปิดอยู่</span>
+      )}
+      {/* With one customer in view there is nobody to name. */}
+      {customers.length > 1 && open.length > 0 && (
+        <div className="sb-who">
+          {atRisk.length === 0 ? (
+            <span>ไม่มีลูกค้าที่เสี่ยง SLA</span>
+          ) : (
+            <>
+              <span>ลูกค้าที่เสี่ยง SLA</span>
+              {named.map((r) => (
+                <button key={r.customer.id} title={`ดูเฉพาะ ${r.customer.name}`} onClick={() => setScope([r.customer.id])}>
+                  {r.customer.name} <b className={r.counts[0] ? 'is-bad' : 'is-warn'}>{r.risk}</b>
+                </button>
+              ))}
+              {rest.length > 0 && <span title={rest.map((r) => `${r.customer.name} ${r.risk}`).join(', ')}>อีก {rest.length} ราย</span>}
+            </>
           )}
-        </span>
-        <span className="rw-legend">
-          {SEVERITY_ORDER.map((s) => (
-            <span key={s}>
-              <i className={`sev-dot sev-${s}`} />
-              {SEVERITY_LABEL[s]}
-            </span>
-          ))}
-          <span>
-            <i className="rw-legend-paused" />
-            หยุดนับ
-          </span>
-        </span>
-      </div>
-      <div className="rw-plot" style={{ height: plotHeight + AXIS_HEIGHT }}>
-        <span className="rw-breach" style={{ left: LEFT, width: breachZone, height: plotHeight }} />
-        {lanes.map((c, i) => (
-          <span className="rw-lane" key={c.id} style={{ top: i * LANE_HEIGHT, height: LANE_HEIGHT }}>
-            <button className="rw-lane-label" title={`ดูเฉพาะ ${c.name}`} aria-label={`ดูเฉพาะ ${c.name}`} onClick={() => setScope([c.id])}>
-              {c.code}
-            </button>
-          </span>
-        ))}
-        {rest.length > 0 && (
-          <span className="rw-lane rw-lane-rest" style={{ top: lanes.length * LANE_HEIGHT, height: LANE_HEIGHT }}>
-            <span className="rw-lane-label" title={`อีก ${rest.length} ลูกค้า: ${restNames}`}>
-              +{rest.length}
-              <span className="visually-hidden"> ลูกค้า {restNames}</span>
-            </span>
-          </span>
-        )}
-        {TICKS.map((t) => (
-          <span key={t.min}>
-            <span className="rw-tick" style={{ left: xOf(t.min * 60000), height: plotHeight }} />
-            <span className="rw-axis" style={{ left: xOf(t.min * 60000) }}>
-              {t.label}
-            </span>
-          </span>
-        ))}
-        <span className="rw-deadline" style={{ left: deadline, height: plotHeight }} />
-        <span className="rw-axis rw-axis-deadline" style={{ left: deadline }}>
-          หมดเวลา
-        </span>
-
-        {items.map((item, index) => {
-          const size = DOT_SIZE[item.inc.severity];
-          return (
-            <a
-              key={item.inc.id}
-              href={`#/case/${item.inc.id}`}
-              className={`rw-dot rw-sev-${item.inc.severity} ${item.breached ? 'is-breached' : ''} ${item.s.paused ? 'is-paused' : ''}`}
-              style={{ transform: `translate3d(${item.x}px, ${item.y}px, 0)`, '--d': `${size}px`, '--i': index } as CSSProperties}
-              aria-label={`${item.inc.title} ${item.customer.name} ${item.breached ? 'เกิน' : 'เหลือ'} ${fmtClock(item.s.remaining)}`}
-              onMouseEnter={() => setHovered(item.inc.id)}
-              onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(item.inc.id)}
-              onBlur={() => setHovered(null)}
-            >
-              <i />
-            </a>
-          );
-        })}
-
-        {active && (
-          <div className={`rw-tip ${active.lane === 0 ? 'is-below' : ''}`} style={{ left: Math.max(96, Math.min(width - 96, active.x)), top: active.y }}>
-            <b>{active.inc.title}</b>
-            <span className="sub">
-              {active.customer.code} · {SEVERITY_LABEL[active.inc.severity]} · {active.s.paused ? 'หยุดนับ' : active.breached ? 'เกิน' : 'เหลือ'} {fmtClock(active.s.remaining)}
-            </span>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -175,37 +83,44 @@ export function SlaRunway({ incidents, customers, now }: { incidents: Incident[]
 /* ---------- Dial: how much of the clock is left on this case ---------- */
 
 const TICK_ANGLES = Array.from({ length: 60 }, (_, i) => i * 6);
+/* Length of one tick plus its gap on the paused ring, in the dial's own units. */
+const PAUSE_STEP = 8;
 
 export function SlaDial({ inc, customer, now }: { inc: Incident; customer: Customer; now: number }) {
   const s = slaOf(inc, customer, now);
   const done = s.phase === 'done';
   const breached = !done && s.remaining <= 0;
+  const paused = s.paused && !breached;
   const phase = s.phase === 'mttd' ? 'MTTD' : 'MTTR';
-  const tone = done ? 'done' : s.paused && !breached ? 'paused' : s.level;
+  const tone = done ? 'done' : paused ? 'paused' : s.level;
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
   const fraction = done || breached ? 1 : s.pct;
   const time = done ? 'ปิดแล้ว' : `${breached ? '+' : ''}${fmtClock(s.remaining)}`;
-  const label = done ? 'SLA' : s.paused ? 'หยุดนับ' : breached ? `เกิน ${phase}` : `${phase} เหลือ`;
+  /* The label names the clock the figure belongs to; a closed case says how MTTR ended. */
+  const label = done ? `MTTR ${s.remaining >= 0 ? 'ทันเวลา' : 'เกินเป้า'}` : paused ? `${phase} หยุดนับ` : breached ? `เกิน ${phase}` : `${phase} เหลือ`;
+  const spoken = done ? `${time} ${label}` : paused ? `${label} เหลือ ${time}` : `${label} ${time}`;
+  /* A paused clock draws its remaining time as separate ticks, the way the paused band is hatched. */
+  const ticks = Math.floor((fraction * circumference) / PAUSE_STEP);
+  const dash = paused ? `${`${PAUSE_STEP / 2} `.repeat(ticks * 2)}0 ${circumference}` : circumference;
+  const size = time.length > 8 ? 'is-long' : time.length === 8 ? 'is-mid' : '';
 
   return (
-    <div className={`dial dial-${tone}`} role="img" aria-label={`${label} ${time}`}>
+    <div className={`dial dial-${tone}`} role="img" aria-label={spoken}>
       <svg viewBox="0 0 136 136" aria-hidden="true">
         {TICK_ANGLES.map((angle) => (
           <line key={angle} x1="68" y1={angle % 30 === 0 ? 2 : 4} x2="68" y2="7" className={angle % 30 === 0 ? 'dial-tick dial-tick-major' : 'dial-tick'} transform={`rotate(${angle} 68 68)`} />
         ))}
         <circle cx="68" cy="68" r={radius} className="dial-track" />
-        <circle cx="68" cy="68" r={radius} className="dial-arc" style={{ strokeDasharray: circumference, strokeDashoffset: circumference * (1 - fraction) }} transform="rotate(-90 68 68)" />
+        <circle cx="68" cy="68" r={radius} className="dial-arc" style={{ strokeDasharray: dash, strokeDashoffset: paused ? 0 : circumference * (1 - fraction) }} transform="rotate(-90 68 68)" />
       </svg>
       <div className="dial-center">
-        <span className={`dial-time ${time.length > 8 ? 'is-long' : ''}`}>{time}</span>
+        <span className={`dial-time ${size}`}>{time}</span>
         <span className="dial-label">{label}</span>
       </div>
     </div>
   );
 }
-
-/* ---------- Waveform: the burst of events that led to this case ---------- */
 
 export function EventWave({ id }: { id: string }) {
   const bars = eventWave(id);
@@ -219,6 +134,9 @@ export function EventWave({ id }: { id: string }) {
 }
 
 /* ---------- Pressure map: when each customer was busiest over the last day ---------- */
+
+/* Rows stay this many however many customers there are: the busiest get a row each, the rest share the last one. */
+const MAX_ROWS = 6;
 
 interface PressureRow {
   key: string;

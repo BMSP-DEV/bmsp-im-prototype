@@ -57,6 +57,12 @@ export function fmtDate(ts: number): string {
   return `${pad(d.getDate())} ${THAI_MONTHS[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`;
 }
 
+/* Day and month only, for the ends of a short time axis. */
+export function fmtDayMonth(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getDate()} ${THAI_MONTHS[d.getMonth()]}`;
+}
+
 export function fmtDateTime(ts: number): string {
   return `${fmtDate(ts)} ${fmtTime(ts)}`;
 }
@@ -92,7 +98,7 @@ export function smoothPath(xy: [number, number][]): string {
   return d;
 }
 
-export function useWidth<T extends HTMLElement>(initial: number): [RefObject<T>, number] {
+export function useWidth<T extends HTMLElement>(initial: number): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(initial);
   useLayoutEffect(() => {
@@ -107,7 +113,7 @@ export function useWidth<T extends HTMLElement>(initial: number): [RefObject<T>,
 }
 
 /* Height of a box whose size comes from the layout, so a chart can fill the room it is given. */
-export function useHeight<T extends HTMLElement>(initial: number): [RefObject<T>, number] {
+export function useHeight<T extends HTMLElement>(initial: number): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [height, setHeight] = useState(initial);
   useLayoutEffect(() => {
@@ -180,6 +186,16 @@ export function slaBand(s: SlaState): number {
   if (s.level === 'bad') return 0;
   if (s.paused) return 3;
   return s.level === 'warn' ? 1 : 2;
+}
+
+/* A customer's open cases in words, in the bands' own names: what a screen reader says on the rows of
+   the customer menu and of the queue's customer filter. A count of zero is left out, not read as "0". */
+export function slaRiskText(breached: number, near: number, open: number): string {
+  if (!open) return 'ไม่มีเคสเปิดอยู่';
+  const risk: string[] = [];
+  if (breached) risk.push(`${SLA_BANDS[0].label} ${breached} เคส`);
+  if (near) risk.push(`${SLA_BANDS[1].label} ${near} เคส`);
+  return [...(risk.length ? risk : ['ไม่มีเคสเสี่ยง SLA']), `เปิดอยู่ ${open} เคส`].join(' · ');
 }
 
 /* ---------- Hooks ---------- */
@@ -316,8 +332,9 @@ export function isTyping(e: KeyboardEvent): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+/* A sheet, dialog, menu or popover is open: letter shortcuts wait until it closes. */
 export function hasOpenLayer(): boolean {
-  return document.querySelector('.sheet-layer') !== null;
+  return document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [data-slot="popover-content"]') !== null;
 }
 
 /* ---------- Export: all fields, with a BOM so Excel keeps Thai text intact ---------- */

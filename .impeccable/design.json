@@ -1,0 +1,828 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T08:43:55.549Z",
+  "title": "Design System: IM2",
+  "extensions": {
+    "colorMeta": {
+      "signal-blue": {
+        "role": "primary",
+        "displayName": "Signal Blue",
+        "canonical": "#7db3ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.063 257.0)",
+          "oklch(26.4% 0.096 257.0)",
+          "oklch(37.9% 0.117 257.0)",
+          "oklch(49.3% 0.124 257.0)",
+          "oklch(60.7% 0.118 257.0)",
+          "oklch(72.1% 0.100 257.0)",
+          "oklch(83.6% 0.068 257.0)",
+          "oklch(95.0% 0.024 257.0)"
+        ]
+      },
+      "signal-blue-light": {
+        "role": "primary",
+        "displayName": "Signal Blue (light theme)",
+        "canonical": "#1d5fd1",
+        "tonalRamp": [
+          "oklch(15.0% 0.096 260.8)",
+          "oklch(26.4% 0.146 260.8)",
+          "oklch(37.9% 0.177 260.8)",
+          "oklch(49.3% 0.188 260.8)",
+          "oklch(60.7% 0.180 260.8)",
+          "oklch(72.1% 0.151 260.8)",
+          "oklch(83.6% 0.103 260.8)",
+          "oklch(95.0% 0.036 260.8)"
+        ]
+      },
+      "signal-blue-wash": {
+        "role": "primary",
+        "displayName": "Signal Blue Wash",
+        "canonical": "rgba(125, 179, 255, 0.14)",
+        "tonalRamp": [
+          "oklch(15.0% 0.063 257.0)",
+          "oklch(26.4% 0.096 257.0)",
+          "oklch(37.9% 0.117 257.0)",
+          "oklch(49.3% 0.124 257.0)",
+          "oklch(60.7% 0.118 257.0)",
+          "oklch(72.1% 0.100 257.0)",
+          "oklch(83.6% 0.068 257.0)",
+          "oklch(95.0% 0.024 257.0)"
+        ]
+      },
+      "signal-blue-wash-light": {
+        "role": "primary",
+        "displayName": "Signal Blue Wash (light theme)",
+        "canonical": "#e6eefb",
+        "tonalRamp": [
+          "oklch(15.0% 0.010 260.2)",
+          "oklch(26.4% 0.015 260.2)",
+          "oklch(37.9% 0.018 260.2)",
+          "oklch(49.3% 0.020 260.2)",
+          "oklch(60.7% 0.019 260.2)",
+          "oklch(72.1% 0.016 260.2)",
+          "oklch(83.6% 0.011 260.2)",
+          "oklch(95.0% 0.004 260.2)"
+        ]
+      },
+      "midnight-navy": {
+        "role": "secondary",
+        "displayName": "Midnight Navy",
+        "canonical": "#141c30",
+        "tonalRamp": [
+          "oklch(15.0% 0.021 266.7)",
+          "oklch(26.4% 0.032 266.7)",
+          "oklch(37.9% 0.038 266.7)",
+          "oklch(49.3% 0.041 266.7)",
+          "oklch(60.7% 0.039 266.7)",
+          "oklch(72.1% 0.033 266.7)",
+          "oklch(83.6% 0.022 266.7)",
+          "oklch(95.0% 0.008 266.7)"
+        ]
+      },
+      "summary-blue": {
+        "role": "secondary",
+        "displayName": "Summary Blue",
+        "canonical": "#8fc0ff",
+        "tonalRamp": [
+          "oklch(15.0% 0.053 255.0)",
+          "oklch(26.4% 0.081 255.0)",
+          "oklch(37.9% 0.098 255.0)",
+          "oklch(49.3% 0.104 255.0)",
+          "oklch(60.7% 0.099 255.0)",
+          "oklch(72.1% 0.084 255.0)",
+          "oklch(83.6% 0.057 255.0)",
+          "oklch(95.0% 0.020 255.0)"
+        ]
+      },
+      "ink-ground": {
+        "role": "neutral",
+        "displayName": "Ink Ground",
+        "canonical": "#0b0d14",
+        "tonalRamp": [
+          "oklch(15.0% 0.008 272.2)",
+          "oklch(26.4% 0.012 272.2)",
+          "oklch(37.9% 0.014 272.2)",
+          "oklch(49.3% 0.015 272.2)",
+          "oklch(60.7% 0.015 272.2)",
+          "oklch(72.1% 0.012 272.2)",
+          "oklch(83.6% 0.008 272.2)",
+          "oklch(95.0% 0.003 272.2)"
+        ]
+      },
+      "ink-surface": {
+        "role": "neutral",
+        "displayName": "Ink Surface",
+        "canonical": "#141821",
+        "tonalRamp": [
+          "oklch(15.0% 0.010 266.1)",
+          "oklch(26.4% 0.015 266.1)",
+          "oklch(37.9% 0.018 266.1)",
+          "oklch(49.3% 0.019 266.1)",
+          "oklch(60.7% 0.018 266.1)",
+          "oklch(72.1% 0.015 266.1)",
+          "oklch(83.6% 0.010 266.1)",
+          "oklch(95.0% 0.004 266.1)"
+        ]
+      },
+      "ink-surface-hover": {
+        "role": "neutral",
+        "displayName": "Ink Surface Hover",
+        "canonical": "#191e29",
+        "tonalRamp": [
+          "oklch(15.0% 0.012 265.6)",
+          "oklch(26.4% 0.018 265.6)",
+          "oklch(37.9% 0.021 265.6)",
+          "oklch(49.3% 0.023 265.6)",
+          "oklch(60.7% 0.022 265.6)",
+          "oklch(72.1% 0.018 265.6)",
+          "oklch(83.6% 0.012 265.6)",
+          "oklch(95.0% 0.004 265.6)"
+        ]
+      },
+      "ink-raised": {
+        "role": "neutral",
+        "displayName": "Ink Raised",
+        "canonical": "#1f2531",
+        "tonalRamp": [
+          "oklch(15.0% 0.012 264.0)",
+          "oklch(26.4% 0.019 264.0)",
+          "oklch(37.9% 0.023 264.0)",
+          "oklch(49.3% 0.024 264.0)",
+          "oklch(60.7% 0.023 264.0)",
+          "oklch(72.1% 0.019 264.0)",
+          "oklch(83.6% 0.013 264.0)",
+          "oklch(95.0% 0.005 264.0)"
+        ]
+      },
+      "ink-line": {
+        "role": "neutral",
+        "displayName": "Ink Line",
+        "canonical": "rgba(238, 240, 245, 0.12)",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 268.5)",
+          "oklch(26.4% 0.005 268.5)",
+          "oklch(37.9% 0.007 268.5)",
+          "oklch(49.3% 0.007 268.5)",
+          "oklch(60.7% 0.007 268.5)",
+          "oklch(72.1% 0.006 268.5)",
+          "oklch(83.6% 0.004 268.5)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "ink-line-strong": {
+        "role": "neutral",
+        "displayName": "Ink Line Strong",
+        "canonical": "rgba(238, 240, 245, 0.28)",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 268.5)",
+          "oklch(26.4% 0.005 268.5)",
+          "oklch(37.9% 0.007 268.5)",
+          "oklch(49.3% 0.007 268.5)",
+          "oklch(60.7% 0.007 268.5)",
+          "oklch(72.1% 0.006 268.5)",
+          "oklch(83.6% 0.004 268.5)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "frost-text": {
+        "role": "neutral",
+        "displayName": "Frost Text",
+        "canonical": "#eef0f5",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 268.5)",
+          "oklch(26.4% 0.005 268.5)",
+          "oklch(37.9% 0.007 268.5)",
+          "oklch(49.3% 0.007 268.5)",
+          "oklch(60.7% 0.007 268.5)",
+          "oklch(72.1% 0.006 268.5)",
+          "oklch(83.6% 0.004 268.5)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "mist-text": {
+        "role": "neutral",
+        "displayName": "Mist Text",
+        "canonical": "#a3a9b8",
+        "tonalRamp": [
+          "oklch(15.0% 0.012 268.4)",
+          "oklch(26.4% 0.018 268.4)",
+          "oklch(37.9% 0.021 268.4)",
+          "oklch(49.3% 0.023 268.4)",
+          "oklch(60.7% 0.022 268.4)",
+          "oklch(72.1% 0.018 268.4)",
+          "oklch(83.6% 0.012 268.4)",
+          "oklch(95.0% 0.004 268.4)"
+        ]
+      },
+      "slate-text": {
+        "role": "neutral",
+        "displayName": "Slate Text",
+        "canonical": "#8a92a5",
+        "tonalRamp": [
+          "oklch(15.0% 0.015 267.4)",
+          "oklch(26.4% 0.023 267.4)",
+          "oklch(37.9% 0.028 267.4)",
+          "oklch(49.3% 0.030 267.4)",
+          "oklch(60.7% 0.028 267.4)",
+          "oklch(72.1% 0.024 267.4)",
+          "oklch(83.6% 0.016 267.4)",
+          "oklch(95.0% 0.006 267.4)"
+        ]
+      },
+      "paper-ground": {
+        "role": "neutral",
+        "displayName": "Paper Ground",
+        "canonical": "#f5f7fa",
+        "tonalRamp": [
+          "oklch(15.0% 0.002 258.3)",
+          "oklch(26.4% 0.004 258.3)",
+          "oklch(37.9% 0.004 258.3)",
+          "oklch(49.3% 0.005 258.3)",
+          "oklch(60.7% 0.004 258.3)",
+          "oklch(72.1% 0.004 258.3)",
+          "oklch(83.6% 0.002 258.3)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "paper-surface": {
+        "role": "neutral",
+        "displayName": "Paper Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 0)",
+          "oklch(26.4% 0.000 0)",
+          "oklch(37.9% 0.000 0)",
+          "oklch(49.3% 0.000 0)",
+          "oklch(60.7% 0.000 0)",
+          "oklch(72.1% 0.000 0)",
+          "oklch(83.6% 0.000 0)",
+          "oklch(95.0% 0.000 0)"
+        ]
+      },
+      "paper-surface-hover": {
+        "role": "neutral",
+        "displayName": "Paper Surface Hover",
+        "canonical": "#f9fafc",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 0)",
+          "oklch(26.4% 0.002 264.5)",
+          "oklch(37.9% 0.003 264.5)",
+          "oklch(49.3% 0.003 264.5)",
+          "oklch(60.7% 0.003 264.5)",
+          "oklch(72.1% 0.002 264.5)",
+          "oklch(83.6% 0.002 0)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Paper Raised",
+        "canonical": "#eceff4",
+        "tonalRamp": [
+          "oklch(15.0% 0.004 260.7)",
+          "oklch(26.4% 0.006 260.7)",
+          "oklch(37.9% 0.007 260.7)",
+          "oklch(49.3% 0.007 260.7)",
+          "oklch(60.7% 0.007 260.7)",
+          "oklch(72.1% 0.006 260.7)",
+          "oklch(83.6% 0.004 260.7)",
+          "oklch(95.0% 0.001 0)"
+        ]
+      },
+      "paper-line": {
+        "role": "neutral",
+        "displayName": "Paper Line",
+        "canonical": "rgba(17, 24, 39, 0.12)",
+        "tonalRamp": [
+          "oklch(15.0% 0.016 264.7)",
+          "oklch(26.4% 0.025 264.7)",
+          "oklch(37.9% 0.030 264.7)",
+          "oklch(49.3% 0.032 264.7)",
+          "oklch(60.7% 0.030 264.7)",
+          "oklch(72.1% 0.026 264.7)",
+          "oklch(83.6% 0.017 264.7)",
+          "oklch(95.0% 0.006 264.7)"
+        ]
+      },
+      "paper-line-strong": {
+        "role": "neutral",
+        "displayName": "Paper Line Strong",
+        "canonical": "rgba(17, 24, 39, 0.28)",
+        "tonalRamp": [
+          "oklch(15.0% 0.016 264.7)",
+          "oklch(26.4% 0.025 264.7)",
+          "oklch(37.9% 0.030 264.7)",
+          "oklch(49.3% 0.032 264.7)",
+          "oklch(60.7% 0.030 264.7)",
+          "oklch(72.1% 0.026 264.7)",
+          "oklch(83.6% 0.017 264.7)",
+          "oklch(95.0% 0.006 264.7)"
+        ]
+      },
+      "graphite-text": {
+        "role": "neutral",
+        "displayName": "Graphite Text",
+        "canonical": "#111827",
+        "tonalRamp": [
+          "oklch(15.0% 0.016 264.7)",
+          "oklch(26.4% 0.025 264.7)",
+          "oklch(37.9% 0.030 264.7)",
+          "oklch(49.3% 0.032 264.7)",
+          "oklch(60.7% 0.030 264.7)",
+          "oklch(72.1% 0.026 264.7)",
+          "oklch(83.6% 0.017 264.7)",
+          "oklch(95.0% 0.006 264.7)"
+        ]
+      },
+      "pewter-text": {
+        "role": "neutral",
+        "displayName": "Pewter Text",
+        "canonical": "#4b5565",
+        "tonalRamp": [
+          "oklch(15.0% 0.015 259.8)",
+          "oklch(26.4% 0.023 259.8)",
+          "oklch(37.9% 0.028 259.8)",
+          "oklch(49.3% 0.029 259.8)",
+          "oklch(60.7% 0.028 259.8)",
+          "oklch(72.1% 0.024 259.8)",
+          "oklch(83.6% 0.016 259.8)",
+          "oklch(95.0% 0.006 259.8)"
+        ]
+      },
+      "slate-text-light": {
+        "role": "neutral",
+        "displayName": "Slate Text (light theme)",
+        "canonical": "#5f6879",
+        "tonalRamp": [
+          "oklch(15.0% 0.015 263.2)",
+          "oklch(26.4% 0.023 263.2)",
+          "oklch(37.9% 0.027 263.2)",
+          "oklch(49.3% 0.029 263.2)",
+          "oklch(60.7% 0.028 263.2)",
+          "oklch(72.1% 0.023 263.2)",
+          "oklch(83.6% 0.016 263.2)",
+          "oklch(95.0% 0.006 263.2)"
+        ]
+      },
+      "ok-green": {
+        "role": "tertiary",
+        "displayName": "Ok Green",
+        "canonical": "#4cc38a",
+        "tonalRamp": [
+          "oklch(15.0% 0.069 159.3)",
+          "oklch(26.4% 0.106 159.3)",
+          "oklch(37.9% 0.128 159.3)",
+          "oklch(49.3% 0.136 159.3)",
+          "oklch(60.7% 0.130 159.3)",
+          "oklch(72.1% 0.109 159.3)",
+          "oklch(83.6% 0.075 159.3)",
+          "oklch(95.0% 0.026 159.3)"
+        ]
+      },
+      "ok-green-light": {
+        "role": "tertiary",
+        "displayName": "Ok Green (light theme)",
+        "canonical": "#127434",
+        "tonalRamp": [
+          "oklch(15.0% 0.066 149.2)",
+          "oklch(26.4% 0.101 149.2)",
+          "oklch(37.9% 0.123 149.2)",
+          "oklch(49.3% 0.130 149.2)",
+          "oklch(60.7% 0.124 149.2)",
+          "oklch(72.1% 0.105 149.2)",
+          "oklch(83.6% 0.072 149.2)",
+          "oklch(95.0% 0.025 149.2)"
+        ]
+      },
+      "warn-amber": {
+        "role": "tertiary",
+        "displayName": "Warn Amber",
+        "canonical": "#f5a524",
+        "tonalRamp": [
+          "oklch(15.0% 0.081 72.3)",
+          "oklch(26.4% 0.123 72.3)",
+          "oklch(37.9% 0.149 72.3)",
+          "oklch(49.3% 0.158 72.3)",
+          "oklch(60.7% 0.151 72.3)",
+          "oklch(72.1% 0.127 72.3)",
+          "oklch(83.6% 0.087 72.3)",
+          "oklch(95.0% 0.030 72.3)"
+        ]
+      },
+      "warn-amber-light": {
+        "role": "tertiary",
+        "displayName": "Warn Amber (light theme)",
+        "canonical": "#b45309",
+        "tonalRamp": [
+          "oklch(15.0% 0.074 49.0)",
+          "oklch(26.4% 0.113 49.0)",
+          "oklch(37.9% 0.137 49.0)",
+          "oklch(49.3% 0.145 49.0)",
+          "oklch(60.7% 0.139 49.0)",
+          "oklch(72.1% 0.117 49.0)",
+          "oklch(83.6% 0.080 49.0)",
+          "oklch(95.0% 0.028 49.0)"
+        ]
+      },
+      "bad-red": {
+        "role": "tertiary",
+        "displayName": "Bad Red",
+        "canonical": "#f87171",
+        "tonalRamp": [
+          "oklch(15.0% 0.085 22.2)",
+          "oklch(26.4% 0.129 22.2)",
+          "oklch(37.9% 0.156 22.2)",
+          "oklch(49.3% 0.166 22.2)",
+          "oklch(60.7% 0.159 22.2)",
+          "oklch(72.1% 0.134 22.2)",
+          "oklch(83.6% 0.091 22.2)",
+          "oklch(95.0% 0.032 22.2)"
+        ]
+      },
+      "bad-red-light": {
+        "role": "tertiary",
+        "displayName": "Bad Red (light theme)",
+        "canonical": "#c81e1e",
+        "tonalRamp": [
+          "oklch(15.0% 0.103 27.6)",
+          "oklch(26.4% 0.158 27.6)",
+          "oklch(37.9% 0.191 27.6)",
+          "oklch(49.3% 0.203 27.6)",
+          "oklch(60.7% 0.193 27.6)",
+          "oklch(72.1% 0.163 27.6)",
+          "oklch(83.6% 0.111 27.6)",
+          "oklch(95.0% 0.039 27.6)"
+        ]
+      },
+      "high-orange": {
+        "role": "tertiary",
+        "displayName": "High Orange",
+        "canonical": "#fb923c",
+        "tonalRamp": [
+          "oklch(15.0% 0.081 55.9)",
+          "oklch(26.4% 0.124 55.9)",
+          "oklch(37.9% 0.150 55.9)",
+          "oklch(49.3% 0.159 55.9)",
+          "oklch(60.7% 0.152 55.9)",
+          "oklch(72.1% 0.128 55.9)",
+          "oklch(83.6% 0.087 55.9)",
+          "oklch(95.0% 0.030 55.9)"
+        ]
+      },
+      "high-orange-light": {
+        "role": "tertiary",
+        "displayName": "High Orange (light theme)",
+        "canonical": "#c2410c",
+        "tonalRamp": [
+          "oklch(15.0% 0.089 38.4)",
+          "oklch(26.4% 0.135 38.4)",
+          "oklch(37.9% 0.164 38.4)",
+          "oklch(49.3% 0.174 38.4)",
+          "oklch(60.7% 0.166 38.4)",
+          "oklch(72.1% 0.140 38.4)",
+          "oklch(83.6% 0.095 38.4)",
+          "oklch(95.0% 0.033 38.4)"
+        ]
+      },
+      "info-cyan": {
+        "role": "tertiary",
+        "displayName": "Info Cyan",
+        "canonical": "#67d4ee",
+        "tonalRamp": [
+          "oklch(15.0% 0.054 215.6)",
+          "oklch(26.4% 0.082 215.6)",
+          "oklch(37.9% 0.100 215.6)",
+          "oklch(49.3% 0.106 215.6)",
+          "oklch(60.7% 0.101 215.6)",
+          "oklch(72.1% 0.085 215.6)",
+          "oklch(83.6% 0.058 215.6)",
+          "oklch(95.0% 0.020 215.6)"
+        ]
+      },
+      "info-cyan-light": {
+        "role": "tertiary",
+        "displayName": "Info Cyan (light theme)",
+        "canonical": "#0e7490",
+        "tonalRamp": [
+          "oklch(15.0% 0.048 223.1)",
+          "oklch(26.4% 0.073 223.1)",
+          "oklch(37.9% 0.088 223.1)",
+          "oklch(49.3% 0.094 223.1)",
+          "oklch(60.7% 0.089 223.1)",
+          "oklch(72.1% 0.075 223.1)",
+          "oklch(83.6% 0.051 223.1)",
+          "oklch(95.0% 0.018 223.1)"
+        ]
+      },
+      "critical-fill": {
+        "role": "tertiary",
+        "displayName": "Critical Fill",
+        "canonical": "#dc2f37",
+        "tonalRamp": [
+          "oklch(15.0% 0.106 24.5)",
+          "oklch(26.4% 0.162 24.5)",
+          "oklch(37.9% 0.195 24.5)",
+          "oklch(49.3% 0.208 24.5)",
+          "oklch(60.7% 0.198 24.5)",
+          "oklch(72.1% 0.167 24.5)",
+          "oklch(83.6% 0.114 24.5)",
+          "oklch(95.0% 0.039 24.5)"
+        ]
+      },
+      "critical-fill-light": {
+        "role": "tertiary",
+        "displayName": "Critical Fill (light theme)",
+        "canonical": "#c81e1e",
+        "tonalRamp": [
+          "oklch(15.0% 0.103 27.6)",
+          "oklch(26.4% 0.158 27.6)",
+          "oklch(37.9% 0.191 27.6)",
+          "oklch(49.3% 0.203 27.6)",
+          "oklch(60.7% 0.193 27.6)",
+          "oklch(72.1% 0.163 27.6)",
+          "oklch(83.6% 0.111 27.6)",
+          "oklch(95.0% 0.039 27.6)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The one large figure on the cases summary card; 300 weight."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Case title on the full case page (22px in the work pane)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page name in the 52px page bar."
+      },
+      "card-title": {
+        "displayName": "Card Title",
+        "purpose": "Card and sheet section heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text, menus and buttons; tabular figures."
+      },
+      "body-dense": {
+        "displayName": "Body Dense",
+        "purpose": "Tables and secondary card text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Table heads, pills, counts, form labels."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Case IDs, IPs, hashes, times."
+      },
+      "mono-label": {
+        "displayName": "Mono Label",
+        "purpose": "Customer codes on the phone's customer strip, and in place of the name where a table is too narrow for it."
+      },
+      "clock": {
+        "displayName": "Clock",
+        "purpose": "Running SLA clocks."
+      }
+    },
+    "shadows": [
+      {
+        "name": "pop",
+        "value": "var(--shadow-pop)",
+        "purpose": "Menus, popovers, the command palette and toasts. Dark 0 12px 32px rgba(0,0,0,0.5); light 0 12px 32px rgba(17,24,39,0.14)."
+      },
+      {
+        "name": "modal",
+        "value": "var(--shadow-modal)",
+        "purpose": "Dialogs and sheets, over the scrim. Dark 0 24px 64px rgba(0,0,0,0.6); light 0 24px 64px rgba(17,24,39,0.24)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "The one easing for every UI transition. No bounce or elastic."
+      },
+      {
+        "name": "hover",
+        "value": "150ms",
+        "purpose": "Hover and press colour changes."
+      },
+      {
+        "name": "state",
+        "value": "200ms",
+        "purpose": "State changes such as toggles and tab content."
+      },
+      {
+        "name": "case-in",
+        "value": "220ms",
+        "purpose": "Switching cases with J and K."
+      },
+      {
+        "name": "page-in",
+        "value": "320ms",
+        "purpose": "Page entrance."
+      },
+      {
+        "name": "hero-in",
+        "value": "420ms",
+        "purpose": "Summary card, cases overview and volume map entrance."
+      },
+      {
+        "name": "time",
+        "value": "1s linear",
+        "purpose": "Bars that stand for real time (SLA fuse, meters); the only linear motion."
+      },
+      {
+        "name": "breach",
+        "value": "1.8s ease-out infinite",
+        "purpose": "Pulse on items already past SLA, nothing else."
+      },
+      {
+        "name": "reduced",
+        "value": "1ms",
+        "purpose": "prefers-reduced-motion collapses every animation and transition."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "767px",
+        "purpose": "Below this the sidebar is an off-canvas sheet."
+      },
+      {
+        "name": "fit",
+        "value": "1024px",
+        "purpose": "With at least 700px height, pages fill the window and only inner regions scroll."
+      },
+      {
+        "name": "sidebar-open",
+        "value": "1600px",
+        "purpose": "From this width the sidebar starts expanded."
+      },
+      {
+        "name": "case-wide",
+        "value": "860px",
+        "purpose": "Container query on the case pane: two columns and labelled tool buttons from here."
+      },
+      {
+        "name": "case-roomy",
+        "value": "1100px",
+        "purpose": "Container query on the case pane: the summary card unfolds to the full card with the ring from here. Below it the card is folded and the detail tabs start right under it."
+      },
+      {
+        "name": "case-narrow",
+        "value": "560px",
+        "purpose": "Container query on the case pane: the tightest layout."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The case's next step, one per region: the page's own ink inverted.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/></svg>ส่งให้ลูกค้า</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--text); color: var(--bg); font: 500 14px/20px var(--font-ui); cursor: pointer; transition: opacity 150ms var(--ease); } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary commands such as Sync, Isolate, filters and Export.",
+      "html": "<button class=\"ds-btn-outline\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/></svg>Sync</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--text); font: 500 14px/20px var(--font-ui); cursor: pointer; transition: background-color 150ms var(--ease); } .ds-btn-outline svg { color: var(--text-3); } .ds-btn-outline:hover { background: var(--raised); } .ds-btn-outline:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Label above, hint below, Signal Blue focus.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">หัวเรื่องเมล</span><input class=\"ds-input\" value=\"[SNK] INC-26-04809 Multiple failed logins\" /><span class=\"ds-field-hint\">แก้เฉพาะการส่งครั้งนี้ template เดิมไม่เปลี่ยน</span></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 4px; width: 320px; font-family: var(--font-ui); } .ds-field-label { color: var(--text-2); font-size: 13px; font-weight: 500; line-height: 20px; } .ds-field-hint { color: var(--text-3); font-size: 12px; line-height: 18px; } .ds-input { height: 36px; padding: 4px 12px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--text); font: 400 14px/20px var(--font-ui); outline: none; transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease); } .ds-input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }"
+    },
+    {
+      "name": "Status Pills",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "No fill, no border: an 8px round dot carries the colour and a plain word carries the meaning.",
+      "html": "<span class=\"ds-pill\"><i class=\"ds-dot-info\"></i>กำลังตรวจสอบ</span> <span class=\"ds-pill\"><i class=\"ds-dot-warn\"></i>รอลูกค้าตอบ</span> <span class=\"ds-pill\"><i class=\"ds-dot-critical\"></i>วิกฤต</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/20px var(--font-ui); color: var(--text); white-space: nowrap; } .ds-pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; } .ds-dot-info { background: var(--info); } .ds-dot-warn { background: var(--warn); } .ds-dot-critical { background: var(--sev-critical); }"
+    },
+    {
+      "name": "Customer Name",
+      "kind": "text",
+      "refersTo": null,
+      "description": "A customer is named in words, with no tile or icon: the full name, and a quieter line under it where a list needs one. Only where the name cannot fit does the code stand in, as mono text.",
+      "html": "<span class=\"ds-tenant\"><b>ศรีนคร โลจิสติกส์</b><small>สาขาแหลมฉบัง · Partner Sinority</small></span>",
+      "css": ".ds-tenant { display: inline-flex; flex-direction: column; font-family: var(--font-ui); } .ds-tenant b { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); } .ds-tenant small { font-size: 12px; line-height: 16px; color: var(--text-3); }"
+    },
+    {
+      "name": "Sidebar Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Active item inverts like the primary button; counts sit right in mono; breaches are a solid red count.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item is-active\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M22 12h-6l-2 3h-4l-2-3H2\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/></svg><span>งาน</span><em class=\"ds-nav-breach\">1</em></a><a class=\"ds-nav-item\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3v18\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M3 15h18\"/></svg><span>เคส</span><em>23</em></a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 224px; padding: 8px; background: var(--bg); font-family: var(--font-ui); } .ds-nav-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; color: var(--text-2); font-size: 14px; text-decoration: none; transition: background-color 150ms var(--ease), color 150ms var(--ease); } .ds-nav-item span { flex: 1; } .ds-nav-item em { font: 400 12px/16px var(--font-mono); font-style: normal; color: var(--text-3); } .ds-nav-item:hover { background: var(--raised); color: var(--text); } .ds-nav-item.is-active { background: var(--text); color: var(--bg); } .ds-nav-item.is-active em { color: var(--bg); } .ds-nav-item em.ds-nav-breach { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--sev-critical-fill); color: #ffffff; text-align: center; } .ds-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }"
+    },
+    {
+      "name": "Queue Row",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "A queue card in three lines on one left edge: the SLA read as a sentence in mono with the customer's full name, plain and quieter, at the right; the title; then the severity dot and word opening the meta line, ahead of the status and source. No bar: the sentence carries the time.",
+      "html": "<a class=\"ds-qi\" href=\"#\"><span class=\"ds-qi-top\"><span class=\"ds-qi-sla\"><small>MTTD เหลือ</small><b>03:15</b></span><span class=\"ds-qi-cust\">ศรีนคร โลจิสติกส์</span></span><span class=\"ds-qi-title\">Multiple failed logins followed by success</span><span class=\"ds-qi-meta\"><span class=\"ds-qi-sev\"><i></i>วิกฤต</span>กำลังตรวจสอบ · มิตา ส. · Securonix</span></a>",
+      "css": ".ds-qi { display: flex; flex-direction: column; gap: 4px; width: 400px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; font-family: var(--font-ui); transition: background-color 150ms var(--ease), border-color 150ms var(--ease); } .ds-qi:hover { border-color: color-mix(in srgb, var(--text) 20%, transparent); background: var(--surface-2); } .ds-qi:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-qi-top { display: flex; align-items: center; gap: 6px; } .ds-qi-sla { display: inline-flex; flex: 1; align-items: baseline; gap: 6px; } .ds-qi-sla small { font: 400 12px/16px var(--font-mono); color: var(--text-3); } .ds-qi-sla b { font: 500 15px/20px var(--font-mono); color: var(--warn); } .ds-qi-sev { margin-right: 4px; color: var(--text); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 20px; } .ds-qi-sev i { width: 8px; height: 8px; border-radius: 50%; background: var(--sev-critical); } .ds-qi-cust { min-width: 0; overflow: hidden; color: var(--text-2); font-size: 13px; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; } .ds-qi-title { font-size: 14px; font-weight: 500; line-height: 20px; } .ds-qi-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-2); }"
+    },
+    {
+      "name": "Case Summary Card",
+      "kind": "card",
+      "refersTo": "summary-card",
+      "description": "The one Midnight Navy panel on the case page: what happened, then the recommendation on its own line, beside a countdown dial.",
+      "html": "<section class=\"ds-summary\"><div><span class=\"ds-summary-tag\">AI ไม่ตอบสนอง</span><p>ยังไม่มีผลวิเคราะห์สำหรับเคสนี้</p><p class=\"ds-summary-next\">ใช้ SOP-AUTH-03 Brute force และการใช้บัญชีผิดปกติ แทนได้</p><dl><div><dt>692</dt><dd>event</dd></div><div><dt>43</dt><dd>Risk score</dd></div><div><dt>3</dt><dd>ตัวบ่งชี้</dd></div></dl></div><div class=\"ds-dial\"><svg viewBox=\"0 0 136 136\" aria-hidden=\"true\"><circle cx=\"68\" cy=\"68\" r=\"60\" fill=\"none\" stroke=\"rgba(255,255,255,0.12)\" stroke-width=\"6\"/><circle cx=\"68\" cy=\"68\" r=\"60\" fill=\"none\" stroke=\"#f6c65b\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-dasharray=\"377\" stroke-dashoffset=\"300\" transform=\"rotate(-90 68 68)\"/></svg><b>02:49</b><small>MTTD เหลือ</small></div></section>",
+      "css": ".ds-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; width: 640px; padding: 18px 20px; border-radius: 8px; background: var(--hero); color: var(--summary-text); font-family: var(--font-ui); } .ds-summary-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--summary-chip); font-size: 12px; line-height: 18px; } .ds-summary p { margin: 10px 0 0; font-size: 16px; line-height: 24px; } .ds-summary .ds-summary-next { margin: 4px 0 18px; font-size: 14px; line-height: 22px; } .ds-summary dl { display: flex; gap: 24px; margin: 0; } .ds-summary dt { font: 300 24px/30px var(--font-ui); } .ds-summary dd { margin: 0; font-size: 12px; color: var(--summary-muted); } .ds-dial { position: relative; display: grid; place-items: center; width: 136px; height: 136px; align-self: center; } .ds-dial svg { position: absolute; inset: 0; } .ds-dial b { font: 500 20px/24px var(--font-mono); color: #f6c65b; } .ds-dial small { position: absolute; top: 82px; font-size: 12px; color: var(--summary-muted); }"
+    },
+    {
+      "name": "Line Tabs",
+      "kind": "nav",
+      "refersTo": null,
+      "description": "Tab strip on a 1px line; the open tab gets a 2px underline in the text colour and a count filled in the inverse of the page.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">เปิดอยู่ <span>23</span></button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">รอลูกค้าตอบ <span>3</span></button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">ทั้งหมด <span>27</span></button></div>",
+      "css": ".ds-tabs { display: flex; gap: 20px; height: 44px; border-bottom: 1px solid var(--line); font-family: var(--font-ui); } .ds-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: 14px; cursor: pointer; transition: color 150ms var(--ease); } .ds-tab span { min-width: 20px; padding: 0 6px; border-radius: 4px; background: var(--raised); color: var(--text-3); font: 400 12px/20px var(--font-mono); text-align: center; } .ds-tab:hover { color: var(--text); } .ds-tab[aria-selected=\"true\"] { color: var(--text); font-weight: 500; } .ds-tab[aria-selected=\"true\"] span { background: var(--text); color: var(--bg); } .ds-tab[aria-selected=\"true\"]::after { content: \"\"; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--text); } .ds-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Dispatch Desk",
+    "overview": "IM2 คือโต๊ะจ่ายงานที่เปิดตลอด 24 ชั่วโมง เคสเข้ามาแล้วเรียงตามเวลา SLA ที่เหลือ ทุกชิ้นงานบอกชื่อลูกค้า และทุกอย่างที่จะออกจากโต๊ะถูกตรวจก่อนว่าไปถึงลูกค้าถูกราย หน้าจอจึงสงบและแม่นยำ ข้อมูลแน่นแต่อ่านง่าย ตัวอักษรส่วนใหญ่ขนาด 12 ถึง 14px ตัวเลขเป็นแบบ tabular และแยกพื้นที่ด้วยเส้นบางกับระดับสีของพื้นผิว ไม่ใช่กล่องซ้อนกล่อง\n\nระบบมีสองธีมที่เท่ากัน คือธีมมืดซึ่งเป็นค่าเริ่มต้นและธีมสว่าง ทั้งสองธีมใช้บทบาทสีชุดเดียวกัน (`html[data-theme]` สลับค่าของ CSS custom property) ต่างกันแค่ค่า โต๊ะต้องใช้งานได้เท่ากันทั้งกะกลางวันและกะดึก\n\nจุดว้าวมีไม่กี่จุดและทุกจุดมีหน้าที่ ได้แก่การ์ดสรุปสี Midnight Navy บนหน้าเคสที่มีหน้าปัดนับถอยหลัง และแผนที่ปริมาณเคส 24 ชั่วโมงบนหน้า SLA ส่วนที่เหลือเป็นเครื่องมือเรียบ ๆ ระบบนี้ไม่ใช่แดชบอร์ด SIEM ที่รก ไม่ใช่แนว hacker neon และไม่ใช่แนว marketing ไล่สี\n\nMotion เป็นแบบ Corporate ไม่เด้ง easing หลักคือ `cubic-bezier(0.2, 0.8, 0.2, 1)` hover 150ms เปลี่ยนสถานะ 200ms เปิดหน้าและเปลี่ยนเคส 220 ถึง 320ms ส่วนการ์ดสรุป ภาพรวมหน้าเคส และแผนที่ปริมาณเคสเข้า 420ms สิ่งเดียวที่เดินแบบ linear คือสิ่งที่แทนเวลาจริง เช่นแถบ SLA ที่หดทุกวินาที จังหวะเต้นใช้กับเคสที่เกิน SLA แล้วเท่านั้น และ `prefers-reduced-motion` ปิดทุกอย่างเหลือ 1ms",
+    "keyCharacteristics": [
+      "สองธีมเท่ากัน ธีมมืดเป็นค่าเริ่มต้น",
+      "น้ำเงินสีเดียว (Signal Blue) สำหรับสิ่งที่เลือกและสิ่งที่กดไปได้ แดง ส้ม เหลือง เขียวสงวนให้สถานะ",
+      "แบนทั้งหน้า แยกพื้นผิวด้วยระดับสีและเส้น 1px เงามีเฉพาะชั้นที่ลอยเหนือหน้า",
+      "ตัวเลขทุกตัวเป็น tabular รหัส เวลา IP และ Hash ใช้ตัว mono",
+      "เวลาคือภาษาภาพหลัก แถบที่หดตามเวลาที่เหลืออยู่บนการ์ดคิวและในตาราง"
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Signal Blue แปลว่า \"เลือกอยู่\" หรือ \"กดไปได้\" เท่านั้น ไม่ใช้ตกแต่งและไม่ใช้เป็นพื้นของปุ่มหลัก ปุ่มหลักเป็นสีกลับด้านของหน้า",
+        "section": "colors"
+      },
+      {
+        "name": "The Reserved Status Rule",
+        "body": "แดง ส้ม เหลือง เขียว และฟ้าอมเขียว ใช้กับสถานะ ระดับความรุนแรง และ SLA เท่านั้น สีแดงของหน้า login ไม่ใช่สีเน้นของระบบ",
+        "section": "colors"
+      },
+      {
+        "name": "The Twin Theme Rule",
+        "body": "สีใหม่ทุกสีต้องมีค่าทั้งธีมมืดและสว่าง และ component อ้างสีผ่าน CSS custom property หรือ Tailwind role (`bg-brand`, `text-ink-3`) ไม่ฮาร์ดโค้ด hex",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "ตัวเลขทุกตัวใช้ tabular figures (ตั้งไว้ที่ body) เวลาที่เดินอยู่ต้องไม่ทำให้ layout ขยับ",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Means Machine Rule",
+        "body": "JetBrains Mono ใช้กับค่าที่ระบบสร้าง ได้แก่รหัสเคส IP Hash เวลา และรหัสลูกค้า ข้อความที่คนเขียนใช้ Noto Sans Thai เสมอ",
+        "section": "typography"
+      },
+      {
+        "name": "The Light Figure Rule",
+        "body": "ตัวเลขใหญ่ใช้น้ำหนัก 300 ไม่ใช้ตัวหนา ขนาดทำหน้าที่เน้นอยู่แล้ว",
+        "section": "typography"
+      },
+      {
+        "name": "The Fit-the-Window Rule",
+        "body": "ที่จอ 1024×700 ขึ้นไป หน้าไม่เลื่อน ส่วนที่ยาวเลื่อนอยู่ในกรอบของตัวเอง (คิว ตาราง เนื้อหาในแท็บ) และแสดง scrollbar ตลอดเพื่อบอกว่ารายการยังไม่จบ",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-Page Rule",
+        "body": "อะไรที่อยู่ในหน้าไม่มีเงา ทั้งการ์ด ตาราง การ์ดสรุป ปุ่ม และชิป เงาเป็นสัญญาณว่า \"สิ่งนี้ลอยอยู่เหนือหน้าและจะหายไป\"",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** อ้างสีผ่าน CSS custom property หรือ Tailwind role และให้ค่าทั้งธีมมืดและสว่าง (The Twin Theme Rule)",
+      "**Do** ใช้ component จาก `src/components/ui` และ `src/ui.tsx` ก่อนสร้างใหม่ และปรับหน้าตาด้วย class ของ Tailwind ที่ตัว component",
+      "**Do** บอกชื่อลูกค้าเต็มทุกจุดที่ข้อมูลจะออกจาก SOC",
+      "**Do** เรียงและเน้นตามเวลา SLA ที่เหลือ เกินก่อน ใกล้หมดถัดมา แล้วจึงปกติ",
+      "**Do** ใช้ตัวเลขแบบ tabular และใช้ตัว mono กับค่าที่ระบบสร้าง",
+      "**Do** แยกพื้นผิวด้วยระดับสีและเส้น 1px (The Flat-Page Rule)",
+      "**Do** ทำปุ่มบนจอสัมผัสให้สูงอย่างน้อย 44px และใส่ aria-label ให้ปุ่มไอคอน",
+      "**Do** ให้ทุก animation หยุดได้ด้วย `prefers-reduced-motion`"
+    ],
+    "donts": [
+      "**Don't** ใส่เงาให้การ์ด ตาราง การ์ดสรุป ปุ่ม หรือชิป",
+      "**Don't** ใช้สีแดงของหน้า login เป็นสีเน้น หรือใช้สีสถานะเพื่อตกแต่ง",
+      "**Don't** ทำหน้าจอให้เหมือนแดชบอร์ด SIEM ที่รก มีกราฟเต็มจอและสีหลายสีแย่งความสนใจจนหาสิ่งที่ต้องทำไม่เจอ",
+      "**Don't** ใช้แนว hacker neon คือเขียวบนดำ แสง glow และตัวอักษร terminal ทั้งหน้า",
+      "**Don't** ใช้แนว marketing คือไล่สีม่วง ตัวอักษรไล่สี และการ์ดกระจกเบลอ",
+      "**Don't** ใช้ easing แบบเด้งหรือ elastic",
+      "**Don't** เพิ่มจุดว้าวที่ไม่มีหน้าที่ จุดเด่นมีแค่การ์ดสรุปและแผนที่ปริมาณเคส"
+    ]
+  }
+}

@@ -1,10 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { SlidersHorizontal, Table2, TrendingUp } from 'lucide-react';
 import { fmtDate, fmtMinutes, navigate, SEVERITY_LABEL, SEVERITY_ORDER, slaOf, smoothPath, useHeight, useNow, useStored, useWidth } from '../lib';
 import { CUSTOMER_VIEW_ID, trendFor, type DayPoint } from '../mock';
 import { useStore } from '../store';
-import { ICON, Popover, Segmented, TenantCell } from '../ui';
+import { PageBar } from '../shell';
+import { ICON, ON, Segmented, TenantCell } from '../ui';
+import { cn } from '@/components/lib/utils';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { CountUp, PressureMap } from '../viz';
+import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 type Metric = 'mttd' | 'mttr';
 type Period = '7' | '14' | '30';
@@ -86,241 +92,228 @@ export function OverviewPage() {
   const maxOpen = Math.max(1, ...rows.map((r) => r.total));
 
   return (
+    <>
+      <PageBar title="SLA และ KPI">
+        <Segmented
+          label="ช่วงเวลา"
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { id: '7', label: '7 วัน' },
+            { id: '14', label: '14 วัน' },
+            { id: '30', label: '30 วัน' },
+          ]}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" className={cn(custom && ON)}>
+              <SlidersHorizontal {...ICON} className="muted" />
+              {custom ? 'มุมมองของฉัน' : 'ปรับมุมมอง'}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">ส่วนที่แสดง</DropdownMenuLabel>
+            {BLOCKS.map((b) => (
+              <DropdownMenuCheckboxItem key={b.id} checked={hasBlock(b.id)} onCheckedChange={() => toggle('blocks', b.id)} onSelect={(e) => e.preventDefault()}>
+                {b.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Field ในตารางลูกค้า</DropdownMenuLabel>
+            {COLUMNS.map((c) => (
+              <DropdownMenuCheckboxItem key={c.id} checked={hasCol(c.id)} onCheckedChange={() => toggle('columns', c.id)} onSelect={(e) => e.preventDefault()}>
+                {c.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setLayout(DEFAULT_LAYOUT)}>กลับเป็นค่าเริ่มต้น</DropdownMenuItem>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">ผู้ใช้อื่นไม่เห็นมุมมองนี้</DropdownMenuLabel>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </PageBar>
     <div className="page">
-      <header className="page-head">
-        <h1>SLA และ KPI</h1>
-        <div className="page-tools">
-          <Segmented
-            label="ช่วงเวลา"
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { id: '7', label: '7 วัน' },
-              { id: '14', label: '14 วัน' },
-              { id: '30', label: '30 วัน' },
-            ]}
-          />
-          <Popover
-            align="right"
-            width={264}
-            trigger={(isOpen, flip) => (
-              <button className={`btn ${custom ? 'is-on' : ''}`} aria-expanded={isOpen} onClick={flip}>
-                <SlidersHorizontal {...ICON} className="muted" />
-                {custom ? 'มุมมองของฉัน' : 'ปรับมุมมอง'}
-              </button>
-            )}
-          >
-            <div className="menu">
-              <div className="menu-head">ส่วนที่แสดง</div>
-              {BLOCKS.map((b) => (
-                <label className="menu-row" key={b.id}>
-                  <input type="checkbox" checked={hasBlock(b.id)} onChange={() => toggle('blocks', b.id)} />
-                  {b.label}
-                </label>
-              ))}
-              <div className="menu-sep" />
-              <div className="menu-head">Field ในตารางลูกค้า</div>
-              {COLUMNS.map((c) => (
-                <label className="menu-row" key={c.id}>
-                  <input type="checkbox" checked={hasCol(c.id)} onChange={() => toggle('columns', c.id)} />
-                  {c.label}
-                </label>
-              ))}
-              <div className="menu-foot spread">
-                <span className="muted">ผู้ใช้อื่นไม่เห็นมุมมองนี้</span>
-                <button className="link" onClick={() => setLayout(DEFAULT_LAYOUT)}>
-                  ค่าเริ่มต้น
-                </button>
-              </div>
-            </div>
-          </Popover>
-        </div>
-      </header>
 
       <div className="overview">
         {hasBlock('kpi') && (
           <dl className="kpis">
-            <div className="kpi">
-              <dt>เปิดอยู่</dt>
-              <dd>
-                <CountUp value={open.length} />
-              </dd>
-              <span className="sub">
-                {SEVERITY_ORDER.map((s) => `${SEVERITY_LABEL[s]} ${open.filter((i) => i.severity === s).length}`).join('  ')}
-              </span>
-            </div>
-            <div className="kpi">
-              <dt>เกิน SLA ตอนนี้</dt>
-              <dd className={breached ? 'text-bad' : ''}>
-                <CountUp value={breached} />
-              </dd>
-              <span className="sub">ต้องจัดการก่อน</span>
-            </div>
-            <div className="kpi">
-              <dt>ใกล้หมด SLA</dt>
-              <dd className={near ? 'text-warn' : ''}>
-                <CountUp value={near} />
-              </dd>
-              <span className="sub">เหลือไม่ถึง 25% ของเวลา</span>
-            </div>
-            <div className="kpi">
-              <dt>MTTD เฉลี่ย</dt>
-              <dd>
-                <CountUp value={mttd} decimals={1} />
-                <small> นาที</small>
-              </dd>
-              <span className="sub">
-                <Diff now={mttd} before={average(before.map((p) => p.mttd))} days={days} />
-              </span>
-            </div>
-            <div className="kpi">
-              <dt>MTTR เฉลี่ย</dt>
-              <dd>
-                <CountUp value={mttr / 60} decimals={1} />
-                <small> ชม.</small>
-              </dd>
-              <span className="sub">
-                <Diff now={Math.round(mttr)} before={Math.round(average(before.map((p) => p.mttr)))} days={days} />
-              </span>
-            </div>
+            <Kpi label="เปิดอยู่" note={SEVERITY_ORDER.map((s) => `${SEVERITY_LABEL[s]} ${open.filter((i) => i.severity === s).length}`).join('  ')}>
+              <CountUp value={open.length} />
+            </Kpi>
+            <Kpi label="เกิน SLA ตอนนี้" note="ต้องจัดการก่อน" tone={breached ? 'text-bad' : undefined}>
+              <CountUp value={breached} />
+            </Kpi>
+            <Kpi label="ใกล้หมด SLA" note="เหลือไม่ถึง 25% ของเวลา" tone={near ? 'text-warn' : undefined}>
+              <CountUp value={near} />
+            </Kpi>
+            <Kpi label="MTTD เฉลี่ย" unit="นาที" note={<Diff now={mttd} before={average(before.map((p) => p.mttd))} days={days} />}>
+              <CountUp value={mttd} decimals={1} />
+            </Kpi>
+            <Kpi label="MTTR เฉลี่ย" unit="ชม." note={<Diff now={Math.round(mttr)} before={Math.round(average(before.map((p) => p.mttr)))} days={days} />}>
+              <CountUp value={mttr / 60} decimals={1} />
+            </Kpi>
           </dl>
         )}
 
-        {hasBlock('pressure') && <PressureMap customers={customers.filter((c) => ids.includes(c.id))} />}
+        {/* The heatmap is the page's dark hero: a card in its own padded region. Phones skip it. */}
+        {hasBlock('pressure') && (
+          <div className="flex-none border-b p-4 max-md:hidden">
+            <PressureMap customers={customers.filter((c) => ids.includes(c.id))} />
+          </div>
+        )}
 
         <div className={`overview-grid ${hasBlock('matrix') && hasBlock('trend') ? '' : 'is-single'}`}>
           {hasBlock('matrix') && (
-            <section className="panel panel-flush" aria-label="ตารางลูกค้า">
-              <div className="panel-head panel-pad">
-                <h2>{isSoc ? 'ลูกค้าเรียงตามความเสี่ยง' : 'KPI ของคุณ'}</h2>
-                <span className="legend">
-                  {SEVERITY_ORDER.map((s) => (
-                    <span key={s}>
-                      <i className={`sev-dot sev-${s}`} />
-                      {SEVERITY_LABEL[s]}
-                    </span>
-                  ))}
-                </span>
-              </div>
-              <div className="table-scroll">
-                <table className="tbl tbl-matrix">
-                  <thead>
-                    <tr>
-                      <th>ลูกค้า</th>
-                      {COLUMNS.filter((c) => hasCol(c.id)).map((c) => (
-                        <th key={c.id} className={`${c.id === 'partner' || c.id === 'severity' ? '' : 'cell-right'} ${HIDE_ON_PHONE.includes(c.id) ? 'col-opt' : ''}`}>
-                          {c.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr
-                        key={row.customer.id}
-                        className={isSoc ? 'is-link' : ''}
-                        onClick={
-                          isSoc
-                            ? () => {
-                                setScope([row.customer.id]);
-                                navigate('/work');
-                              }
-                            : undefined
-                        }
-                      >
-                        <td>
-                          {isSoc ? (
-                            <a
-                              className="row-link"
-                              href="#/work"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setScope([row.customer.id]);
-                                navigate("/work");
-                              }}
-                            >
-                              <TenantCell customer={row.customer} />
-                            </a>
-                          ) : (
-                            <TenantCell customer={row.customer} />
-                          )}
-                        </td>
-                        {hasCol('partner') && <td className="secondary">{row.customer.partner}</td>}
-                        {hasCol('severity') && (
-                          <td>
-                            <span className="stack-bar-wrap">
-                              <span className="num stack-total">{row.total}</span>
-                              <span className="stack-bar" style={{ width: `${Math.max(6, (row.total / maxOpen) * 100)}%` }}>
-                                {row.bySeverity
-                                  .filter((s) => s.count > 0)
-                                  .map((s) => (
-                                    <i key={s.severity} className={`sev-${s.severity}`} style={{ flexGrow: s.count }} title={`${SEVERITY_LABEL[s.severity]} ${s.count} เคส`} />
-                                  ))}
-                              </span>
-                            </span>
-                          </td>
-                        )}
-                        {hasCol('breached') && <td className={`cell-right mono ${row.bad ? 'text-bad' : 'muted'}`}>{row.bad}</td>}
-                        {hasCol('near') && <td className={`cell-right mono ${row.warn ? 'text-warn' : 'muted'}`}>{row.warn}</td>}
-                        {hasCol('closed') && <td className="cell-right mono col-opt">{row.customer.kpi.closed}</td>}
-                        {hasCol('mttd') && <td className="cell-right mono">{compact(row.customer.kpi.mttd)}</td>}
-                        {hasCol('mttdWithin') && <td className="cell-right mono col-opt">{row.customer.kpi.mttdWithin.toFixed(1)}%</td>}
-                        {hasCol('mttr') && <td className="cell-right mono">{compact(row.customer.kpi.mttr)}</td>}
-                        {hasCol('mttrWithin') && <td className="cell-right mono col-opt">{row.customer.kpi.mttrWithin.toFixed(1)}%</td>}
-                      </tr>
+            <Card variant="pane" role="region" aria-label="ตารางลูกค้า" className="overview-card gap-0 overflow-hidden py-0">
+              <CardHeader className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 [.border-b]:pb-2">
+                <CardTitle>{isSoc ? 'ลูกค้าเรียงตามความเสี่ยง' : 'KPI ของคุณ'}</CardTitle>
+                {/* On a phone the legend wraps under the title, so the title keeps its line. */}
+                <CardAction>
+                  <span className="legend">
+                    {SEVERITY_ORDER.map((s) => (
+                      <span key={s}>
+                        <i className={`sev-dot sev-${s}`} />
+                        {SEVERITY_LABEL[s]}
+                      </span>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                  </span>
+                </CardAction>
+              </CardHeader>
+              <Table containerClassName="overview-scroll">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>ลูกค้า</TableHead>
+                    {COLUMNS.filter((c) => hasCol(c.id)).map((c) => (
+                      /* Figure headers may take two lines, so nine columns fit beside the trend card without a sideways scroll. */
+                      <TableHead key={c.id} className={cn(c.id !== 'partner' && c.id !== 'severity' && 'text-right leading-4 whitespace-normal', HIDE_ON_PHONE.includes(c.id) && 'max-md:hidden')}>
+                        {c.label}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow
+                      key={row.customer.id}
+                      className={cn(isSoc && 'cursor-pointer focus-within:bg-surface-2')}
+                      onClick={
+                        isSoc
+                          ? () => {
+                              setScope([row.customer.id]);
+                              navigate('/work');
+                            }
+                          : undefined
+                      }
+                    >
+                      <TableCell>
+                        {isSoc ? (
+                          <a
+                            className="row-link"
+                            href="#/work"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setScope([row.customer.id]);
+                              navigate('/work');
+                            }}
+                          >
+                            <TenantCell customer={row.customer} />
+                          </a>
+                        ) : (
+                          <TenantCell customer={row.customer} />
+                        )}
+                      </TableCell>
+                      {hasCol('partner') && <TableCell className="text-ink-2">{row.customer.partner}</TableCell>}
+                      {hasCol('severity') && (
+                        <TableCell>
+                          <span className="stack-bar-wrap">
+                            <span className="num stack-total">{row.total}</span>
+                            <span className="stack-bar" style={{ width: `${Math.max(6, (row.total / maxOpen) * 100)}%` }}>
+                              {row.bySeverity
+                                .filter((s) => s.count > 0)
+                                .map((s) => (
+                                  <i key={s.severity} className={`sev-${s.severity}`} style={{ flexGrow: s.count }} title={`${SEVERITY_LABEL[s.severity]} ${s.count} เคส`} />
+                                ))}
+                            </span>
+                          </span>
+                        </TableCell>
+                      )}
+                      {hasCol('breached') && <TableCell className={cn('text-right font-mono', row.bad ? 'text-bad' : 'text-muted-foreground')}>{row.bad}</TableCell>}
+                      {hasCol('near') && <TableCell className={cn('text-right font-mono', row.warn ? 'text-warn' : 'text-muted-foreground')}>{row.warn}</TableCell>}
+                      {hasCol('closed') && <TableCell className="text-right font-mono max-md:hidden">{row.customer.kpi.closed}</TableCell>}
+                      {hasCol('mttd') && <TableCell className="text-right font-mono">{compact(row.customer.kpi.mttd)}</TableCell>}
+                      {hasCol('mttdWithin') && <TableCell className="text-right font-mono max-md:hidden">{row.customer.kpi.mttdWithin.toFixed(1)}%</TableCell>}
+                      {hasCol('mttr') && <TableCell className="text-right font-mono">{compact(row.customer.kpi.mttr)}</TableCell>}
+                      {hasCol('mttrWithin') && <TableCell className="text-right font-mono max-md:hidden">{row.customer.kpi.mttrWithin.toFixed(1)}%</TableCell>}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
           )}
 
           {hasBlock('trend') && (
-            <section className="panel" aria-label="แนวโน้ม MTTD และ MTTR">
-              <div className="panel-head">
-                <h2>แนวโน้มรายวัน</h2>
-                <button className="icon-btn" aria-label={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} title={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} onClick={() => setAsTable(!asTable)}>
-                  {asTable ? <TrendingUp {...ICON} /> : <Table2 {...ICON} />}
-                </button>
-              </div>
-              {asTable ? (
-                <TrendTable points={points} />
-              ) : (
-                <div className="charts">
-                  <TrendChart points={points} metric="mttd" title="MTTD" />
-                  <TrendChart points={points} metric="mttr" title="MTTR" />
-                </div>
-              )}
-            </section>
+            <Card variant="pane" role="region" aria-label="แนวโน้ม MTTD และ MTTR" className="overview-card gap-0 py-0">
+              <CardHeader className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 [.border-b]:pb-2">
+                <CardTitle>แนวโน้มรายวัน</CardTitle>
+                <CardAction>
+                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} title={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} onClick={() => setAsTable(!asTable)}>
+                    {asTable ? <TrendingUp {...ICON} /> : <Table2 {...ICON} />}
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="overview-scroll py-4">
+                {asTable ? (
+                  <TrendTable points={points} />
+                ) : (
+                  <div className="charts">
+                    <TrendChart points={points} metric="mttd" title="MTTD" />
+                    <TrendChart points={points} metric="mttr" title="MTTR" />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>
     </div>
+    </>
   );
 }
 
 function TrendTable({ points }: { points: DayPoint[] }) {
   return (
-    <div className="trend-table">
-      <table className="tbl tbl-plain">
-        <thead>
-          <tr>
-            <th>วันที่</th>
-            <th className="cell-right">MTTD</th>
-            <th className="cell-right">MTTR</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p) => (
-            <tr key={p.day}>
-              <td className="mono">{fmtDate(p.day)}</td>
-              <td className="cell-right mono">{fmtMinutes(Math.round(p.mttd * 10) / 10)}</td>
-              <td className="cell-right mono">{fmtMinutes(Math.round(p.mttr))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <Table containerClassName="max-h-[360px] overflow-auto" className="[&_td]:h-[34px] [&_td]:px-0 [&_td]:pr-3 [&_th]:h-[34px] [&_th]:px-0 [&_th]:pr-3">
+      <TableHeader>
+        <TableRow>
+          <TableHead>วันที่</TableHead>
+          <TableHead className="text-right">MTTD</TableHead>
+          <TableHead className="text-right">MTTR</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {points.map((p) => (
+          <TableRow key={p.day}>
+            <TableCell className="font-mono">{fmtDate(p.day)}</TableCell>
+            <TableCell className="text-right font-mono">{fmtMinutes(Math.round(p.mttd * 10) / 10)}</TableCell>
+            <TableCell className="text-right font-mono">{fmtMinutes(Math.round(p.mttr))}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+/* One figure, its name above and what it means below. Sits in a <dl>, so the card holds a dt/dd pair. */
+function Kpi({ label, unit, note, tone, children }: { label: string; unit?: string; note: ReactNode; tone?: string; children: ReactNode }) {
+  return (
+    /* One cell of the KPI strip: the strip draws the lines between cells, so a cell has no frame. */
+    <div className="kpi flex min-w-0 flex-col bg-card px-4 py-3.5">
+      <dt className="text-[13px] leading-5 text-ink-2">{label}</dt>
+      <dd className={cn('text-[28px] leading-[38px] font-light', tone)}>
+        {children}
+        {unit && <small className="text-sm text-ink-2"> {unit}</small>}
+      </dd>
+      <span className="text-xs leading-[18px] text-muted-foreground">{note}</span>
     </div>
   );
 }
@@ -376,7 +369,7 @@ function TrendChart({ points, metric, title }: { points: DayPoint[]; metric: Met
       <svg width={width} height={height} role="img" aria-label={`${title} เฉลี่ยรายวัน ${points.length} วัน ล่าสุด ${fmtMinutes(Math.round(points[points.length - 1][metric]))}`}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={m.left} x2={width - m.right} y1={y(t)} y2={y(t)} className="grid" />
+            <line x1={m.left} x2={width - m.right} y1={y(t)} y2={y(t)} className="chart-gridline" />
             <text x={m.left - 8} y={y(t) + 4} textAnchor="end" className="axis">
               {unit(t)}
             </text>

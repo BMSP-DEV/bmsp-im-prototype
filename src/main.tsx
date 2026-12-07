@@ -6,7 +6,7 @@ import '@fontsource/noto-sans-thai/500.css';
 import '@fontsource/noto-sans-thai/600.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
-import './styles.css';
+import './index.css';
 import { App } from './App';
 import { StoreProvider } from './store';
 

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { navigate, slaBand, slaOf } from './lib';
 import { useStore } from './store';
-import { ICON, Keycap, SevTag, Tile, useLayerFocus } from './ui';
+import { SevTag } from './ui';
 
 interface Item {
   id: string;
@@ -13,31 +12,14 @@ interface Item {
   run: () => void;
 }
 
-/* Keeps Tab inside the palette and hands focus back to where it was when the palette closes. */
-function PaletteFrame({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayerFocus(ref, onClose);
-  return (
-    <div className="palette" role="dialog" aria-modal="true" aria-label="ค้นหาและคำสั่ง" tabIndex={-1} ref={ref}>
-      {children}
-    </div>
-  );
-}
-
 /* One box to reach any case, IP, hash, customer or page. */
 export function CommandPalette() {
   const { paletteOpen, setPaletteOpen, visible, customers, iocs, customerOf, role, theme, setTheme, setScope } = useStore();
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const close = () => setPaletteOpen(false);
 
   useEffect(() => {
-    if (paletteOpen) {
-      setQuery('');
-      setActive(0);
-      inputRef.current?.focus();
-    }
+    if (paletteOpen) setQuery('');
   }, [paletteOpen]);
 
   const items = useMemo<Item[]>(() => {
@@ -70,7 +52,7 @@ export function CommandPalette() {
         meta: (
           <>
             <SevTag severity={inc.severity} />
-            <Tile code={customerOf(inc.customerId).code} size="sm" />
+            <span className="text-xs text-muted-foreground">{customerOf(inc.customerId).name}</span>
           </>
         ),
         run: open(`/work/${inc.id}`),
@@ -81,7 +63,7 @@ export function CommandPalette() {
         ? iocs
             .filter((i) => i.value.toLowerCase().includes(q))
             .slice(0, 4)
-            .map<Item>((i) => ({ id: i.id, group: 'IoC', label: <span className="mono">{i.value}</span>, meta: <Tile code={customerOf(i.customerId).code} size="sm" />, run: open(`/work/${i.incidentId}`) }))
+            .map<Item>((i) => ({ id: i.id, group: 'IoC', label: <span className="mono">{i.value}</span>, meta: <span className="text-xs text-muted-foreground">{customerOf(i.customerId).name}</span>, run: open(`/work/${i.incidentId}`) }))
         : [];
 
     const customerItems =
@@ -92,7 +74,7 @@ export function CommandPalette() {
               id: c.id,
               group: 'ดูคิวของลูกค้า',
               label: c.name,
-              meta: <Tile code={c.code} size="sm" />,
+              meta: <span className="font-mono text-xs text-muted-foreground">{c.code}</span>,
               run: () => {
                 setScope([c.id]);
                 open('/work')();
@@ -124,63 +106,30 @@ export function CommandPalette() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, visible, customers, iocs, customerOf, role, theme, setTheme, setScope, setPaletteOpen]);
 
-  useEffect(() => setActive(0), [query]);
+  const groups = items.reduce<[string, Item[]][]>((list, item) => {
+    const last = list[list.length - 1];
+    if (last && last[0] === item.group) last[1].push(item);
+    else list.push([item.group, [item]]);
+    return list;
+  }, []);
 
-  if (!paletteOpen) return null;
-
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, items.length - 1));
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    }
-    if (e.key === 'Enter') items[active]?.run();
-    if (e.key === 'Escape') close();
-  };
-
-  let previousGroup = '';
-
-  return createPortal(
-    <div className="sheet-layer palette-layer" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <PaletteFrame onClose={close}>
-        <div className="palette-input">
-          <Search {...ICON} className="muted" />
-          <input
-            ref={inputRef}
-            placeholder="ค้นหาเคส IP Hash ผู้ใช้ ลูกค้า หรือคำสั่ง"
-            aria-label="ค้นหา"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="palette-list"
-            aria-autocomplete="list"
-            aria-activedescendant={items[active] ? `palette-opt-${active}` : undefined}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onKey}
-          />
-          <Keycap>Esc</Keycap>
-        </div>
-        <ul className="palette-list" id="palette-list" role="listbox" aria-label="ผลลัพธ์">
-          {items.length === 0 && <li className="palette-empty">ไม่พบผลลัพธ์สำหรับ “{query}”</li>}
-          {items.map((item, index) => {
-            const showGroup = item.group !== previousGroup;
-            previousGroup = item.group;
-            return (
-              <li key={`${item.group}-${item.id}`} role="presentation">
-                {showGroup && <div className="palette-group">{item.group}</div>}
-                <button id={`palette-opt-${index}`} tabIndex={-1} role="option" aria-selected={index === active} className={`palette-item ${index === active ? 'is-active' : ''}`} onMouseEnter={() => setActive(index)} onClick={item.run}>
-                  <span className="ellipsis palette-label">{item.label}</span>
-                  {item.meta && <span className="palette-meta">{item.meta}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </PaletteFrame>
-    </div>,
-    document.body,
+  /* shadcn's Command dialog; the list is ranked here (SLA first), so cmdk's own filter is off. */
+  return (
+    <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title="ค้นหาและคำสั่ง" description="ค้นหาเคส IP Hash ลูกค้า หรือคำสั่ง" shouldFilter={false} showCloseButton={false} className="top-[18%] translate-y-0 sm:max-w-xl">
+      <CommandInput placeholder="ค้นหาเคส IP Hash ผู้ใช้ ลูกค้า หรือคำสั่ง" value={query} onValueChange={setQuery} />
+      <CommandList className="max-h-[min(60vh,440px)]">
+        <CommandEmpty>ไม่พบผลลัพธ์สำหรับ “{query}”</CommandEmpty>
+        {groups.map(([group, list]) => (
+          <CommandGroup key={group} heading={group}>
+            {list.map((item) => (
+              <CommandItem key={`${group}-${item.id}`} value={`${group}-${item.id}`} onSelect={item.run} className="gap-3">
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.meta && <span className="flex flex-none items-center gap-1.5">{item.meta}</span>}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ))}
+      </CommandList>
+    </CommandDialog>
   );
 }

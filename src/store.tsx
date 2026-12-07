@@ -1,12 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { toast as sonner } from 'sonner';
 import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, ME_CUSTOMER, ME_SOC, TEMPLATE_RULES, TEMPLATES } from './mock';
 import { useStored } from './lib';
 import type { Customer, Incident, Ioc, Role, Template, TemplateRule } from './types';
-
-interface ToastState {
-  message: string;
-  undo?: () => void;
-}
 
 interface Store {
   incidents: Incident[];
@@ -21,9 +17,7 @@ interface Store {
   setTheme: (theme: 'dark' | 'light') => void;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
-  toastState: ToastState | null;
   toast: (message: string, undo?: () => void) => void;
-  dismissToast: () => void;
   flashId: string | null;
   flash: (id: string) => void;
   customerOf: (id: string) => Customer;
@@ -63,10 +57,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useStored<'dark' | 'light'>('theme-v4', 'dark');
   const [shortcuts, setShortcuts] = useStored<boolean>('shortcuts', true);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [toastState, setToastState] = useState<ToastState | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
-  const timer = useRef<number>();
-  const flashTimer = useRef<number>();
+  const flashTimer = useRef<number>(undefined);
 
   document.documentElement.dataset.theme = theme;
   /* Read by every single-letter shortcut handler, so turning them off needs no wiring per page. */
@@ -74,15 +66,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const me = role === 'soc' ? ME_SOC : ME_CUSTOMER;
 
-  const dismissToast = useCallback(() => {
-    window.clearTimeout(timer.current);
-    setToastState(null);
-  }, []);
-
+  /* One toast at a time; an action that can be undone keeps its toast a little longer. */
   const toast = useCallback((message: string, undo?: () => void) => {
-    setToastState({ message, undo });
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToastState(null), undo ? 6000 : 3600);
+    sonner.dismiss();
+    sonner.success(message, { duration: undo ? 6000 : 3600, action: undo ? { label: 'เลิกทำ', onClick: undo } : undefined });
   }, []);
 
   /* Marks the row that just changed, so the eye finds it when the list comes back. */
@@ -150,9 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTheme,
     paletteOpen,
     setPaletteOpen,
-    toastState,
     toast,
-    dismissToast,
     flashId,
     flash,
     customerOf,

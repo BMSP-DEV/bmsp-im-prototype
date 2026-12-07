@@ -1,0 +1,91 @@
+/* shadcn/ui on Tailwind v4, mapped onto the prototype's own tokens (styles.css).
+   Layer order: Tailwind's reset, then the prototype's CSS, then component classes and utilities,
+   so a utility on a shadcn component always wins and the reset never undoes a prototype rule. */
+@layer theme, base, app, components, utilities;
+@import 'tailwindcss';
+/* Enter and exit motion for dialogs, sheets, menus and popovers (shadcn's animate-in/out classes). */
+@import 'tw-animate-css';
+@import './styles.css' layer(app);
+
+/* The theme switch is html[data-theme], not a .dark class. */
+/* A picked thing flips to the other theme inside, so dark: follows the nearest theme, not just the page's. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, [data-theme='light'] :is(.picked, .pick[data-state='on'], .pick[data-state='active']), [data-theme='light'] :is(.picked, .pick[data-state='on'], .pick[data-state='active']) *):not(:where([data-theme='dark'] :is(.picked, .pick[data-state='on'], .pick[data-state='active']), [data-theme='dark'] :is(.picked, .pick[data-state='on'], .pick[data-state='active']) *)));
+
+@theme inline {
+  --font-sans: 'Noto Sans Thai', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Noto Sans Thai', ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  /* shadcn roles. "accent" in shadcn is the hover wash; the prototype's blue is "brand". */
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--text);
+  --color-primary-foreground: var(--bg);
+  --color-secondary: var(--raised);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--raised);
+  --color-muted-foreground: var(--text-3);
+  --color-accent: var(--raised);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--bad);
+  --color-border: var(--line);
+  --color-input: var(--line-2);
+  --color-ring: var(--accent);
+
+  --color-sidebar: var(--bg);
+  --color-sidebar-foreground: var(--text-2);
+  --color-sidebar-primary: var(--text);
+  --color-sidebar-primary-foreground: var(--bg);
+  --color-sidebar-accent: var(--raised);
+  --color-sidebar-accent-foreground: var(--text);
+  --color-sidebar-border: var(--line);
+  --color-sidebar-ring: var(--accent);
+
+  /* The prototype's own colours, for utilities. */
+  --color-brand: var(--accent);
+  --color-picked: var(--picked);
+  --color-brand-wash: var(--accent-wash);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-ok: var(--ok);
+  --color-ok-wash: var(--ok-wash);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --color-bad: var(--bad);
+  --color-bad-wash: var(--bad-wash);
+  --color-info: var(--info);
+  --color-info-wash: var(--info-wash);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+/* sidebar.tsx also reads two of its colours as raw custom properties. */
+:root {
+  --sidebar-border: var(--line);
+  --sidebar-accent: var(--raised);
+}
+
+/* Tailwind's reset makes every svg a block. Icons here sit inline in text too, so they go back to inline. */
+@layer app {
+  :where(svg, img) {
+    display: revert;
+    vertical-align: revert;
+  }
+}

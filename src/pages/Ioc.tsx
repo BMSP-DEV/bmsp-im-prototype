@@ -1,8 +1,14 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import { fmtDateTime, navigate, useMemory } from '../lib';
 import { useStore } from '../store';
+import { PageBar } from '../shell';
 import { EmptyState, ICON, MultiMenu, Person, TenantCell } from '../ui';
 import type { Ioc } from '../types';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 export function IocPage() {
   const { iocs, customers, customerOf, removeIoc, restoreIoc, updateIncident, toast } = useStore();
@@ -26,61 +32,63 @@ export function IocPage() {
     .filter((i) => !q || `${i.value} ${i.incidentId}`.toLowerCase().includes(q));
 
   return (
+    <>
+      <PageBar title="IoC" meta={<span className="font-mono text-sm text-muted-foreground">{rows.length}</span>} />
     <div className="page">
-      <header className="page-head">
-        <h1>IoC</h1>
-        <span className="num muted">{rows.length}</span>
-      </header>
-      <div className="toolbar">
-        <div className="toolbar-group">
-          <label className="visually-hidden" htmlFor="ioc-text">
-            ค้นหา IoC
-          </label>
-          <input id="ioc-text" className="input input-search" placeholder="ค้นหาค่าหรือเลขเคส" value={text} onChange={(e) => setText(e.target.value)} />
-          <MultiMenu label="ประเภท" selected={types} onChange={setTypes} options={['IP', 'Hash', 'Host'].map((t) => ({ value: t, label: t }))} />
-          <MultiMenu label="ลูกค้า" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
-        </div>
+      <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-4 py-3">
+        <label className="sr-only" htmlFor="ioc-text">
+          ค้นหา IoC
+        </label>
+        <InputGroup className="w-[260px] max-md:w-full pointer-coarse:min-h-11">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput id="ioc-text" placeholder="ค้นหาค่าหรือเลขเคส" value={text} onChange={(e) => setText(e.target.value)} />
+        </InputGroup>
+        <MultiMenu label="ประเภท" selected={types} onChange={setTypes} options={['IP', 'Hash', 'Host'].map((t) => ({ value: t, label: t }))} />
+        <MultiMenu label="ลูกค้า" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
       </div>
-      <div className="table-wrap">
-        <table className="tbl tbl-list">
-          <thead>
-            <tr>
-              <th>ประเภท</th>
-              <th className="cell-title">ค่า</th>
-              <th className="col-customer">ลูกค้า</th>
-              <th>เคสต้นทาง</th>
-              <th className="col-assignee">เพิ่มโดย</th>
-              <th className="col-detected">เมื่อ</th>
-              <th aria-label="คำสั่ง" />
-              <th className="cell-chevron" aria-label="เปิดเคส" />
-            </tr>
-          </thead>
-          <tbody>
+      <Card variant="pane" role="region" aria-label="รายการ IoC" className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
+        <Table containerClassName="min-h-0 flex-1 overflow-auto">
+          <TableHeader>
+            <TableRow>
+              <TableHead>ประเภท</TableHead>
+              <TableHead className="cell-title">ค่า</TableHead>
+              <TableHead className="col-customer">ลูกค้า</TableHead>
+              <TableHead>เคสต้นทาง</TableHead>
+              <TableHead className="col-assignee">เพิ่มโดย</TableHead>
+              <TableHead className="col-detected">เมื่อ</TableHead>
+              <TableHead aria-label="คำสั่ง" />
+              <TableHead className="cell-chevron w-8" aria-label="เปิดเคส" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((i) => (
-              <tr key={i.id} onClick={() => navigate(`/case/${i.incidentId}`)}>
-                <td>
-                  <span className="type-tag">{i.type}</span>
-                </td>
-                <td className="cell-title">
-                  <span className="mono ellipsis title-text" title={i.value}>
+              <TableRow key={i.id} className="cursor-pointer focus-within:bg-surface-2" onClick={() => navigate(`/case/${i.incidentId}`)}>
+                <TableCell>
+                  <Badge variant="secondary" className="rounded-md px-1.5 font-mono text-ink-2">
+                    {i.type}
+                  </Badge>
+                </TableCell>
+                <TableCell className="cell-title">
+                  <span className="block truncate font-mono font-medium text-foreground" title={i.value}>
                     {i.value}
                   </span>
-                </td>
-                <td className="col-customer">
+                </TableCell>
+                <TableCell className="col-customer">
                   <TenantCell customer={customerOf(i.customerId)} />
-                </td>
-                <td>
-                  <a className="mono row-link" href={`#/case/${i.incidentId}`} onClick={(e) => e.stopPropagation()}>
+                </TableCell>
+                <TableCell>
+                  <a className="font-mono underline-offset-3 hover:underline" href={`#/case/${i.incidentId}`} onClick={(e) => e.stopPropagation()}>
                     {i.incidentId}
                   </a>
-                </td>
-                <td className="col-assignee">
+                </TableCell>
+                <TableCell className="col-assignee">
                   <Person name={i.by} />
-                </td>
-                <td className="col-detected mono muted">{fmtDateTime(i.at)}</td>
-                <td className="cell-right">
-                  <button
-                    className="btn btn-sm"
+                </TableCell>
+                <TableCell className="col-detected font-mono text-muted-foreground">{fmtDateTime(i.at)}</TableCell>
+                <TableCell className="text-right">
+                  <Button variant="outline" size="sm"
                     aria-label={`นำ ${i.value} ออกจาก IoC`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -88,17 +96,24 @@ export function IocPage() {
                     }}
                   >
                     นำออก
-                  </button>
-                </td>
-                <td className="cell-chevron">
-                  <ChevronRight {...ICON} className="muted" />
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+                <TableCell className="cell-chevron w-8">
+                  <ChevronRight {...ICON} className="text-muted-foreground" />
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <EmptyState title="ไม่มี IoC ตามเงื่อนไขนี้" />}
-      </div>
+            {rows.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={8} className="h-auto p-0 whitespace-normal">
+                  <EmptyState title="ไม่มี IoC ตามเงื่อนไขนี้" />
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </Card>
     </div>
+    </>
   );
 }

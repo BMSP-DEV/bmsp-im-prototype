@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -27,6 +27,7 @@ import {
   flattenIncident,
   fmtAge,
   fmtClock,
+  fmtDetected,
   fmtMinutes,
   fmtTime,
   hasOpenLayer,
@@ -44,9 +45,33 @@ import {
 import { CUSTOMER_VIEW_ID, ENCRYPTION_RULES, SOC_MAILBOX, SOPS } from '../mock';
 import { fill, ReportTable, resolveTemplate, type Resolved } from '../templates';
 import { useStore } from '../store';
-import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, Popover, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Tile, Words, type Tone } from '../ui';
+import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Words, type Tone } from '../ui';
 import { EventWave, HeroAmbient, SlaDial } from '../viz';
 import type { Attachment, Customer, FieldItem, Incident, IocType, Status } from '../types';
+import { cn } from '@/components/lib/utils';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Field as FieldRoot, FieldTitle } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemHeader, ItemMedia, ItemSeparator, ItemTitle } from '@/components/ui/item';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+
+/* Text styles shared by the rows in this file: a quiet second line, and a muted figure. */
+const SUB = 'text-xs leading-[18px] text-muted-foreground';
+/* Six tabs do not fit a phone, so the strip scrolls on its own instead of pushing the page sideways.
+   A scroll box clips what hangs out of it, so the strip is its tabs plus one pixel row that carries
+   the hairline; the active line, 1px below its tab, then lands on that row inside the box.
+   On a touch screen the tabs grow to 44px and the strip grows with them. */
+const TAB_STRIP =
+  'overflow-x-auto overflow-y-hidden border-b-0 bg-[linear-gradient(var(--line),var(--line))] bg-[length:100%_1px] bg-bottom bg-no-repeat px-4 pb-px [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-[43px]';
 
 type Tab = 'overview' | 'data' | 'timeline' | 'chat' | 'people' | 'log';
 type SheetState = null | { kind: 'send' } | { kind: 'close' } | { kind: 'isolate'; preset: string[] };
@@ -58,9 +83,9 @@ export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
   if (!inc) {
     return (
       <EmptyState title="ไม่พบเคสนี้">
-        <a className="link" href="#/work">
-          กลับไปหน้างาน
-        </a>
+        <Button variant="link" size="inline" asChild>
+          <a href="#/work">กลับไปหน้างาน</a>
+        </Button>
       </EmptyState>
     );
   }
@@ -211,9 +236,9 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         return <Responders inc={inc} customer={customer} />;
       case 'log':
         return (
-          <div className="stack log-body">
-            <p className="sub">Parse โดย {inc.parsedBy === 'SOAR' ? 'SOAR' : 'ตัวระบบ IM2'}</p>
-            <pre className="raw" tabIndex={0}>
+          <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
+            <p className={SUB}>Parse โดย {inc.parsedBy === 'SOAR' ? 'SOAR' : 'ตัวระบบ IM2'}</p>
+            <pre className="max-h-[min(60vh,520px)] overflow-auto rounded-lg border bg-surface-2 p-4 font-mono text-[13px] leading-5" tabIndex={0}>
               {inc.rawLog}
             </pre>
           </div>
@@ -241,14 +266,6 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 
   return (
     <article className="case" ref={caseRef}>
-      {mode === 'page' && (
-        <nav className="crumbs" aria-label="ตำแหน่งหน้า">
-          <a href="#/cases">เคส</a>
-          <span>/</span>
-          <span className="mono">{inc.id}</span>
-        </nav>
-      )}
-
       <header className="case-titlebar">
         <div className="case-title-wrap">
           {mode === 'page' ? <h1 className="case-title">{inc.title}</h1> : <h2 className="case-title">{inc.title}</h2>}
@@ -257,98 +274,74 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             <StatusTag status={inc.status} extra={closed ? undefined : fmtAge(now - inc.detectedAt)} />
             {/* The PDF flow failing blocks sending, so it shows where the analyst already looks, with its fix. */}
             {isSoc && inc.pdf !== 'ready' && (
-              <button className="pill pill-red pill-btn" onClick={generatePdf} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
-                {pdfBusy ? <Loader2 size={12} strokeWidth={2} className="spin" /> : <i />}
+              <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={generatePdf} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
+                {pdfBusy ? <Loader2 size={12} strokeWidth={2} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
                 {pdfBusy ? 'กำลังสร้าง PDF' : 'PDF ล้มเหลว · สร้างใหม่'}
-              </button>
+              </Button>
             )}
           </span>
         </div>
         <div className="case-tools">
           {isSoc && (
             <>
-              <button className="btn" title="Sync ข้อมูลจากต้นทาง" onClick={sync} disabled={syncing} aria-busy={syncing}>
-                {syncing ? <Loader2 {...ICON} className="spin" /> : <RefreshCw {...ICON} className="muted" />}
+              <Button variant="outline" title="Sync ข้อมูลจากต้นทาง" onClick={sync} disabled={syncing} aria-busy={syncing}>
+                {syncing ? <Loader2 {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} className="text-muted-foreground" />}
                 <span className="tool-label">Sync</span>
-              </button>
-              <button className="btn" title="Isolate ส่งค่าเข้า IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
-                <ShieldOff {...ICON} className="muted" />
+              </Button>
+              <Button variant="outline" title="Isolate ส่งค่าเข้า IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
+                <ShieldOff {...ICON} className="text-muted-foreground" />
                 <span className="tool-label">Isolate</span>
-              </button>
+              </Button>
             </>
           )}
-          <Popover
-            align="right"
-            width={224}
-            trigger={(open, flip) => (
-              <button className="btn btn-icon" aria-label="คำสั่งเพิ่มเติม" aria-expanded={open} onClick={flip}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="คำสั่งเพิ่มเติม">
                 <MoreHorizontal {...ICON} />
-              </button>
-            )}
-          >
-            {(close) => (
-              <div className="menu">
-                {isSoc && (
-                  <button
-                    className="menu-row"
-                    onClick={() => {
-                      generatePdf();
-                      close();
-                    }}
-                  >
-                    <FileLock2 {...ICON} className="muted" />
-                    สร้าง PDF และเข้ารหัส
-                  </button>
-                )}
-                {isSoc && inc.sentAt !== null && !closed && (
-                  <button
-                    className="menu-row"
-                    onClick={() => {
-                      setSheet({ kind: 'send' });
-                      close();
-                    }}
-                  >
-                    <Send {...ICON} className="muted" />
-                    ส่งซ้ำให้ลูกค้า
-                  </button>
-                )}
-                <button
-                  className="menu-row"
-                  onClick={() => {
-                    exportCase();
-                    close();
-                  }}
-                >
-                  <Download {...ICON} className="muted" />
-                  Export เคสนี้
-                </button>
-              </div>
-            )}
-          </Popover>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              {isSoc && (
+                <DropdownMenuItem onSelect={generatePdf}>
+                  <FileLock2 className="text-muted-foreground" />
+                  สร้าง PDF และเข้ารหัส
+                </DropdownMenuItem>
+              )}
+              {isSoc && inc.sentAt !== null && !closed && (
+                <DropdownMenuItem onSelect={() => setSheet({ kind: 'send' })}>
+                  <Send className="text-muted-foreground" />
+                  ส่งซ้ำให้ลูกค้า
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={exportCase}>
+                <Download className="text-muted-foreground" />
+                Export เคสนี้
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {isSoc && (
-            <button className="btn btn-primary" onClick={primary.run}>
+            <Button onClick={primary.run}>
               <primary.icon {...ICON} />
               {primary.label}
-            </button>
+            </Button>
           )}
         </div>
       </header>
 
       <div className="case-identity">
-        <Tile code={customer.code} />
         <span className="case-tenant">
           <span className="case-tenant-name">
             <Words text={customer.name} />
           </span>
-          <span className="sub">
+          <span className={SUB}>
             {department?.name} · Partner {customer.partner}
           </span>
         </span>
-        <span className="case-meta">
-          <span className="mono secondary">{inc.id}</span>
-          <span className="secondary">{inc.logSource}</span>
-          {inc.assignee ? <Person name={inc.assignee} /> : <span className="muted">ยังไม่มีผู้รับ</span>}
-          {inc.reopened > 0 && <span className="secondary">Re-Open {inc.reopened} ครั้ง</span>}
+        <span className="case-meta text-ink-2">
+          <span className="font-mono">{inc.id}</span>
+          <span>{inc.logSource}</span>
+          {inc.assignee ? <Person name={inc.assignee} /> : <span className="text-muted-foreground">ยังไม่มีผู้รับ</span>}
+          {inc.reopened > 0 && <span>Re-Open {inc.reopened} ครั้ง</span>}
         </span>
       </div>
 
@@ -360,20 +353,20 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         <SlaCard inc={inc} customer={customer} now={now} canAct={isSoc} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
 
 
-        <section className="case-tabs" aria-label="รายละเอียดเคส">
-          <Tabs panelId={`case-tab-${inc.id}`} tabs={detailTabs} value={tab} onChange={setTab} />
+        <Card variant="pane" role="region" aria-label="รายละเอียดเคส" className="case-tabs gap-0 py-0">
+          <Tabs panelId={`case-tab-${inc.id}`} listClassName={TAB_STRIP} tabs={detailTabs} value={tab} onChange={setTab} />
           <div className="case-tab-body" id={`case-tab-${inc.id}`} role="tabpanel" aria-labelledby={`case-tab-${inc.id}-tab-${tab}`}>
             {panel(tab)}
           </div>
-        </section>
+        </Card>
 
         {!merged && (
-          <section className="case-tabs case-side" aria-label="ความเคลื่อนไหวของเคส">
-            <Tabs panelId={`case-side-${inc.id}`} tabs={activityTabs} value={sideTab} onChange={setSideTab} />
+          <Card variant="pane" role="region" aria-label="ความเคลื่อนไหวของเคส" className="case-tabs case-side gap-0 py-0">
+            <Tabs panelId={`case-side-${inc.id}`} listClassName={TAB_STRIP} tabs={activityTabs} value={sideTab} onChange={setSideTab} />
             <div className="case-tab-body" id={`case-side-${inc.id}`} role="tabpanel" aria-labelledby={`case-side-${inc.id}-tab-${sideTab}`}>
               {panel(sideTab)}
             </div>
-          </section>
+          </Card>
         )}
       </div>
 
@@ -433,8 +426,10 @@ function SummaryCard({ inc, customer, now, onApplySop }: { inc: Incident; custom
   const aiDown = inc.aiState === 'down' && !inc.sopApplied;
   const all = inc.groups.flatMap((g) => g.items);
   const value = (key: string) => all.find((f) => f.key === key)?.value ?? '-';
-  const source = inc.sopApplied ? sop.id : 'AI';
-  const text = aiDown ? (role === 'soc' ? `ยังไม่มีผลวิเคราะห์สำหรับเคสนี้ ใช้ ${sop.id} ${sop.name} แทนได้` : 'SOC กำลังวิเคราะห์เคสนี้') : `${sop.analysis} ${sop.recommendation}`;
+  /* What happened, then what to do about it. Thai has no full stop, so the two get a line each. */
+  const finding = aiDown ? (role === 'soc' ? 'ยังไม่มีผลวิเคราะห์สำหรับเคสนี้' : 'SOC กำลังวิเคราะห์เคสนี้') : sop.analysis;
+  const advice = aiDown ? (role === 'soc' ? `ใช้ ${sop.id} ${sop.name} แทนได้` : '') : sop.recommendation;
+  const source = aiDown ? 'AI ไม่ตอบสนอง' : inc.sopApplied ? `เติมจาก ${sop.id}` : `AI · สรุปเมื่อ ${fmtDetected(inc.detectedAt + 60000, now)}`;
 
   return (
     <section className="summary" aria-label="สรุปเคส">
@@ -442,30 +437,45 @@ function SummaryCard({ inc, customer, now, onApplySop }: { inc: Incident; custom
         <EventWave id={inc.id} />
       </HeroAmbient>
       <div className="summary-body">
-      <span className="summary-chip">{aiDown ? 'AI ไม่ตอบสนอง' : `${source} · สรุปเมื่อ ${fmtTime(inc.detectedAt + 60000)}`}</span>
-      <p className="summary-text" title={text}>
-        {text}
-      </p>
-      {aiDown && role === 'soc' && (
-        <button className="summary-btn" onClick={onApplySop}>
-          <FileText {...ICON_SM} />
-          เติมจาก SOP
-        </button>
-      )}
-      <dl className="summary-stats">
-        <div>
-          <dd>{value('event_count')}</dd>
-          <dt>event</dt>
+        <Badge variant="secondary" className="summary-chip h-auto rounded-md border-0 bg-[var(--summary-chip)] px-2 py-0.5 text-xs leading-[18px] font-medium text-[var(--summary-muted)]">
+          {source}
+        </Badge>
+        <div className="summary-copy">
+          <p className="summary-text" title={finding}>
+            {finding}
+          </p>
+          {advice && (
+            <p className="summary-next" title={advice}>
+              {!aiDown && <b>คำแนะนำ</b>}
+              {advice}
+            </p>
+          )}
         </div>
-        <div>
-          <dd>{value('risk_score')}</dd>
-          <dt>Risk score</dt>
-        </div>
-        <div>
-          <dd>{all.filter((f) => f.ioc && f.value).length}</dd>
-          <dt>ตัวบ่งชี้</dt>
-        </div>
-      </dl>
+        {aiDown && role === 'soc' && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="summary-btn border-[var(--summary-accent)] bg-transparent text-[var(--summary-accent)] hover:bg-[var(--summary-chip)] hover:text-[var(--summary-accent)] dark:border-[var(--summary-accent)] dark:bg-transparent dark:hover:bg-[var(--summary-chip)]"
+            onClick={onApplySop}
+          >
+            <FileText {...ICON_SM} />
+            เติมจาก SOP
+          </Button>
+        )}
+        <dl className="summary-stats">
+          <div>
+            <dd>{value('event_count')}</dd>
+            <dt>event</dt>
+          </div>
+          <div>
+            <dd>{value('risk_score')}</dd>
+            <dt>Risk score</dt>
+          </div>
+          <div>
+            <dd>{all.filter((f) => f.ioc && f.value).length}</dd>
+            <dt>ตัวบ่งชี้</dt>
+          </div>
+        </dl>
       </div>
       <SlaDial inc={inc} customer={customer} now={now} />
     </section>
@@ -499,7 +509,7 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
     <div className={`seg seg-${seg.state} seg-${seg.level} ${seg.paused ? 'seg-paused' : ''}`}>
       <div className="seg-head">
         <span className="seg-name">
-          <b>{name}</b> <span className="muted">{span}</span>
+          <b>{name}</b> <span className="text-xs text-muted-foreground">{span}</span>
         </span>
         <span className="seg-fig">
           {seg.state !== 'idle' && <small>ใช้ไป</small>}
@@ -517,28 +527,28 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
         {seg.state === 'done' && <span className="seg-left seg-full" />}
       </div>
       <div className="seg-note">
-        {seg.state === 'idle' && <span className="muted">{idleText}</span>}
+        {seg.state === 'idle' && <span className="text-muted-foreground">{idleText}</span>}
         {seg.paused && (
-          <span className="note-icon">
+          <span className="inline-flex items-center gap-1">
             <Pause size={12} strokeWidth={1.75} />
             หยุดนับ รอลูกค้าตอบ
           </span>
         )}
         {seg.state === 'running' && !over && <span className="seg-remaining">เหลือ {fmtClock(seg.remaining)}</span>}
         {seg.state !== 'idle' && over && (
-          <span className="text-bad note-icon">
+          <span className="inline-flex items-center gap-1 text-bad">
             <AlertTriangle size={12} strokeWidth={1.75} />
             เกินเป้า {fmtClock(seg.remaining)}
           </span>
         )}
         {seg.state === 'done' && !over && (
-          <span className="text-ok note-icon">
+          <span className="inline-flex items-center gap-1 text-ok">
             <Check size={12} strokeWidth={1.75} />
             ทันเวลา
           </span>
         )}
-        <span className="muted">เป้า {fmtMinutes(targetMin)}</span>
-        {excluded > 0 && <span className="muted">ไม่นับไปแล้ว {fmtClock(excluded)}</span>}
+        <span className="text-muted-foreground">เป้า {fmtMinutes(targetMin)}</span>
+        {excluded > 0 && <span className="text-muted-foreground">ไม่นับไปแล้ว {fmtClock(excluded)}</span>}
       </div>
     </div>
   );
@@ -550,22 +560,26 @@ function SlaCard({ inc, customer, now, canAct, onWait, onResume }: { inc: Incide
   const mttr = segmentOf(inc.sentAt, inc.closedAt, t.mttr * 60000, now, inc.pausedMs, inc.pausedAt);
   const stamp = (ts: number | null, empty: string) => (ts ? fmtTime(ts, true) : empty);
   return (
-    <section className="card case-sla" aria-label="เวลา SLA">
-      <div className="card-head">
-        <h3>เวลา SLA</h3>
-        {canAct && inc.status === 'sent' && (
-          <button className="btn btn-sm" onClick={onWait}>
-            <Pause {...ICON_SM} className="muted" />
-            รอลูกค้าตอบ
-          </button>
+    <Card variant="pane" role="region" aria-label="เวลา SLA" className="case-sla">
+      <CardHeader>
+        <CardTitle aria-level={3}>เวลา SLA</CardTitle>
+        {canAct && (inc.status === 'sent' || inc.status === 'waiting') && (
+          <CardAction>
+            {inc.status === 'sent' ? (
+              <Button variant="outline" size="sm" onClick={onWait}>
+                <Pause {...ICON_SM} className="text-muted-foreground" />
+                รอลูกค้าตอบ
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={onResume}>
+                <Play {...ICON_SM} className="text-muted-foreground" />
+                นับ SLA ต่อ
+              </Button>
+            )}
+          </CardAction>
         )}
-        {canAct && inc.status === 'waiting' && (
-          <button className="btn btn-sm" onClick={onResume}>
-            <Play {...ICON_SM} className="muted" />
-            นับ SLA ต่อ
-          </button>
-        )}
-      </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col">
       <div className="segs">
         <Segment name="MTTD" span="Detect ถึงส่งเมล" seg={mttd} targetMin={t.mttd} excluded={inc.mttdPausedMs} />
         <Segment name="MTTR" span="ส่งเมลถึงปิดเคส" seg={mttr} targetMin={t.mttr} idleText="เริ่มนับเมื่อส่งเมล" excluded={pausedTotal(inc, now)} />
@@ -584,7 +598,8 @@ function SlaCard({ inc, customer, now, canAct, onWait, onResume }: { inc: Incide
           <dd className="mono">{stamp(inc.closedAt, 'ยังไม่ปิด')}</dd>
         </div>
       </dl>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -593,45 +608,51 @@ function SlaCard({ inc, customer, now, canAct, onWait, onResume }: { inc: Incide
 function Responders({ inc, customer }: { inc: Incident; customer: Customer }) {
   const targets = customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId);
   return (
-    <section className="card" aria-label="ผู้เกี่ยวข้อง">
-      <div className="card-head">
-        <h3>ผู้เกี่ยวข้อง</h3>
-      </div>
-      <ul className="people">
-        <li>
-          <ActorMark actor={inc.assignee ?? 'ระบบ'} />
-          <span className="link-text">
-            <span>{inc.assignee ?? 'ยังไม่มีผู้รับ'}</span>
-            <span className="sub">ผู้รับผิดชอบเคส</span>
-          </span>
-        </li>
-        <li>
-          <ActorMark actor="ระบบ" />
-          <span className="link-text">
-            <span>{inc.parsedBy === 'SOAR' ? 'SOAR' : 'IM2'}</span>
-            <span className="sub">Parse log จาก {inc.logSource}</span>
-          </span>
-        </li>
-      </ul>
-      <h4 className="people-group">
-        ผู้รับเมลเมื่อส่งเคส · {targets.length} หน่วยงาน
-      </h4>
-      <ul className="people">
-        {targets.flatMap((d) =>
-          d.contacts.map((c) => (
-            <li key={`${d.id}-${c.email}`}>
-              <ActorMark actor={c.name} />
-              <span className="link-text">
-                <span>{c.name}</span>
-                <span className="sub">
-                  {d.name} · <span className="mono">{c.email}</span>
-                </span>
-              </span>
-            </li>
-          )),
-        )}
-      </ul>
-    </section>
+    <Card role="region" aria-label="ผู้เกี่ยวข้อง" variant="pane">
+      <CardHeader>
+        <CardTitle aria-level={3}>ผู้เกี่ยวข้อง</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <ItemGroup className="gap-2.5">
+          <PersonRow actor={inc.assignee ?? 'ระบบ'} name={inc.assignee ?? 'ยังไม่มีผู้รับ'} detail="ผู้รับผิดชอบเคส" />
+          <PersonRow actor="ระบบ" name={inc.parsedBy === 'SOAR' ? 'SOAR' : 'IM2'} detail={`Parse log จาก ${inc.logSource}`} />
+        </ItemGroup>
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs leading-[18px] font-medium text-muted-foreground">ผู้รับเมลเมื่อส่งเคส · {targets.length} หน่วยงาน</h4>
+          <ItemGroup className="gap-2.5">
+            {targets.flatMap((d) =>
+              d.contacts.map((c) => (
+                <PersonRow
+                  key={`${d.id}-${c.email}`}
+                  actor={c.name}
+                  name={c.name}
+                  detail={
+                    <>
+                      {d.name} · <span className="font-mono">{c.email}</span>
+                    </>
+                  }
+                />
+              )),
+            )}
+          </ItemGroup>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+
+function PersonRow({ actor, name, detail }: { actor: string; name: string; detail: ReactNode }) {
+  return (
+    <Item role="listitem" size="sm" className="flex-nowrap gap-2.5 p-0">
+      <ItemMedia className="group-has-[[data-slot=item-description]]/item:translate-y-0 group-has-[[data-slot=item-description]]/item:self-center">
+        <ActorMark actor={actor} className="size-9" />
+      </ItemMedia>
+      <ItemContent className="min-w-0 gap-0">
+        <ItemTitle className="leading-5 font-normal">{name}</ItemTitle>
+        <ItemDescription className="text-xs leading-[18px] text-pretty [overflow-wrap:anywhere]">{detail}</ItemDescription>
+      </ItemContent>
+    </Item>
   );
 }
 
@@ -663,51 +684,52 @@ function Indicators({
   };
 
   return (
-    <section className="card card-flush" aria-label="ตัวบ่งชี้">
-        <div className="card-head card-pad">
-          <h3>ตัวบ่งชี้</h3>
-          <span className="sub">{indicators.length} รายการ</span>
-        </div>
-        <div className="table-scroll">
-          <table className="tbl tbl-card">
-            <thead>
-              <tr>
-                <th>รายการ</th>
-                <th className="cell-title">ค่า</th>
-                <th>สถานะ</th>
-                <th aria-label="คำสั่ง" />
-              </tr>
-            </thead>
-            <tbody>
-              {indicators.map((f) => {
-                const value = f.value;
-                const inIoc = value !== null && iocValues.includes(value);
-                return (
-                  <tr key={f.key}>
-                    <td className="secondary">{f.label}</td>
-                    <td className="cell-title cell-value">{value === null ? <span className="muted">-</span> : <span className="mono title-text value-text">{value}</span>}</td>
-                    <td>{stateOf(f)}</td>
-                    <td className="cell-right">
-                      {value !== null && (
-                        <span className={`row-actions ${canAct ? '' : 'is-readonly'}`}>
-                          <button className="icon-btn" aria-label={`คัดลอก ${f.label}`} onClick={() => copy(value)}>
-                            <Copy {...ICON_SM} />
-                          </button>
-                          {canAct && !inIoc && (
-                            <button className="btn btn-sm" onClick={() => onIsolate(value)}>
-                              Isolate
-                            </button>
-                          )}
-                        </span>
+    <Card role="region" aria-label="ตัวบ่งชี้" variant="pane" className="gap-0 pb-0">
+      <CardHeader className="pb-2.5">
+        <CardTitle aria-level={3}>ตัวบ่งชี้</CardTitle>
+        <CardAction className={SUB}>{indicators.length} รายการ</CardAction>
+      </CardHeader>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>รายการ</TableHead>
+            <TableHead className="w-full">ค่า</TableHead>
+            <TableHead>สถานะ</TableHead>
+            <TableHead aria-label="คำสั่ง" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {indicators.map((f) => {
+            const value = f.value;
+            const inIoc = value !== null && iocValues.includes(value);
+            return (
+              <TableRow key={f.key}>
+                <TableCell className="text-ink-2">{f.label}</TableCell>
+                <TableCell className="w-full max-w-0 py-2.5 whitespace-normal">
+                  {value === null ? <span className="text-muted-foreground">-</span> : <span className="block font-mono [overflow-wrap:anywhere]">{value}</span>}
+                </TableCell>
+                <TableCell>{stateOf(f)}</TableCell>
+                <TableCell className="text-right">
+                  {value !== null && (
+                    /* The copy button keeps its column whether or not Isolate is there beside it. */
+                    <span className={cn('inline-grid items-center justify-items-end gap-1 align-middle', canAct ? 'grid-cols-[auto_68px]' : 'grid-cols-[auto]')}>
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`คัดลอก ${f.label}`} onClick={() => copy(value)}>
+                        <Copy {...ICON_SM} />
+                      </Button>
+                      {canAct && !inIoc && (
+                        <Button variant="outline" size="sm" onClick={() => onIsolate(value)}>
+                          Isolate
+                        </Button>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-    </section>
+                    </span>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </Card>
   );
 }
 
@@ -717,27 +739,30 @@ function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boo
   const all = inc.groups.flatMap((g) => g.items);
   const missing = all.filter((f) => f.value === null).length;
   return (
-    <section className="card" aria-label="ข้อมูลเคส">
-      <div className="card-head">
-        <h3>ข้อมูลเคส</h3>
-        {missing > 0 ? (
-          <span className="note-icon">
-            <span className="text-warn">
-              ขาด {missing} จาก {all.length} field
-            </span>
-            {canAct && (
-              <button className="link" onClick={onSync} disabled={syncing}>
-                Sync ข้อมูล
-              </button>
-            )}
-          </span>
-        ) : (
-          <span className="sub">ครบ {all.length} field</span>
-        )}
-      </div>
+    <Card role="region" aria-label="ข้อมูลเคส" variant="pane">
+      <CardHeader>
+        <CardTitle aria-level={3}>ข้อมูลเคส</CardTitle>
+        <CardAction>
+          {missing > 0 ? (
+            <>
+              <span className="text-warn">
+                ขาด {missing} จาก {all.length} field
+              </span>
+              {canAct && (
+                <Button variant="link" size="inline" onClick={onSync} disabled={syncing}>
+                  Sync ข้อมูล
+                </Button>
+              )}
+            </>
+          ) : (
+            <span className={SUB}>ครบ {all.length} field</span>
+          )}
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
       {inc.groups.map((group) => (
-        <div className="field-group" key={group.title}>
-          <h4>{group.title}</h4>
+        <div key={group.title}>
+          <h4 className="mb-1.5 text-[13px] leading-5 font-medium text-ink-2">{group.title}</h4>
           <dl className="fields">
             {group.items.map((f) => (
               <div className="field" key={f.key}>
@@ -748,7 +773,8 @@ function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boo
           </dl>
         </div>
       ))}
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -816,14 +842,14 @@ function Timeline({ inc }: { inc: Incident }) {
       <ol className="timeline">
         {items.map((item) => (
           <li key={item.id}>
-            <time className="mono muted">{fmtTime(item.at)}</time>
+            <time className="font-mono text-muted-foreground">{fmtTime(item.at)}</time>
             <ActorMark actor={item.actor} />
-            <div className="tl-body">
+            <div className="min-w-0">
               <p className="tl-title">
                 <span>{item.title}</span>
                 {item.pill && <Pill tone={item.pill.tone}>{item.pill.label}</Pill>}
               </p>
-              <p className="sub">
+              <p className={SUB}>
                 {item.meta}
                 {item.attachments.length > 0 && ` · แนบ ${item.attachments.map((a) => a.name).join(', ')}`}
               </p>
@@ -883,64 +909,70 @@ function Composer({ inc }: { inc: Incident }) {
   }, [text]);
 
   return (
-    <div className={`composer ${internal ? 'is-internal' : ''}`}>
+    <div className="composer">
       {isSoc && (
-        <div className="composer-head">
-          <div className="composer-mode" role="radiogroup" aria-label="ประเภทข้อความ">
-            <button role="radio" aria-checked={mode === 'reply'} className={mode === 'reply' ? 'is-active' : ''} onClick={() => setMode('reply')}>
+        <div className="mb-2 flex min-w-0 items-center gap-2">
+          <ToggleGroup
+            type="single"
+            spacing={1}
+            value={mode}
+            onValueChange={(v) => v && setMode(v as 'reply' | 'internal')}
+            aria-label="ประเภทข้อความ"
+            className="flex-none rounded-full bg-surface-2 p-0.5"
+          >
+            <ToggleGroupItem value="reply" className={MODE_ITEM}>
               ตอบลูกค้า
-            </button>
-            <button role="radio" aria-checked={mode === 'internal'} className={mode === 'internal' ? 'is-active' : ''} onClick={() => setMode('internal')}>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="internal" className={cn(MODE_ITEM, 'data-[state=on]:text-warn')}>
               บันทึกภายใน
-            </button>
-          </div>
-          <span className="composer-to">
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {/* Who will read it, said right where it is typed; a long customer name is cut, not wrapped. */}
+          <span className="inline-flex min-w-0 flex-[1_1_auto] items-center justify-end gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
             {internal ? (
               'ลูกค้าไม่เห็นข้อความนี้'
             ) : (
               <>
-                ถึง <Tile code={customer.code} size="sm" />
-                <span className="composer-to-name">{customer.name}</span>
+                ถึง
+                <span className="truncate">{customer.name}</span>
               </>
             )}
           </span>
         </div>
       )}
       {files.length > 0 && (
-        <div className="composer-files">
+        <div className="mb-2 flex flex-wrap gap-x-1.5 gap-y-1">
           {files.map((f) => (
-            <span className="file-chip" key={f.name}>
+            <Badge variant="outline" key={f.name} className={cn(FILE_CHIP, 'pr-1')}>
               <Paperclip {...ICON_SM} />
-              {f.name}
-              <button aria-label={`เอา ${f.name} ออก`} onClick={() => setFiles(files.filter((x) => x.name !== f.name))}>
+              <span className="truncate">{f.name}</span>
+              <button className="inline-flex rounded-sm p-0.5 text-muted-foreground hover:text-foreground" aria-label={`เอา ${f.name} ออก`} onClick={() => setFiles(files.filter((x) => x.name !== f.name))}>
                 <X size={12} strokeWidth={1.75} />
               </button>
-            </span>
+            </Badge>
           ))}
         </div>
       )}
-      <div className="composer-box">
-        <button className="composer-attach" aria-label="แนบไฟล์" title="แนบไฟล์ CSV, Excel, ภาพ" onClick={() => fileRef.current?.click()}>
-          <Paperclip {...ICON} />
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          hidden
-          multiple
-          accept=".csv,.xls,.xlsx,image/*"
-          onChange={(e) => {
-            const picked = Array.from(e.target.files ?? []).map((f) => ({ name: f.name, size: fileSize(f.size) }));
-            setFiles((prev) => [...prev, ...picked]);
-            e.target.value = '';
-          }}
-        />
+      {/* An internal note looks different before it is sent, so it is never mistaken for a reply. */}
+      <InputGroup
+        className={cn(
+          'h-auto items-end gap-0.5 rounded-[22px] border-line-2 bg-surface-2 p-[3px]',
+          internal &&
+            'border-dashed bg-[color-mix(in_srgb,var(--warn)_6%,var(--surface-2))] has-[[data-slot=input-group-control]:focus-visible]:border-warn has-[[data-slot=input-group-control]:focus-visible]:ring-warn/20',
+        )}
+      >
+        <InputGroupAddon align="inline-start" className="py-0 pl-0 has-[>button]:ml-0">
+          <InputGroupButton size="icon-sm" className="size-9 rounded-full text-ink-2" aria-label="แนบไฟล์" title="แนบไฟล์ CSV, Excel, ภาพ" onClick={() => fileRef.current?.click()}>
+            <Paperclip {...ICON} />
+          </InputGroupButton>
+        </InputGroupAddon>
         <label className="visually-hidden" htmlFor={`composer-${inc.id}`}>
           ข้อความ
         </label>
-        <textarea
+        <InputGroupTextarea
           ref={boxRef}
           id={`composer-${inc.id}`}
+          className="max-h-[124px] min-h-9 overflow-y-auto px-1.5 py-2 leading-5"
           rows={1}
           placeholder={internal ? 'บันทึกที่เห็นเฉพาะทีม SOC' : isSoc ? `ข้อความถึง ${customer.name}` : 'ข้อความถึงทีม SOC'}
           value={text}
@@ -954,14 +986,44 @@ function Composer({ inc }: { inc: Incident }) {
             }
           }}
         />
-        <button className="composer-send" aria-label={internal ? 'บันทึก' : 'ส่งข้อความ'} title="Enter" disabled={!canSend} onClick={submit}>
-          <SendHorizontal {...ICON} />
-        </button>
-      </div>
+        <InputGroupAddon align="inline-end" className="py-0 pr-0 has-[>button]:mr-0">
+          <InputGroupButton
+            size="icon-sm"
+            variant="default"
+            className={cn(
+              'size-9 rounded-full transition-transform active:scale-[0.94] disabled:bg-raised disabled:text-muted-foreground disabled:opacity-100',
+              internal ? 'bg-warn text-[#1d1606] hover:bg-warn/90' : 'bg-brand text-[var(--accent-ink)] hover:bg-brand/90',
+            )}
+            aria-label={internal ? 'บันทึก' : 'ส่งข้อความ'}
+            title="Enter"
+            disabled={!canSend}
+            onClick={submit}
+          >
+            <SendHorizontal {...ICON} />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+      <input
+        ref={fileRef}
+        type="file"
+        hidden
+        multiple
+        accept=".csv,.xls,.xlsx,image/*"
+        onChange={(e) => {
+          const picked = Array.from(e.target.files ?? []).map((f) => ({ name: f.name, size: fileSize(f.size) }));
+          setFiles((prev) => [...prev, ...picked]);
+          e.target.value = '';
+        }}
+      />
       <p className="composer-hint">Enter เพื่อส่ง · Shift + Enter ขึ้นบรรทัดใหม่</p>
     </div>
   );
 }
+
+/* The reply or internal-note switch: one pill holds both, the chosen one is raised. */
+const MODE_ITEM = 'pick h-7 rounded-full px-3 text-xs font-normal text-ink-2 hover:bg-transparent hover:text-foreground data-[state=on]:bg-picked data-[state=on]:font-medium data-[state=on]:text-foreground data-[state=on]:hover:bg-picked';
+/* A file attached to a message, or waiting to be sent with one. */
+const FILE_CHIP = 'h-7 max-w-full gap-1.5 rounded-md border-line-2 bg-card px-2 text-[13px] font-normal [&>svg]:size-3.5';
 
 function Conversation({ inc }: { inc: Incident }) {
   const { role, toast } = useStore();
@@ -969,26 +1031,40 @@ function Conversation({ inc }: { inc: Incident }) {
   return (
     <ActivityFrame inc={inc} label="สนทนา" count={list.length}>
       {list.length === 0 ? (
-        <EmptyState title="ยังไม่มีข้อความในเคสนี้" />
+        <EmptyState title="ยังไม่มีข้อความในเคสนี้" className="px-4 py-8" />
       ) : (
-        <div className="thread">
+        <div className="flex flex-col gap-2 pt-2">
           {list.map((c) => (
-            <article key={c.id} className={`msg ${c.side === 'customer' ? 'msg-customer' : ''} ${c.internal ? 'msg-internal' : ''}`}>
-              <header>
-                <ActorMark actor={c.author} />
-                <span className="msg-author">{c.author}</span>
-                <span className="sub">{c.internal ? 'ภายใน SOC' : c.side === 'customer' ? 'ลูกค้า' : 'SOC'}</span>
-                <span className="mono muted msg-time">{fmtTime(c.at)}</span>
-              </header>
-              {c.text && <p>{c.text}</p>}
-              {c.attachments.map((a) => (
-                <button key={a.name} className="file-chip" onClick={() => toast(`ดาวน์โหลด ${a.name} และบันทึกลงประวัติ`)}>
-                  <Paperclip {...ICON_SM} />
-                  {a.name}
-                  <span className="muted">{a.size}</span>
-                </button>
-              ))}
-            </article>
+            <Item
+              asChild
+              key={c.id}
+              variant="outline"
+              className={cn(
+                'gap-x-2 gap-y-0 rounded-lg px-4 py-3',
+                c.side === 'customer' && 'border-transparent bg-brand-wash',
+                c.internal && 'border-dashed border-line-2 bg-transparent',
+              )}
+            >
+              <article>
+                <ItemHeader className="justify-start gap-2 text-[13px] leading-5">
+                  <ActorMark actor={c.author} />
+                  <span className="font-medium">{c.author}</span>
+                  <span className={SUB}>{c.internal ? 'ภายใน SOC' : c.side === 'customer' ? 'ลูกค้า' : 'SOC'}</span>
+                  <span className="ml-auto font-mono text-xs text-muted-foreground">{fmtTime(c.at)}</span>
+                </ItemHeader>
+                {/* Line breaks typed with Shift + Enter stay as written. */}
+                {c.text && <p className="mt-1.5 basis-full whitespace-pre-line">{c.text}</p>}
+                {c.attachments.map((a) => (
+                  <Badge asChild variant="outline" key={a.name} className={cn(FILE_CHIP, 'mt-2 hover:bg-surface-2')}>
+                    <button type="button" onClick={() => toast(`ดาวน์โหลด ${a.name} และบันทึกลงประวัติ`)}>
+                      <Paperclip {...ICON_SM} />
+                      <span className="truncate">{a.name}</span>
+                      <span className="text-muted-foreground">{a.size}</span>
+                    </button>
+                  </Badge>
+                ))}
+              </article>
+            </Item>
           ))}
         </div>
       )}
@@ -1056,37 +1132,37 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
       dirty={edited}
       footer={
         <>
-          <button className="btn btn-primary btn-lg" disabled={!picked.length || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
-            {sending ? <Loader2 {...ICON} className="spin" /> : <Send {...ICON} />}
+          <Button size="lg" disabled={!picked.length || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
+            {sending ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
             ส่งถึง {picked.length} หน่วยงาน
-          </button>
-          <button className="btn btn-lg" onClick={onClose}>
+          </Button>
+          <Button variant="outline" size="lg" onClick={onClose}>
             ยกเลิก
-          </button>
+          </Button>
         </>
       }
     >
       <TenantStrip customer={customer} />
-      <div className="form">
+      <div className="flex flex-col gap-4">
         <Field label="หน่วยงานที่รับ">
-          <ul className="choices">
+          <Choices>
             {customer.departments.map((d) => (
-              <li key={d.id}>
-                <label>
-                  <input type="checkbox" checked={picked.includes(d.id)} onChange={() => setPicked((list) => (list.includes(d.id) ? list.filter((v) => v !== d.id) : [...list, d.id]))} />
-                  <span className="choice-text">
-                    <span>
-                      {d.name} <span className="sub">{d.type}</span>
-                    </span>
-                    <span className="sub ellipsis">{d.contacts.map((c) => c.email).join(', ')}</span>
-                  </span>
-                </label>
-              </li>
+              <Choice
+                key={d.id}
+                checked={picked.includes(d.id)}
+                onToggle={() => setPicked((list) => (list.includes(d.id) ? list.filter((v) => v !== d.id) : [...list, d.id]))}
+                title={
+                  <>
+                    {d.name} <span className={SUB}>{d.type}</span>
+                  </>
+                }
+                detail={<span className="block truncate">{d.contacts.map((c) => c.email).join(', ')}</span>}
+              />
             ))}
-          </ul>
+          </Choices>
         </Field>
 
-        <div className="form-2">
+        <div className="grid gap-3 md:grid-cols-2">
           <TemplatePick label="Template รายงาน" kind="report" value={reportId} auto={autoReport} onChange={setReportId} />
           <TemplatePick
             label="Template เมล"
@@ -1099,55 +1175,62 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
             }}
           />
         </div>
-        <p className="sub">
+        <p className={SUB}>
           ระบบเลือกตามกติกาที่หน้า Template ถ้าลูกค้านี้ต้องใช้ตัวอื่นเป็นประจำ{' '}
-          <a className="link" href="#/templates">
-            ตั้งกติกาที่หน้า Template
-          </a>
+          <Button variant="link" size="inline" asChild>
+            <a href="#/templates">ตั้งกติกาที่หน้า Template</a>
+          </Button>
         </p>
 
         <Field label="ไฟล์แนบ">
           {pdfReady ? (
-            <div className="attach-row">
-              <FileLock2 {...ICON} className="muted" />
-              <span className="mono">{inc.id}.pdf</span>
-              <span className="sub">{customer.encryption.enabled ? `เข้ารหัส AES-256 ตามกติกา ${rule?.label}` : 'ลูกค้านี้ไม่ได้กำหนดการเข้ารหัส'}</span>
-            </div>
+            <Item variant="outline" size="sm" className="flex-nowrap gap-2 rounded-lg border-line-2 bg-card px-3 py-2.5">
+              <ItemMedia>
+                <FileLock2 {...ICON} className="text-muted-foreground" />
+              </ItemMedia>
+              <ItemContent className="flex-row flex-wrap items-baseline gap-x-2 gap-y-0">
+                <span className="font-mono text-[13px]">{inc.id}.pdf</span>
+                <span className={SUB}>{customer.encryption.enabled ? `เข้ารหัส AES-256 ตามกติกา ${rule?.label}` : 'ลูกค้านี้ไม่ได้กำหนดการเข้ารหัส'}</span>
+              </ItemContent>
+            </Item>
           ) : (
-            <div className="banner">
-              <AlertTriangle {...ICON} />
-              <span>Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template</span>
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  manual.current = true;
-                  setPdfReady(true);
-                  updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), `สร้าง PDF และเข้ารหัสด้วยมือ ใช้ ${report.name}`);
-                }}
-              >
-                สร้าง PDF และเข้ารหัส
-              </button>
-            </div>
+            <Alert variant="warning">
+              <AlertTriangle />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    manual.current = true;
+                    setPdfReady(true);
+                    updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), `สร้าง PDF และเข้ารหัสด้วยมือ ใช้ ${report.name}`);
+                  }}
+                >
+                  สร้าง PDF และเข้ารหัส
+                </Button>
+              </AlertDescription>
+            </Alert>
           )}
         </Field>
 
         {/* The mail as the customer will receive it: sender, recipients, subject, body, attachment.
             The button on its top right opens the wording for this one send; the template stays as it is. */}
-        <div className="form-field">
-          <div className="mailmsg-bar">
-            <span className="form-label" id={`mail-${inc.id}`}>
+        <FieldRoot aria-labelledby={`mail-${inc.id}`}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <FieldTitle className="text-[13px] leading-5 text-ink-2" id={`mail-${inc.id}`}>
               ตัวอย่างเมล
-            </span>
+            </FieldTitle>
             {edited && <Pill tone="amber">แก้เฉพาะครั้งนี้</Pill>}
             {edited && (
-              <button className="link" onClick={backToTemplate}>
+              <Button variant="link" size="inline" onClick={backToTemplate}>
                 คืนตาม template
-              </button>
+              </Button>
             )}
-            <button className="btn btn-sm" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : (setCustom(text), setEditing(true)))}>
-              {editing ? <Check {...ICON_SM} /> : <Pencil {...ICON_SM} className="muted" />}
+            <Button variant="outline" size="sm" className="ml-auto" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : (setCustom(text), setEditing(true)))}>
+              {editing ? <Check {...ICON_SM} /> : <Pencil {...ICON_SM} className="text-muted-foreground" />}
               {editing ? 'เสร็จ' : 'แก้ไข'}
-            </button>
+            </Button>
           </div>
           <article className={`paper mailmsg ${editing ? 'is-editing' : ''}`} aria-labelledby={`mail-${inc.id}`}>
             <dl className="mailmsg-head">
@@ -1175,13 +1258,13 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
               </div>
               <div>
                 <dt>เรื่อง</dt>
-                <dd>{editing ? <input className="input" aria-label="หัวเรื่องเมล" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
+                <dd>{editing ? <Input aria-label="หัวเรื่องเมล" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
               </div>
             </dl>
             <div className="mailmsg-body">
-              {editing ? <textarea className="input" aria-label="ข้อความเปิด" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} /> : text.opening && <p className="mail-text">{text.opening}</p>}
-              {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className="sub">รายละเอียดอยู่ใน PDF ที่แนบ</p>}
-              {editing ? <textarea className="input" aria-label="ข้อความปิดท้าย" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} /> : text.closing && <p className="mail-text">{text.closing}</p>}
+              {editing ? <Textarea aria-label="ข้อความเปิด" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} /> : text.opening && <p className="mail-text">{text.opening}</p>}
+              {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className={SUB}>รายละเอียดอยู่ใน PDF ที่แนบ</p>}
+              {editing ? <Textarea aria-label="ข้อความปิดท้าย" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} /> : text.closing && <p className="mail-text">{text.closing}</p>}
             </div>
             {pdfReady && (
               <div className="mailmsg-attach">
@@ -1193,7 +1276,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
               </div>
             )}
           </article>
-        </div>
+        </FieldRoot>
       </div>
     </Sheet>
   );
@@ -1210,16 +1293,16 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
         changed ? (
           <>
             เปลี่ยนเฉพาะครั้งนี้ ระบบเลือกไว้ {auto.template.name}{' '}
-            <button className="link" onClick={() => onChange(auto.template.id)}>
+            <Button variant="link" size="inline" onClick={() => onChange(auto.template.id)}>
               ใช้ตามกติกา
-            </button>
+            </Button>
           </>
         ) : (
           auto.reason
         )
       }
     >
-      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      <NativeSelect wrapperClassName="w-full" value={value} onChange={(e) => onChange(e.target.value)}>
         {templates
           .filter((t) => t.kind === kind)
           .map((t) => (
@@ -1228,7 +1311,7 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
               {t.id === auto.template.id ? ' (ตามกติกา)' : ''}
             </option>
           ))}
-      </select>
+      </NativeSelect>
     </Field>
   );
 }
@@ -1288,64 +1371,38 @@ function ResolveModal({ inc, iocValues, onClose, onResolved }: { inc: Incident; 
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-text btn-lg" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={onClose}>
             ยกเลิก
-          </button>
-          <button className="btn btn-primary btn-lg" onClick={confirm}>
+          </Button>
+          <Button size="lg" onClick={confirm}>
             ปิดเคสและบันทึกสรุป
-          </button>
+          </Button>
         </>
       }
     >
       <TenantStrip customer={customerOf(inc.customerId)} />
       <Field label="เกิดอะไรขึ้น">
-        <textarea className="input" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+        <Textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
       </Field>
       <Field label="ผลสรุป">
-        <select className="input" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+        <NativeSelect wrapperClassName="w-full" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
           <option>True Positive</option>
           <option>False Positive</option>
           <option>Benign</option>
-        </select>
+        </NativeSelect>
       </Field>
       <Field label="สิ่งที่ทำต่อ">
-        <ul className="choices">
-          <li>
-            <label>
-              <input type="checkbox" checked={closeOnSiem} onChange={(e) => setCloseOnSiem(e.target.checked)} />
-              <span className="choice-text">
-                <span>ปิดเคสบน Securonix ด้วย</span>
-                <span className="sub">ใช้ Token ของ {me.name} และบันทึกชื่อผู้ใช้บน IM2</span>
-              </span>
-            </label>
-          </li>
-          <li>
-            <label>
-              <input type="checkbox" checked={tellCustomer} onChange={(e) => setTellCustomer(e.target.checked)} />
-              <span className="choice-text">
-                <span>แจ้งสรุปให้ลูกค้าในสนทนา</span>
-                <span className="sub">ใช้ข้อความจากช่อง เกิดอะไรขึ้น</span>
-              </span>
-            </label>
-          </li>
-          {notInIoc.length > 0 && (
-            <li>
-              <label>
-                <input type="checkbox" checked={pushIoc} onChange={(e) => setPushIoc(e.target.checked)} />
-                <span className="choice-text">
-                  <span>ส่งตัวบ่งชี้เข้า IoC</span>
-                  <span className="sub">{notInIoc.map((f) => f.label).join(', ')}</span>
-                </span>
-              </label>
-            </li>
-          )}
-        </ul>
+        <Choices>
+          <Choice checked={closeOnSiem} onToggle={() => setCloseOnSiem(!closeOnSiem)} title="ปิดเคสบน Securonix ด้วย" detail={`ใช้ Token ของ ${me.name} และบันทึกชื่อผู้ใช้บน IM2`} />
+          <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="แจ้งสรุปให้ลูกค้าในสนทนา" detail="ใช้ข้อความจากช่อง เกิดอะไรขึ้น" />
+          {notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="ส่งตัวบ่งชี้เข้า IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
+        </Choices>
       </Field>
       {warning && (
-        <div className="banner">
-          <AlertTriangle {...ICON} />
-          <span>{warning}</span>
-        </div>
+        <Alert variant="warning">
+          <AlertTriangle />
+          <AlertDescription>{warning}</AlertDescription>
+        </Alert>
       )}
     </Modal>
   );
@@ -1377,45 +1434,76 @@ function IsolateSheet({
       width={520}
       footer={
         <>
-          <button
-            className="btn btn-primary btn-lg"
+          <Button size="lg"
             disabled={!picked.length}
             onClick={() => onConfirm(available.filter((f) => picked.includes(f.value as string)).map((f) => ({ type: f.ioc as IocType, value: f.value as string })))}
           >
             <ShieldOff {...ICON} />
             ส่งเข้า IoC {picked.length || ''}
-          </button>
-          <button className="btn btn-lg" onClick={onClose}>
+          </Button>
+          <Button variant="outline" size="lg" onClick={onClose}>
             ยกเลิก
-          </button>
+          </Button>
         </>
       }
     >
       <TenantStrip customer={customer} />
-      <p className="secondary">ค่าที่เลือกจะถูกส่งไปเก็บใน IoC ของลูกค้ารายนี้ และบันทึกลงประวัติเคส</p>
-      <ul className="choices">
+      <p className="text-ink-2">ค่าที่เลือกจะถูกส่งไปเก็บใน IoC ของลูกค้ารายนี้ และบันทึกลงประวัติเคส</p>
+      <Choices>
         {candidates.map((f) => {
           const value = f.value as string;
           const done = existing.includes(value);
           return (
-            <li key={f.key}>
-              <label>
-                <input type="checkbox" disabled={done} checked={done || picked.includes(value)} onChange={() => setPicked((list) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]))} />
-                <span className="choice-text">
-                  <span>
-                    {f.label}{' '}
-                    <span className="sub">
-                      {f.ioc}
-                      {done ? ' · อยู่ใน IoC แล้ว' : ''}
-                    </span>
+            <Choice
+              key={f.key}
+              disabled={done}
+              checked={done || picked.includes(value)}
+              onToggle={() => setPicked((list) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]))}
+              title={
+                <>
+                  {f.label}{' '}
+                  <span className={SUB}>
+                    {f.ioc}
+                    {done ? ' · อยู่ใน IoC แล้ว' : ''}
                   </span>
-                  <span className="mono muted ellipsis">{value}</span>
-                </span>
-              </label>
-            </li>
+                </>
+              }
+              detail={<span className="block truncate font-mono text-[13px]">{value}</span>}
+            />
           );
         })}
-      </ul>
+      </Choices>
     </Sheet>
+  );
+}
+
+/* ---------- Checkbox lists: one bordered box, a hairline between the rows, the whole row is the label ---------- */
+
+function Choices({ children }: { children: ReactNode }) {
+  return (
+    <ItemGroup className="overflow-hidden rounded-lg border border-line-2 bg-card">
+      {Children.toArray(children).map((row, i) => (
+        <div role="listitem" key={isValidElement(row) && row.key !== null ? row.key : i}>
+          {i > 0 && <ItemSeparator />}
+          {row}
+        </div>
+      ))}
+    </ItemGroup>
+  );
+}
+
+function Choice({ checked, onToggle, title, detail, disabled = false }: { checked: boolean; onToggle: () => void; title: ReactNode; detail: ReactNode; disabled?: boolean }) {
+  return (
+    <Item asChild size="sm" className="cursor-pointer flex-nowrap gap-3 rounded-none border-0 px-3.5 py-2.5 hover:bg-surface-2 has-disabled:cursor-default has-disabled:hover:bg-transparent">
+      <label>
+        <Checkbox disabled={disabled} checked={checked} onCheckedChange={onToggle} />
+        <ItemContent className="min-w-0 gap-0">
+          <ItemTitle className="w-full leading-5 font-normal">
+            <span>{title}</span>
+          </ItemTitle>
+          <ItemDescription className="line-clamp-none text-xs leading-[18px]">{detail}</ItemDescription>
+        </ItemContent>
+      </label>
+    </Item>
   );
 }

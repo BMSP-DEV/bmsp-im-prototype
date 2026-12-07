@@ -1,33 +1,88 @@
-import { cloneElement, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Cpu, X } from 'lucide-react';
-import { fmtClock, SEVERITY_LABEL, slaOf, STATUS_LABEL } from './lib';
-import { useStore } from './store';
+import { cloneElement, Fragment, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { ChevronDown, Cpu, X } from 'lucide-react';
+import { cn } from '@/components/lib/utils';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { FieldDescription, FieldLabel, Field as FieldRoot, FieldTitle } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Item, ItemContent } from '@/components/ui/item';
+import { Kbd } from '@/components/ui/kbd';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Progress } from '@/components/ui/progress';
+import { PopoverContent, Popover as PopoverRoot, PopoverTrigger } from '@/components/ui/popover';
+import { SheetClose, SheetContent, SheetFooter, SheetHeader, Sheet as SheetRoot, SheetTitle } from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
+import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { Toaster } from '@/components/ui/sonner';
+import { fmtClock, fmtMinutes, SEVERITY_LABEL, slaOf, slaRiskText, STATUS_LABEL } from './lib';
 import type { Customer, Incident, Severity, Status } from './types';
+
+/* The base controls are shadcn/ui (src/components/ui). This file holds the prototype's own
+   pieces built from them, so every page asks for a tag, a menu or a sheet the same way. */
 
 export const ICON = { size: 16, strokeWidth: 1.75 } as const;
 export const ICON_SM = { size: 14, strokeWidth: 1.75 } as const;
 
-/* ---------- Tags ---------- */
+/* A filter or toggle that is switched on: filled in the inverse of the page, like everything picked. */
+export const ON = 'picked border-picked bg-picked text-foreground hover:bg-picked hover:text-foreground dark:border-picked dark:bg-picked dark:hover:bg-picked';
+
+/* ---------- Tags: a coloured dot and a plain label ---------- */
 
 export type Tone = 'red' | 'orange' | 'amber' | 'accent' | 'blue' | 'green' | 'gray';
 
-export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
+/* Tinted fills, for icon tiles. Tags sit on no fill: the dot carries the colour, the word carries the meaning. */
+export const TONE: Record<Tone, string> = {
+  red: 'bg-bad-wash text-bad',
+  orange: 'bg-[var(--orange-wash)] text-[var(--orange)]',
+  amber: 'bg-warn-wash text-warn',
+  accent: 'bg-brand-wash text-brand',
+  blue: 'bg-info-wash text-info',
+  green: 'bg-ok-wash text-ok',
+  gray: 'bg-raised text-ink-2',
+};
+
+const DOT: Record<Tone, string> = {
+  red: 'bg-bad',
+  orange: 'bg-[var(--orange)]',
+  amber: 'bg-warn',
+  accent: 'bg-brand',
+  blue: 'bg-info',
+  green: 'bg-ok',
+  gray: 'bg-ink-3',
+};
+
+function Tag({ dot, children, className, title }: { dot: string; children: ReactNode; className?: string; title?: string }) {
   return (
-    <span className={`pill pill-${tone}`}>
-      <i />
+    <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs leading-5 font-medium whitespace-nowrap text-foreground', className)} title={title}>
+      <span className={cn('size-2 flex-none rounded-full', dot)} aria-hidden="true" />
       {children}
     </span>
   );
 }
 
-/* Visual weight falls with severity, so critical is what the eye lands on first. */
-export function SevTag({ severity }: { severity: Severity }) {
+export function Pill({ tone, ...rest }: { tone: Tone; children: ReactNode; className?: string; title?: string }) {
+  return <Tag dot={DOT[tone]} {...rest} />;
+}
+
+export const SEV_TONE: Record<Severity, Tone> = { critical: 'red', high: 'orange', medium: 'amber', low: 'gray' };
+
+/* Severity dots take the severity palette of the runway and the charts, so a dot here matches the legend there. */
+const SEV_DOT: Record<Severity, string> = {
+  critical: 'bg-[var(--sev-critical)]',
+  high: 'bg-[var(--sev-high)]',
+  medium: 'bg-[var(--sev-medium)]',
+  low: 'bg-[var(--sev-low)]',
+};
+
+export function SevTag({ severity, className }: { severity: Severity; className?: string }) {
   return (
-    <span className={`pill sev-pill-${severity}`}>
-      <i />
+    <Tag dot={SEV_DOT[severity]} className={className}>
       {SEVERITY_LABEL[severity]}
-    </span>
+    </Tag>
   );
 }
 
@@ -48,40 +103,41 @@ export function StatusTag({ status, extra }: { status: Status; extra?: string })
   );
 }
 
-export const SEV_TONE: Record<Severity, Tone> = { critical: 'red', high: 'orange', medium: 'amber', low: 'gray' };
-
-export function IconTile({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={`icon-tile tile-tone-${tone}`}>{children}</span>;
+/* A tinted square holding an icon: the case kind in a table row, the action in a dialog head. */
+export function IconTile({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
+  return <span className={cn('icon-tile inline-flex size-9 flex-none items-center justify-center rounded-lg', TONE[tone], tone === 'gray' && 'text-ink-3', className)}>{children}</span>;
 }
 
 /* People are round, systems are square, so who did what reads at a glance. */
-export function ActorMark({ actor }: { actor: string }) {
+export function ActorMark({ actor, className }: { actor: string; className?: string }) {
   if (actor === 'ระบบ') {
     return (
-      <span className="actor-system" aria-hidden="true">
-        <Cpu {...ICON_SM} />
-      </span>
+      <Avatar className={cn('actor-mark size-7 rounded-lg', className)} aria-hidden="true">
+        <AvatarFallback className="rounded-[inherit] bg-brand text-[var(--accent-ink)]">
+          <Cpu {...ICON_SM} />
+        </AvatarFallback>
+      </Avatar>
     );
   }
+  return <PersonAvatar name={actor} className={cn('actor-mark', className)} />;
+}
+
+function PersonAvatar({ name, className }: { name: string; className?: string }) {
   return (
-    <span className="avatar" aria-hidden="true">
-      {actor.charAt(0)}
-    </span>
+    <Avatar className={cn('size-7', className)} aria-hidden="true">
+      <AvatarFallback className="bg-brand-wash text-xs font-medium text-brand">{name.charAt(0)}</AvatarFallback>
+    </Avatar>
   );
 }
 
-export function Tile({ code, size }: { code: string; size?: 'sm' | 'lg' }) {
-  return <span className={`tile ${size ? `tile-${size}` : ''}`}>{code}</span>;
-}
-
-/* The same tile everywhere a list names a customer. */
+/* A customer is named in words everywhere. Narrow tables, where the name will not fit, keep only the code (styles.css, .col-customer). */
 export function TenantCell({ customer, sub }: { customer: Customer; sub?: ReactNode }) {
   return (
-    <span className="tenant-cell">
-      <Tile code={customer.code} />
+    <span className="tenant-cell" title={customer.name}>
+      <span className="tenant-cell-code">{customer.code}</span>
       <span className="tenant-cell-text">
-        <span className="ellipsis">{customer.name}</span>
-        {sub && <span className="sub ellipsis">{sub}</span>}
+        <span className="truncate">{customer.name}</span>
+        {sub && <span className="truncate text-xs leading-[18px] text-muted-foreground">{sub}</span>}
       </span>
     </span>
   );
@@ -89,40 +145,38 @@ export function TenantCell({ customer, sub }: { customer: Customer; sub?: ReactN
 
 export function Person({ name }: { name: string }) {
   return (
-    <span className="person">
-      <span className="avatar">{name.charAt(0)}</span>
+    <span className="person inline-flex items-center gap-2 text-ink-2">
+      <PersonAvatar name={name} />
       <span className="person-name">{name}</span>
     </span>
   );
 }
 
 export function Keycap({ children }: { children: ReactNode }) {
-  return <kbd className="keycap">{children}</kbd>;
+  return <Kbd className="font-mono">{children}</Kbd>;
 }
 
-/* Time left, two lines, for table rows. Queue cards draw the same data as a fuse. */
+/* Time left, two lines with a bar, for table rows. Queue cards write the same time as a sentence instead. */
 export function SlaCell({ inc, customer, now }: { inc: Incident; customer: Customer; now: number }) {
   const s = slaOf(inc, customer, now);
   if (s.phase === 'done') return <span className="muted">ปิดแล้ว</span>;
   const breached = s.remaining <= 0;
   const phase = s.phase === 'mttd' ? 'MTTD' : 'MTTR';
   return (
-    <div className={`sla-cell level-${s.paused && !breached ? 'paused' : s.level}`} title={s.paused ? 'หยุดนับระหว่างรอลูกค้าตอบ' : `${phase} เป้า ${fmtClock(s.target)}`}>
-      <div className="sla-cell-line">
+    <div className={`sla-cell level-${s.paused && !breached ? 'paused' : s.level}`} title={s.paused ? 'หยุดนับระหว่างรอลูกค้าตอบ' : `เป้า ${phase} ${fmtMinutes(s.target / 60000)}`}>
+      <div className="flex items-baseline justify-between gap-2">
         <span className="sla-time">
           {breached ? '+' : ''}
           {fmtClock(s.remaining)}
         </span>
         <span className="sla-phase">{s.paused ? 'หยุดนับ' : breached ? `เกิน ${phase}` : phase}</span>
       </div>
-      <span className="meter">
-        <i style={{ transform: `scaleX(${breached ? 1 : s.pct})` }} />
-      </span>
+      <Progress className="mt-1" value={breached ? 100 : Math.min(100, s.pct * 100)} indicatorClassName="bg-[var(--level-bar)]" aria-label={`${phase} ใช้ไปแล้ว`} />
     </div>
   );
 }
 
-/* ---------- Popover ---------- */
+/* ---------- Popover: shadcn Popover, opened by the element passed as trigger ---------- */
 
 export function Popover({
   trigger,
@@ -131,154 +185,124 @@ export function Popover({
   place = 'bottom',
   width,
 }: {
-  trigger: (open: boolean, toggle: () => void) => ReactNode;
+  trigger: ReactElement;
   children: ReactNode | ((close: () => void) => ReactNode);
   align?: 'left' | 'right';
   place?: 'bottom' | 'top' | 'side';
   width?: number;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-
-  /* Fit the menu in the space it has: the list scrolls instead of running off the screen. */
-  useLayoutEffect(() => {
-    const pop = popRef.current;
-    const anchor = ref.current;
-    if (!open || !pop || !anchor) return;
-    const box = anchor.getBoundingClientRect();
-    const floor = pop.closest('.main')?.getBoundingClientRect().bottom ?? window.innerHeight;
-    const room = place === 'top' ? box.top : floor - box.bottom;
-    pop.style.maxHeight = `${Math.max(180, room - 16)}px`;
-  }, [open, place]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
   const close = () => setOpen(false);
   return (
-    <div className="pop-wrap" ref={ref}>
-      {trigger(open, () => setOpen((v) => !v))}
-      {open && (
-        <div ref={popRef} className={`pop pop-${align} pop-${place}`} style={width ? { width } : undefined}>
-          {typeof children === 'function' ? children(close) : children}
-        </div>
-      )}
-    </div>
+    <PopoverRoot open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align={align === 'right' ? 'end' : 'start'}
+        side={place === 'top' ? 'top' : place === 'side' ? 'right' : 'bottom'}
+        className="max-h-(--radix-popover-content-available-height) overflow-auto p-1"
+        style={width ? { width } : undefined}
+      >
+        {typeof children === 'function' ? children(close) : children}
+      </PopoverContent>
+    </PopoverRoot>
   );
 }
 
+/* Pick several values from a list: shadcn DropdownMenu with checkbox items, open until you leave it. */
 export function MultiMenu({
   label,
   options,
   selected,
   onChange,
   align,
+  title,
+  head,
+  menuClassName,
+  named,
 }: {
   label: string;
   options: { value: string; label: ReactNode; meta?: ReactNode }[];
   selected: string[];
   onChange: (values: string[]) => void;
   align?: 'left' | 'right';
+  /* Hover text for a label too short to explain itself, such as "ระดับ". */
+  title?: string;
+  /* A heading row over the options, for a menu whose rows carry columns. */
+  head?: ReactNode;
+  menuClassName?: string;
+  /* With one option picked the button says which, where the row has room for a name. A long name gives way to its neighbours. */
+  named?: boolean;
 }) {
   const toggle = (value: string) => onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
+  const only = named && selected.length === 1 ? options.find((o) => o.value === selected[0]) : undefined;
   return (
-    <Popover
-      width={240}
-      align={align}
-      trigger={(open, flip) => (
-        <button className={`btn btn-sm ${selected.length ? 'is-on' : ''}`} aria-expanded={open} onClick={flip}>
-          {label}
-          {selected.length > 0 && <span className="num">{selected.length}</span>}
-          <ChevronDown {...ICON_SM} className="muted" />
-        </button>
-      )}
-    >
-      <ul className="menu">
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" title={title} className={cn(named && 'min-w-0 shrink', selected.length > 0 && ON)}>
+          {only ? (
+            <span className="truncate">
+              <span className="sr-only">{label}: </span>
+              {only.label}
+            </span>
+          ) : (
+            label
+          )}
+          {!only && selected.length > 0 && <span className="font-mono text-xs">{selected.length}</span>}
+          <ChevronDown className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={align === 'right' ? 'end' : 'start'} className={cn('w-60', menuClassName)}>
+        {head}
         {options.map((o) => (
-          <li key={o.value}>
-            <label className="menu-row">
-              <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} />
-              <span className="menu-label">{o.label}</span>
-              {o.meta !== undefined && <span className="num muted">{o.meta}</span>}
-            </label>
-          </li>
+          <DropdownMenuCheckboxItem key={o.value} checked={selected.includes(o.value)} onCheckedChange={() => toggle(o.value)} onSelect={(e) => e.preventDefault()}>
+            <span className="flex-1 truncate">{o.label}</span>
+            {o.meta !== undefined && <span className="flex flex-none items-center gap-2 font-mono text-xs text-muted-foreground">{o.meta}</span>}
+          </DropdownMenuCheckboxItem>
         ))}
-      </ul>
-      {selected.length > 0 && (
-        <div className="menu-foot">
-          <button className="link" onClick={() => onChange([])}>
-            ล้างตัวเลือก
-          </button>
-        </div>
-      )}
-    </Popover>
+        {selected.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onChange([])}>ล้างตัวเลือก</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-/* Focus goes into a layer once, when it opens, and back to the control that opened it when it closes.
-   - The opener is read during the first render, before any field inside can autofocus.
-   - onClose is read through a ref: parents that re-render every second pass a new function each
-     time, and re-running the effect on that used to pull focus out of the field being typed in.
-   - Tab and Shift+Tab cycle inside the layer, and only the topmost layer answers keys.
-   - Focus is restored only when the layer has really left the page, not on a dev-mode effect replay. */
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/* ---------- Customer risk: two number columns on a menu row ---------- */
 
-export function useLayerFocus(ref: RefObject<HTMLElement>, onClose: () => void) {
-  const close = useRef(onClose);
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  useLayoutEffect(() => {
-    close.current = onClose;
-  });
-  useEffect(() => {
-    const node = ref.current;
-    if (node && !node.contains(document.activeElement)) node.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (!node) return;
-      const layers = document.querySelectorAll('.sheet-layer');
-      if (layers.length && !layers[layers.length - 1].contains(node)) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close.current();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
-      if (!items.length) {
-        e.preventDefault();
-        node.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === node || !node.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !node.contains(active))) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (!node?.isConnected) opener?.focus?.();
-    };
-  }, [ref, opener]);
+const RISK_COL = 'w-14 flex-none text-right text-xs';
+const OPEN_COL = 'w-10 flex-none text-right text-xs';
+
+/* The heading row over the columns. Its own words say what ticking a row does. */
+export function RiskHead({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenuLabel inset className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+      <span className="flex-1">{children}</span>
+      <span className={RISK_COL}>เสี่ยง SLA</span>
+      <span className={OPEN_COL}>เปิดอยู่</span>
+    </DropdownMenuLabel>
+  );
+}
+
+/* One customer's open cases under those headings: how many are over or near SLA, in the worse colour, then how many are open.
+   The numbers count every open case of the customer, whatever view or filter is on. A screen reader gets them in words. */
+export function RiskCells({ customer, open, now }: { customer: Customer; open: Incident[]; now: number }) {
+  const levels = open.map((i) => slaOf(i, customer, now).level);
+  const breached = levels.filter((l) => l === 'bad').length;
+  const near = levels.filter((l) => l === 'warn').length;
+  return (
+    <>
+      <span className={cn(RISK_COL, 'font-mono tabular-nums', breached ? 'text-bad' : near ? 'text-warn' : 'text-muted-foreground')} aria-hidden="true">
+        {breached + near}
+      </span>
+      <span className={cn(OPEN_COL, 'font-mono text-muted-foreground tabular-nums')} aria-hidden="true">
+        {open.length}
+      </span>
+      <span className="sr-only">{slaRiskText(breached, near, open.length)}</span>
+    </>
+  );
 }
 
 /* A layer holding unsaved input asks before it closes, from the X, the backdrop or Esc. */
@@ -304,19 +328,19 @@ function useDiscardGuard(dirty: boolean, onClose: () => void) {
 
 function DiscardBar({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   return (
-    <div className="discard-bar" role="alert">
-      <span>ถ้าปิดตอนนี้ ข้อมูลที่กรอกไว้จะหาย</span>
-      <button className="btn" onClick={onKeep} autoFocus>
+    <div className="flex w-full flex-wrap items-center gap-2" role="alert">
+      <span className="flex-[1_1_200px] font-medium">ถ้าปิดตอนนี้ ข้อมูลที่กรอกไว้จะหาย</span>
+      <Button variant="outline" onClick={onKeep} autoFocus>
         กรอกต่อ
-      </button>
-      <button className="btn btn-discard" onClick={onDiscard}>
+      </Button>
+      <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad" onClick={onDiscard}>
         ทิ้งข้อมูล
-      </button>
+      </Button>
     </div>
   );
 }
 
-/* ---------- Sheet: a panel from the right, so the case stays visible behind it ---------- */
+/* ---------- Sheet: shadcn Sheet from the right, so the case stays visible behind it ---------- */
 
 export function Sheet({
   title,
@@ -333,34 +357,31 @@ export function Sheet({
   width?: number;
   dirty?: boolean;
 }) {
-  const ref = useRef<HTMLElement>(null);
   const guard = useDiscardGuard(dirty, onClose);
-  useLayerFocus(ref, guard.request);
-
-  return createPortal(
-    <div className="sheet-layer" onMouseDown={(e) => e.target === e.currentTarget && guard.request()}>
-      <aside className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} style={{ width }}>
-        <header className="sheet-head">
-          <h2>{title}</h2>
-          <button className="icon-btn" aria-label="ปิด" onClick={guard.request}>
-            <X {...ICON} />
-          </button>
-        </header>
-        <div className="sheet-body">{children}</div>
-        {guard.asking ? (
-          <footer className="sheet-foot">
-            <DiscardBar onKeep={guard.keep} onDiscard={onClose} />
-          </footer>
-        ) : (
-          footer && <footer className="sheet-foot">{footer}</footer>
+  return (
+    <SheetRoot open onOpenChange={(open) => !open && guard.request()}>
+      <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 sm:max-w-none" style={{ width: `min(${width}px, 100vw)` }} aria-describedby={undefined}>
+        <SheetHeader className="h-[60px] flex-none flex-row items-center justify-between gap-2 border-b py-0 pr-3 pl-5">
+          <SheetTitle className="text-lg">{title}</SheetTitle>
+          <SheetClose asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="ปิด">
+              <X />
+            </Button>
+          </SheetClose>
+        </SheetHeader>
+        <div className="sheet-body flex min-h-0 flex-1 flex-col gap-4 overflow-auto overscroll-contain px-5 pt-1 pb-4">{children}</div>
+        {(guard.asking || footer) && (
+          <SheetFooter className="mt-0 flex-none flex-row gap-2 border-t bg-card px-5 py-3">
+            {guard.asking ? <DiscardBar onKeep={guard.keep} onDiscard={onClose} /> : footer}
+          </SheetFooter>
         )}
-      </aside>
-    </div>,
-    document.body,
+      </SheetContent>
+    </SheetRoot>
   );
 }
 
-/* A decision that closes something gets the centre of the screen. */
+/* ---------- Modal: shadcn Dialog, for a decision that closes something ---------- */
+
 export function Modal({
   title,
   subtitle,
@@ -378,177 +399,148 @@ export function Modal({
   footer: ReactNode;
   dirty?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const guard = useDiscardGuard(dirty, onClose);
-  useLayerFocus(ref, guard.request);
-
-  return createPortal(
-    <div className="sheet-layer modal-layer" onMouseDown={(e) => e.target === e.currentTarget && guard.request()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
-        <header className="modal-head">
+  return (
+    <Dialog open onOpenChange={(open) => !open && guard.request()}>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-48px)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 sm:max-w-[720px]"
+        {...(subtitle ? {} : { 'aria-describedby': undefined })}
+      >
+        <DialogHeader className="flex-none flex-row items-start gap-3 pt-5 pr-5 pb-2 pl-6 text-left">
           {icon}
-          <div className="modal-titles">
-            <h2>{title}</h2>
-            {subtitle && <p className="secondary">{subtitle}</p>}
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="text-xl leading-8 font-semibold">{title}</DialogTitle>
+            {subtitle && <DialogDescription className="text-[13px] leading-5">{subtitle}</DialogDescription>}
           </div>
-          <button className="icon-btn" aria-label="ปิด" onClick={guard.request}>
-            <X {...ICON} />
-          </button>
-        </header>
-        <div className="modal-body">{children}</div>
-        <footer className="modal-foot">{guard.asking ? <DiscardBar onKeep={guard.keep} onDiscard={onClose} /> : footer}</footer>
-      </div>
-    </div>,
-    document.body,
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="ปิด">
+              <X />
+            </Button>
+          </DialogClose>
+        </DialogHeader>
+        <div className="modal-body flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto overscroll-contain px-6 pt-2 pb-4">{children}</div>
+        <DialogFooter className="flex-none flex-row justify-end gap-2 border-t px-6 py-3.5">{guard.asking ? <DiscardBar onKeep={guard.keep} onDiscard={onClose} /> : footer}</DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/* ---------- Small controls ---------- */
+/* ---------- Tabs: shadcn Tabs, line style. The caller renders the panel with id={panelId}. ---------- */
 
-/* Arrow keys, Home and End move between tabs; only the selected tab sits in the Tab order. */
 export function Tabs<T extends string>({
   tabs,
   value,
   onChange,
   panelId,
+  className,
+  listClassName,
 }: {
   tabs: { id: T; label: ReactNode; count?: number }[];
   value: T;
   onChange: (id: T) => void;
   panelId?: string;
+  className?: string;
+  /** For the strip itself, e.g. side padding inside a card. */
+  listClassName?: string;
 }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const current = Math.max(0, tabs.findIndex((t) => t.id === value));
-  const onKey = (e: React.KeyboardEvent) => {
-    const targets: Record<string, number> = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: tabs.length - 1 };
-    if (!(e.key in targets)) return;
-    e.preventDefault();
-    const next = (targets[e.key] + tabs.length) % tabs.length;
-    onChange(tabs[next].id);
-    refs.current[next]?.focus();
-  };
   return (
-    <div className="tabs" role="tablist" onKeyDown={onKey}>
-      {tabs.map((t, i) => (
-        <button
-          key={t.id}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          role="tab"
-          id={panelId ? `${panelId}-tab-${t.id}` : undefined}
-          aria-controls={panelId}
-          aria-selected={t.id === value}
-          tabIndex={t.id === value ? 0 : -1}
-          className={`tab ${t.id === value ? 'is-active' : ''}`}
-          onClick={() => onChange(t.id)}
-        >
-          {t.label}
-          {t.count !== undefined && <span className="num">{t.count}</span>}
-        </button>
-      ))}
-    </div>
+    <TabsRoot value={value} onValueChange={(v) => onChange(v as T)} className={cn('gap-0', className)}>
+      <TabsList variant="line" className={cn('w-full justify-start gap-5 rounded-none border-b p-0 group-data-[orientation=horizontal]/tabs:h-11', listClassName)}>
+        {tabs.map((t) => (
+          <TabsTrigger
+            key={t.id}
+            value={t.id}
+            id={panelId ? `${panelId}-tab-${t.id}` : undefined}
+            aria-controls={panelId}
+            className="h-full flex-none px-0 font-normal after:bg-foreground data-[state=active]:font-medium group-data-[orientation=horizontal]/tabs:after:bottom-[-1px]"
+          >
+            {t.label}
+            {t.count !== undefined && (
+              <span className="min-w-5 rounded-sm bg-muted px-1.5 text-center font-mono text-xs leading-5 text-muted-foreground in-data-[state=active]:bg-foreground in-data-[state=active]:text-background">
+                {t.count}
+              </span>
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </TabsRoot>
   );
 }
 
+/* One choice out of a few, shown together: the shadcn Tabs pill, as in the reference's "All mail | Unread". */
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
   label,
+  className,
 }: {
   options: { id: T; label: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
+  className?: string;
 }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.id} role="radio" aria-checked={o.id === value} className={o.id === value ? 'is-active' : ''} onClick={() => onChange(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <TabsRoot value={value} onValueChange={(v) => onChange(v as T)} className={className}>
+      <TabsList aria-label={label}>
+        {options.map((o) => (
+          <TabsTrigger key={o.id} value={o.id} className="pick px-3 data-[state=active]:border-picked data-[state=active]:bg-picked data-[state=active]:text-foreground dark:data-[state=active]:border-picked dark:data-[state=active]:bg-picked dark:data-[state=active]:text-foreground">
+            {o.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </TabsRoot>
   );
 }
 
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button role="switch" aria-checked={checked} aria-label={label} className={`toggle ${checked ? 'is-on' : ''}`} onClick={() => onChange(!checked)}>
-      <i />
-    </button>
-  );
+  return <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />;
 }
 
-/* A lone native control gets a real label (click it to focus the control). Anything else is a named group. */
-const FIELD_CONTROLS = new Set(['input', 'select', 'textarea']);
+/* A lone control gets a real label (click it to focus the control). Anything else is a named group. */
+const FIELD_CONTROLS = new Set<unknown>(['input', 'select', 'textarea', Input, Textarea, NativeSelect]);
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
-  const control = isValidElement<{ id?: string; 'aria-describedby'?: string }>(children) && typeof children.type === 'string' && FIELD_CONTROLS.has(children.type) ? children : null;
+  const control = isValidElement<{ id?: string; 'aria-describedby'?: string }>(children) && FIELD_CONTROLS.has(children.type) ? children : null;
   if (control) {
     const controlId = control.props.id ?? `${id}-control`;
     return (
-      <div className="form-field">
-        <label className="form-label" htmlFor={controlId}>
-          {label}
-        </label>
+      <FieldRoot className="form-field" role={undefined}>
+        <FieldLabel htmlFor={controlId}>{label}</FieldLabel>
         {cloneElement(control, { id: controlId, 'aria-describedby': hintId })}
-        {hint && (
-          <span className="form-hint" id={hintId}>
-            {hint}
-          </span>
-        )}
-      </div>
+        {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+      </FieldRoot>
     );
   }
   return (
-    <div className="form-field" role="group" aria-labelledby={`${id}-label`} aria-describedby={hintId}>
-      <span className="form-label" id={`${id}-label`}>
+    <FieldRoot className="form-field" aria-labelledby={`${id}-label`} aria-describedby={hintId}>
+      <FieldTitle className="text-[13px] leading-5 text-ink-2" id={`${id}-label`}>
         {label}
-      </span>
+      </FieldTitle>
       {children}
-      {hint && (
-        <span className="form-hint" id={hintId}>
-          {hint}
-        </span>
-      )}
-    </div>
+      {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+    </FieldRoot>
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({ title, children, className }: { title: string; children?: ReactNode; className?: string }) {
   return (
-    <div className="empty">
-      <p className="empty-title">{title}</p>
-      {children}
-    </div>
+    <Empty className={cn('empty flex-none', className)}>
+      <EmptyHeader>
+        <EmptyTitle>{title}</EmptyTitle>
+      </EmptyHeader>
+      {children && <EmptyContent>{children}</EmptyContent>}
+    </Empty>
   );
 }
 
+/* Toasts are shadcn's Sonner; the store's toast() posts to it. */
 export function Toast() {
-  const { toastState, dismissToast } = useStore();
-  if (!toastState) return null;
-  const { message, undo } = toastState;
-  return (
-    <div className="toast" role="status" aria-live="polite">
-      <Check {...ICON} className="text-ok" />
-      <span>{message}</span>
-      {undo && (
-        <button
-          className="link"
-          onClick={() => {
-            undo();
-            dismissToast();
-          }}
-        >
-          เลิกทำ
-        </button>
-      )}
-    </div>
-  );
+  return <Toaster position="bottom-center" />;
 }
 
 /* Thai writes no spaces inside words, so a long transliterated name can break mid-word.
@@ -569,13 +561,14 @@ export function Words({ text }: { text: string }) {
 /* Repeats on every action that leaves the SOC, so a case never goes to the wrong customer. */
 export function TenantStrip({ customer, department }: { customer: Customer; department?: string }) {
   return (
-    <div className="tenant-strip">
-      <Tile code={customer.code} />
-      <span className="tenant-strip-name">
-        <Words text={customer.name} />
-      </span>
-      {department && <span className="secondary">{department}</span>}
-      <span className="muted">Partner {customer.partner}</span>
-    </div>
+    <Item variant="outline" size="sm" className="tenant-strip flex-nowrap gap-3 rounded-lg bg-card px-3 py-2.5">
+      <ItemContent className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-5">
+        <span className="font-semibold">
+          <Words text={customer.name} />
+        </span>
+        {department && <span className="text-ink-2">{department}</span>}
+        <span className="text-muted-foreground">Partner {customer.partner}</span>
+      </ItemContent>
+    </Item>
   );
 }

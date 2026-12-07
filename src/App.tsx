@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { CasePanel } from './case/CasePanel';
-import { hasOpenLayer, isTyping, lettersOff, navigate, replaceRoute, useRoute } from './lib';
+import { hasOpenLayer, isTyping, lettersOff, navigate, replaceRoute, useRoute, useStored } from './lib';
 import { CasesPage } from './pages/Cases';
 import { CustomersPage } from './pages/Customers';
 import { IocPage } from './pages/Ioc';
@@ -8,9 +10,8 @@ import { OverviewPage } from './pages/Overview';
 import { TemplatesPage } from './pages/Templates';
 import { WorkPage } from './pages/Work';
 import { CommandPalette } from './palette';
-import { Rail } from './rail';
+import { AppSidebar, PageBar } from './shell';
 import { useStore } from './store';
-import { Topbar } from './topbar';
 import { Toast } from './ui';
 
 /* Addresses from the previous prototype keep working. */
@@ -21,6 +22,8 @@ export function App() {
   const { role, setPaletteOpen, visible } = useStore();
   const page = route[0] ?? 'work';
   const socOnly = page === 'customers' || page === 'ioc' || page === 'templates';
+  /* Wide screens start with the full sidebar; narrower ones start with icons, so a case keeps its two frames. */
+  const [sidebarOpen, setSidebarOpen] = useStored<boolean>('sidebar-open', window.innerWidth >= 1600);
 
   useEffect(() => {
     if (MOVED[page]) replaceRoute(`/${MOVED[page]}${route[1] ? `/${route[1]}` : ''}`);
@@ -58,29 +61,35 @@ export function App() {
   }, [setPaletteOpen]);
 
   return (
-    <div className="app">
-      <button className="skip-link" onClick={() => document.getElementById('main')?.focus()}>
-        ข้ามไปเนื้อหาหลัก
-      </button>
-      <Rail page={page === 'case' ? 'cases' : page} />
-      <div className="shell">
-        <Topbar />
-        <main className="main" id="main" tabIndex={-1}>
+    <TooltipProvider delayDuration={300}>
+      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen} className="app" style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
+        <button className="skip-link" onClick={() => document.getElementById('main')?.focus()}>
+          ข้ามไปเนื้อหาหลัก
+        </button>
+        <AppSidebar page={page === 'case' ? 'cases' : page} />
+        <SidebarInset className="main bg-card" id="main" tabIndex={-1}>
           {page === 'work' && <WorkPage caseId={route[1]} />}
           {page === 'cases' && <CasesPage />}
-          {page === 'case' && route[1] && (
-            <div className="case-page">
-              <CasePanel key={route[1]} id={route[1]} mode="page" />
-            </div>
-          )}
+          {page === 'case' && route[1] && <CasePage id={route[1]} />}
           {page === 'sla' && <OverviewPage />}
           {page === 'customers' && role === 'soc' && <CustomersPage customerId={route[1]} />}
           {page === 'templates' && role === 'soc' && <TemplatesPage />}
           {page === 'ioc' && role === 'soc' && <IocPage />}
-        </main>
+        </SidebarInset>
+        <CommandPalette />
+        <Toast />
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
+function CasePage({ id }: { id: string }) {
+  return (
+    <>
+      <PageBar title={id} crumbs={[{ label: 'เคส', href: '#/cases' }]} />
+      <div className="case-page">
+        <CasePanel key={id} id={id} mode="page" />
       </div>
-      <CommandPalette />
-      <Toast />
-    </div>
+    </>
   );
 }

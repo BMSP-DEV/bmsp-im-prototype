@@ -565,7 +565,7 @@ export function hourlyLoad(customerIds: string[]): { customerId: string; hours: 
 }
 
 export interface WeekPoint {
-  label: string;
+  start: number;
   counts: Record<Severity, number>;
 }
 
@@ -577,7 +577,7 @@ export function weeklyCounts(customerIds: string[], weeks = 8): WeekPoint[] {
     const scale = Math.max(1, customerIds.length);
     const n = (base: number) => Math.round(base * scale * (0.6 + r() * 0.8));
     const start = new Date(NOW - i * weekMs);
-    points.push({ label: `${start.getDate()}/${start.getMonth() + 1}`, counts: { critical: n(1), high: n(3), medium: n(5), low: n(4) } });
+    points.push({ start: start.getTime(), counts: { critical: n(1), high: n(3), medium: n(5), low: n(4) } });
   }
   return points;
 }

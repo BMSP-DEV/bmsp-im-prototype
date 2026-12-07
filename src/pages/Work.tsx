@@ -3,16 +3,22 @@ import { ArrowLeft, UserCheck } from 'lucide-react';
 import { CasePanel } from '../case/CasePanel';
 import { fmtClock, hasOpenLayer, isTyping, lettersOff, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, useMemory, useNow } from '../lib';
 import { useStore } from '../store';
-import { EmptyState, ICON, ICON_SM, Keycap, MultiMenu, SevTag, Tile } from '../ui';
+import { PageBar } from '../shell';
+import { EmptyState, ICON, ICON_SM, Keycap, MultiMenu, RiskCells, RiskHead, SevTag } from '../ui';
 import type { Customer, Incident } from '../types';
+import { cn } from '@/components/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 
 type View = 'open' | 'mine' | 'unassigned' | 'risk' | 'waiting' | 'closed';
 
 export function WorkPage({ caseId }: { caseId?: string }) {
-  const { visible, customers, incidents, customerOf, role, me, scope, setScope, updateIncident, toast } = useStore();
+  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast } = useStore();
   const now = useNow(1000);
   const [view, setView] = useMemory<View>('work:view', 'open');
   const [severities, setSeverities] = useMemory<string[]>('work:severity', []);
+  const [customerIds, setCustomerIds] = useMemory<string[]>('work:customers', []);
   const isSoc = role === 'soc';
 
   const levelOf = (inc: Incident) => slaOf(inc, customerOf(inc.customerId), now).level;
@@ -40,10 +46,19 @@ export function WorkPage({ caseId }: { caseId?: string }) {
         { id: 'closed', label: 'ปิดแล้ว', short: 'ปิดแล้ว' },
       ];
 
-  const matchesSeverity = (i: Incident) => !severities.length || severities.includes(i.severity);
+  /* The queue's own filters narrow this list only. Which customers the whole app looks at is the sidebar's choice,
+     so the filter offers those customers, and a pick the sidebar has since left out no longer counts. */
+  const inView = scope ? customers.filter((c) => scope.includes(c.id)) : customers;
+  const pickedCustomers = isSoc ? customerIds.filter((id) => inView.some((c) => c.id === id)) : [];
+  const matchesFilters = (i: Incident) => (!severities.length || severities.includes(i.severity)) && (!pickedCustomers.length || pickedCustomers.includes(i.customerId));
+  const filtered = severities.length > 0 || pickedCustomers.length > 0;
+  const clearFilters = () => {
+    setSeverities([]);
+    setCustomerIds([]);
+  };
   const bandedRows = visible
     .filter(tests[view])
-    .filter(matchesSeverity)
+    .filter(matchesFilters)
     .map((inc) => {
       const s = slaOf(inc, customerOf(inc.customerId), now);
       return { inc, band: slaBand(s), remaining: s.remaining };
@@ -85,44 +100,63 @@ export function WorkPage({ caseId }: { caseId?: string }) {
     toast('รับงานแล้ว', () => updateIncident(inc.id, () => before));
   };
 
-  const onlyCustomer = (id: string) => setScope(scope?.length === 1 && scope[0] === id ? null : [id]);
   const anyBreached = visible.some((i) => i.status !== 'closed' && levelOf(i) === 'bad');
 
   return (
+    <>
+      {caseId ? <PageBar title={caseId} crumbs={[{ label: 'งาน', href: '#/work' }]} /> : <PageBar title="งาน" />}
     <div className={`work ${caseId ? 'has-case' : ''}`}>
-      <section className="queue" aria-label="คิวงาน">
-        <h1 className="visually-hidden">{views.find((v) => v.id === view)?.label}</h1>
-        <div className="q-views" role="group" aria-label="มุมมอง">
-          {views.map((v) => {
-            const count = visible.filter(tests[v.id]).filter(matchesSeverity).length;
-            const tone = v.id === 'risk' && count > 0 ? (anyBreached ? 'text-bad' : 'text-warn') : undefined;
-            return (
-              <button key={v.id} className={`q-view ${view === v.id ? 'is-active' : ''}`} aria-pressed={view === v.id} title={v.label} onClick={() => setView(v.id)}>
-                <b className={tone}>{count}</b>
-                <span>{v.short}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* On a phone the open case takes the whole screen, so the queue steps aside. */}
+      <Card variant="pane" role="region" aria-label="คิวงาน" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
+        <h2 className="visually-hidden">{views.find((v) => v.id === view)?.label}</h2>
+        {/* Views lead with the number: how much work is in each pile comes before its name. */}
+        <TabsRoot value={view} onValueChange={(v) => setView(v as View)} className="flex-none gap-0">
+          <TabsList variant="line" aria-label="มุมมอง" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto max-[1100px]:pl-[11px]">
+            {views.map((v) => {
+              const count = visible.filter(tests[v.id]).filter(matchesFilters).length;
+              const tone = v.id === 'risk' && count > 0 ? (anyBreached ? 'text-bad' : 'text-warn') : 'text-foreground';
+              return (
+                <TabsTrigger
+                  key={v.id}
+                  value={v.id}
+                  id={`queue-view-${v.id}`}
+                  aria-controls="queue-panel"
+                  title={v.label}
+                  className="h-auto min-w-0 flex-[1_1_auto] flex-col items-start justify-start gap-0.5 rounded-none px-2 pt-2.5 pb-[9px] text-left font-normal text-ink-2 after:bg-foreground data-[state=active]:font-medium group-data-[orientation=horizontal]/tabs:after:inset-x-2 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] max-[1100px]:px-[5px] max-[1100px]:group-data-[orientation=horizontal]/tabs:after:inset-x-[5px]"
+                >
+                  <b className={cn('font-mono text-xl leading-6 font-medium', tone)}>{count}</b>
+                  <span className="max-w-full truncate text-xs leading-4">{v.short}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </TabsRoot>
 
-        <div className="q-controls">
-          {isSoc && (
-            <div className="q-chips" role="group" aria-label="ดูเฉพาะลูกค้า">
-              {customers.map((customer) => (
-                <CustomerChip
-                  key={customer.id}
-                  customer={customer}
-                  incidents={incidents.filter((i) => i.customerId === customer.id && i.status !== 'closed')}
-                  now={now}
-                  active={scope?.includes(customer.id) ?? false}
-                  onClick={() => onlyCustomer(customer.id)}
-                />
-              ))}
-            </div>
+        {/* The same filter menus as the case table. One customer picked is named on the button; a count is spelled out on hover. */}
+        <div className="q-controls" role="group" aria-label="ตัวกรองคิว">
+          {/* With one customer in view there is nothing to pick between. */}
+          {isSoc && inView.length > 1 && (
+            <MultiMenu
+              label="ลูกค้า"
+              title={`ลูกค้าที่ดูในคิว: ${pickedCustomers.length ? inView.filter((c) => pickedCustomers.includes(c.id)).map((c) => c.name).join(', ') : 'ทุกราย'}`}
+              menuClassName="w-80"
+              named
+              head={<RiskHead>ดูเฉพาะลูกค้า</RiskHead>}
+              selected={pickedCustomers}
+              onChange={setCustomerIds}
+              options={inView.map((c) => ({ value: c.id, label: c.name, meta: <RiskCells customer={c} open={incidents.filter((i) => i.customerId === c.id && i.status !== 'closed')} now={now} /> }))}
+            />
           )}
-          <MultiMenu label="ระดับ" align="right" selected={severities} onChange={setSeverities} options={SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY_LABEL[s] }))} />
+          <MultiMenu label="ระดับ" title={`ระดับความรุนแรงที่ดู: ${severities.length ? SEVERITY_ORDER.filter((s) => severities.includes(s)).map((s) => SEVERITY_LABEL[s]).join(', ') : 'ทุกระดับ'}`} selected={severities} onChange={setSeverities} options={SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY_LABEL[s] }))} />
+          {/* Short, so a customer's name fits beside it in the narrowest queue. Its place in the row says what it clears. */}
+          {filtered && (
+            <Button variant="link" size="inline" className="ml-1 flex-none" aria-label="ล้างตัวกรอง" title="ล้างตัวกรอง" onClick={clearFilters}>
+              ล้าง
+            </Button>
+          )}
         </div>
 
+        <div id="queue-panel" role="tabpanel" aria-labelledby={`queue-view-${view}`} className="flex min-h-0 flex-1 flex-col">
         {view !== 'closed' && rows.length > 0 && (
           <div className="queue-bands" aria-hidden="true">
             {SLA_BANDS.map((b, i) => {
@@ -149,19 +183,14 @@ export function WorkPage({ caseId }: { caseId?: string }) {
         </ul>
         {rows.length === 0 && (
           <EmptyState title="ไม่มีเคสในมุมมองนี้">
-            {(severities.length > 0 || scope !== null) && (
-              <button
-                className="link"
-                onClick={() => {
-                  setSeverities([]);
-                  setScope(null);
-                }}
-              >
+            {filtered && (
+              <Button variant="link" size="inline" onClick={clearFilters}>
                 ล้างตัวกรอง
-              </button>
+              </Button>
             )}
           </EmptyState>
         )}
+        </div>
 
         <footer className="queue-foot">
           <span>
@@ -174,7 +203,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
                 <Keycap>A</Keycap> รับงาน
               </span>
               <span>
-                <Keycap>S</Keycap> ส่ง
+                <Keycap>S</Keycap> ส่งลูกค้า
               </span>
             </>
           )}
@@ -182,15 +211,17 @@ export function WorkPage({ caseId }: { caseId?: string }) {
             <Keycap>/</Keycap> ค้นหา
           </span>
         </footer>
-      </section>
+      </Card>
 
       <section className="case-pane" aria-label="รายละเอียดเคส">
         {caseId ? (
           <>
-            <a className="back-link case-back" href="#/work">
-              <ArrowLeft {...ICON} />
-              กลับไปคิว
-            </a>
+            <Button variant="ghost" size="sm" asChild className="mt-3 ml-2 hidden text-ink-2 max-md:inline-flex">
+              <a href="#/work">
+                <ArrowLeft {...ICON} />
+                กลับไปคิว
+              </a>
+            </Button>
             <CasePanel key={caseId} id={caseId} mode="pane" />
           </>
         ) : (
@@ -198,21 +229,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
         )}
       </section>
     </div>
-  );
-}
-
-/* Click shows only this customer, click again shows everyone. Several at once: the switcher in the top bar. */
-function CustomerChip({ customer, incidents, now, active, onClick }: { customer: Customer; incidents: Incident[]; now: number; active: boolean; onClick: () => void }) {
-  const levels = incidents.map((i) => slaOf(i, customer, now).level);
-  const breached = levels.filter((l) => l === 'bad').length;
-  const near = levels.filter((l) => l === 'warn').length;
-  const risk = breached + near;
-  const summary = `${customer.name} เกิน ${breached} ใกล้หมด ${near} เปิดอยู่ ${incidents.length}`;
-  return (
-    <button className={`q-chip ${active ? 'is-active' : ''}`} aria-pressed={active} aria-label={summary} title={summary} onClick={onClick}>
-      {customer.code}
-      {risk > 0 && <span className={breached > 0 ? 'text-bad' : 'text-warn'}>{risk}</span>}
-    </button>
+    </>
   );
 }
 
@@ -222,16 +239,27 @@ function QueueItem({ inc, customer, now, selected, canClaim, onClaim }: { inc: I
   const breached = !done && s.remaining <= 0;
   const phase = s.phase === 'mttd' ? 'MTTD' : 'MTTR';
   const level = done ? 'done' : s.paused && !breached ? 'paused' : s.level;
+  const showClaim = canClaim && !inc.assignee && !done;
+  /* Status, then who has it. "No one yet" only when there is no claim button saying the same thing. */
+  const who = inc.assignee ?? (showClaim || done ? null : 'ยังไม่มีผู้รับ');
+  const lead = [done ? null : STATUS_LABEL[inc.status], who].filter(Boolean).join(' · ');
   return (
-    <div id={`qi-${inc.id}`} className={`qi level-${level} ${selected ? 'is-selected' : ''}`}>
+    <div id={`qi-${inc.id}`} className={`qi level-${level} ${selected ? 'is-selected picked' : ''}`}>
       <div className="qi-top">
-        <span className="sla-time">
-          {done ? 'ปิดแล้ว' : `${breached ? '+' : ''}${fmtClock(s.remaining)}`}
-        </span>
-        {!done && <span className="sla-phase">{s.paused ? 'หยุดนับ' : breached ? `เกิน ${phase}` : phase}</span>}
-        <span className="qi-right">
-          <SevTag severity={inc.severity} />
-          <Tile code={customer.code} size="sm" />
+        {/* Read as a sentence, "MTTD เหลือ 03:33", so the countdown never passes for a time of day. */}
+        {done ? (
+          <span className="sla-time">ปิดแล้ว</span>
+        ) : (
+          <span className="inline-flex flex-none items-baseline gap-1.5">
+            <span className="sla-phase">
+              {phase} {s.paused ? 'หยุดนับ' : breached ? 'เกิน' : 'เหลือ'}
+            </span>
+            <span className="sla-time">{fmtClock(s.remaining)}</span>
+          </span>
+        )}
+        {/* Whose case it is, by full name at the end of the line: read as information, quieter than the time. */}
+        <span className="qi-customer" title={customer.name}>
+          {customer.name}
         </span>
       </div>
       {/* The title link stretches over the card, so the claim button sits beside it rather than inside it. */}
@@ -239,14 +267,21 @@ function QueueItem({ inc, customer, now, selected, canClaim, onClaim }: { inc: I
         {inc.title}
       </a>
       <div className="qi-meta">
-        <span className="qi-status">
-          {STATUS_LABEL[inc.status]}
-          {inc.assignee ? ` · ${inc.assignee}` : ''}
+        <SevTag severity={inc.severity} className="mr-1" />
+        <span className="qi-source ellipsis">
+          {lead && (
+            <>
+              <span className="qi-status">{lead}</span>
+              {' · '}
+            </>
+          )}
+          {inc.logSource}
         </span>
-        <span className="qi-source ellipsis">{inc.logSource}</span>
-        {canClaim && !inc.assignee && !done && (
-          <button
+        {showClaim && (
+          <Button
+            size="xs"
             className="btn-claim"
+            aria-label={`รับงาน ${inc.title}`}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -255,14 +290,9 @@ function QueueItem({ inc, customer, now, selected, canClaim, onClaim }: { inc: I
           >
             <UserCheck {...ICON_SM} />
             รับงาน
-          </button>
+          </Button>
         )}
       </div>
-      {!done && (
-        <span className="qi-fuse" aria-hidden="true">
-          <i style={{ transform: `scaleX(${breached ? 1 : s.pct})` }} />
-        </span>
-      )}
     </div>
   );
 }
