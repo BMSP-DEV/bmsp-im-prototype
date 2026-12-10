@@ -1,11 +1,12 @@
 import { Fragment, useEffect } from 'react';
-import { ArrowLeft, UserCheck } from 'lucide-react';
+import { ArrowLeft, Hourglass, MailQuestion, MailX, UserCheck } from 'lucide-react';
 import { CasePanel } from '../case/CasePanel';
 import { fmtClock, hasOpenLayer, isTyping, lettersOff, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, useMemory, useNow } from '../lib';
+import { needsAction } from '../sends';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { EmptyState, ICON, ICON_SM, Keycap, MultiMenu, RiskCells, RiskHead, SevTag } from '../ui';
-import type { Customer, Incident } from '../types';
+import type { Customer, Incident, SendState } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,7 +15,7 @@ import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 type View = 'open' | 'mine' | 'unassigned' | 'risk' | 'waiting' | 'closed';
 
 export function WorkPage({ caseId }: { caseId?: string }) {
-  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast } = useStore();
+  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast, sends } = useStore();
   const now = useNow(1000);
   const [view, setView] = useMemory<View>('work:view', 'open');
   const [severities, setSeverities] = useMemory<string[]>('work:severity', []);
@@ -100,6 +101,9 @@ export function WorkPage({ caseId }: { caseId?: string }) {
     toast('รับงานแล้ว', () => updateIncident(inc.id, () => before));
   };
 
+  /* The open mail of each case, for the marker on its card. The send log is empty for a customer. */
+  const mailOf = new Map(sends.filter(needsAction).map((s) => [s.incidentId, s.state]));
+
   const anyBreached = visible.some((i) => i.status !== 'closed' && levelOf(i) === 'bad');
 
   return (
@@ -176,7 +180,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
                 </li>
               )}
               <li>
-                <QueueItem inc={inc} customer={customerOf(inc.customerId)} now={now} selected={inc.id === caseId} canClaim={isSoc} onClaim={() => claim(inc)} />
+                <QueueItem inc={inc} customer={customerOf(inc.customerId)} mail={mailOf.get(inc.id)} now={now} selected={inc.id === caseId} canClaim={isSoc} onClaim={() => claim(inc)} />
               </li>
             </Fragment>
           ))}
@@ -233,7 +237,16 @@ export function WorkPage({ caseId }: { caseId?: string }) {
   );
 }
 
-function QueueItem({ inc, customer, now, selected, canClaim, onClaim }: { inc: Incident; customer: Customer; now: number; selected: boolean; canClaim: boolean; onClaim: () => void }) {
+/* A case whose mail to the customer is stuck says so on its card, in the send log's words. Drawn as an icon,
+   not a dot, so it never reads as a second severity. */
+const MAIL_MARK: Partial<Record<SendState, { text: string; tone: string; Icon: typeof MailX }>> = {
+  held: { text: 'เมลรอตรวจ', tone: 'text-warn', Icon: Hourglass },
+  failed: { text: 'ส่งเมลไม่สำเร็จ', tone: 'text-bad', Icon: MailX },
+  unknown: { text: 'ไม่รู้ผลการส่ง', tone: 'text-warn', Icon: MailQuestion },
+};
+
+function QueueItem({ inc, customer, mail, now, selected, canClaim, onClaim }: { inc: Incident; customer: Customer; mail?: SendState; now: number; selected: boolean; canClaim: boolean; onClaim: () => void }) {
+  const mark = mail ? MAIL_MARK[mail] : undefined;
   const s = slaOf(inc, customer, now);
   const done = s.phase === 'done';
   const breached = !done && s.remaining <= 0;
@@ -268,6 +281,12 @@ function QueueItem({ inc, customer, now, selected, canClaim, onClaim }: { inc: I
       </a>
       <div className="qi-meta">
         <SevTag severity={inc.severity} className="mr-1" />
+        {mark && (
+          <span className="inline-flex flex-none items-center gap-1 text-xs leading-5 font-medium text-foreground">
+            <mark.Icon {...ICON_SM} className={mark.tone} aria-hidden="true" />
+            {mark.text}
+          </span>
+        )}
         <span className="qi-source ellipsis">
           {lead && (
             <>

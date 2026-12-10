@@ -7,12 +7,15 @@ import type {
   Customer,
   Department,
   FieldGroup,
+  RecipientLine,
   Incident,
   Ioc,
   Severity,
   SlaTarget,
   SopKind,
   Status,
+  Violation,
+  ViolationSeverity,
 } from './types';
 
 /* All organisations, people and addresses here are invented for the prototype. */
@@ -120,8 +123,8 @@ export const TEMPLATE_RULES: TemplateRule[] = [
   { id: 'rule-6', kind: 'email', customerId: 'mnr', partner: null, logSource: null, templateId: 'mail-formal' },
 ];
 
-function dept(id: string, name: string, type: Department['type'], autoSend: boolean, contacts: [string, string][]): Department {
-  return { id, name, type, autoSend, contacts: contacts.map(([n, email]): Contact => ({ name: n, email })) };
+function dept(id: string, name: string, type: Department['type'], autoSend: boolean, contacts: [string, string][], line: RecipientLine = 'to'): Department {
+  return { id, name, type, autoSend, line, contacts: contacts.map(([n, email]): Contact => ({ name: n, email })) };
 }
 
 function sla(c: [number, number], h: [number, number], m: [number, number], l: [number, number]): Record<Severity, SlaTarget> {
@@ -137,12 +140,14 @@ export const CUSTOMERS: Customer[] = [
     partner: 'Sinority',
     departments: [
       dept('snk-sec', 'IT Security สำนักงานใหญ่', 'Group', true, [['พรทิพย์ ก.', 'porntip@srinakorn.example'], ['วิภา จ.', 'wipa@srinakorn.example']]),
-      dept('snk-infra', 'ฝ่ายโครงสร้างพื้นฐาน', 'Group', false, [['ชาญ ป.', 'chan@srinakorn.example'], ['เอกชัย ล.', 'ekachai@srinakorn.example'], ['ศิริ น.', 'siri@srinakorn.example']]),
+      dept('snk-infra', 'ฝ่ายโครงสร้างพื้นฐาน', 'Group', false, [['ชาญ ป.', 'chan@srinakorn.example'], ['เอกชัย ล.', 'ekachai@srinakorn.example'], ['ศิริ น.', 'siri@srinakorn.example']], 'cc'),
       dept('snk-lcb', 'สาขาแหลมฉบัง', 'Branch', false, [['มานพ ช.', 'manop@srinakorn.example']]),
       dept('snk-lkb', 'สาขาลาดกระบัง', 'Branch', false, [['สุดา ว.', 'suda@srinakorn.example']]),
     ],
     sla: sla([15, 240], [30, 480], [60, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'customer-date' },
+    smtpId: null,
+    reviewBeforeSend: true,
     logSources: ['Securonix', 'Microsoft Defender', 'Windows Security', 'Proofpoint'],
     kpi: { closed: 212, mttd: 11.4, mttdWithin: 97.2, mttr: 176, mttrWithin: 94.8 },
   },
@@ -153,11 +158,13 @@ export const CUSTOMERS: Customer[] = [
     partner: 'Direct',
     departments: [
       dept('ppe-sec', 'IT Security', 'Group', true, [['ณัฐ ท.', 'nat@phupha.example'], ['อภิชาติ ส.', 'apichart@phupha.example']]),
-      dept('ppe-ctl', 'ศูนย์ควบคุมระบบ', 'Group', true, [['ปรีชา ด.', 'preecha@phupha.example']]),
+      dept('ppe-ctl', 'ศูนย์ควบคุมระบบ', 'Group', true, [['ปรีชา ด.', 'preecha@phupha.example']], 'cc'),
       dept('ppe-ryg', 'คลังระยอง', 'Branch', false, [['สมศรี พ.', 'somsri@phupha.example']]),
     ],
     sla: sla([10, 120], [20, 240], [60, 720], [240, 2880]),
     encryption: { enabled: true, rule: 'fixed' },
+    smtpId: 'smtp-ppe',
+    reviewBeforeSend: true,
     logSources: ['Microsoft Defender', 'FortiGate'],
     kpi: { closed: 148, mttd: 8.2, mttdWithin: 98.6, mttr: 104, mttrWithin: 92.1 },
   },
@@ -173,6 +180,8 @@ export const CUSTOMERS: Customer[] = [
     ],
     sla: sla([30, 480], [60, 960], [120, 2880], [480, 7200]),
     encryption: { enabled: true, rule: 'customer-date' },
+    smtpId: 'smtp-o365',
+    reviewBeforeSend: true,
     logSources: ['Securonix', 'Proofpoint'],
     kpi: { closed: 96, mttd: 24.7, mttdWithin: 93.4, mttr: 412, mttrWithin: 90.3 },
   },
@@ -182,11 +191,13 @@ export const CUSTOMERS: Customer[] = [
     name: 'วารี ประกันภัย',
     partner: 'Direct',
     departments: [
-      dept('wri-risk', 'Risk และ Compliance', 'Group', true, [['วรรณา ห.', 'wanna@waree.example']]),
+      dept('wri-risk', 'Risk และ Compliance', 'Group', true, [['วรรณา ห.', 'wanna@waree.example']], 'cc'),
       dept('wri-sec', 'IT Security', 'Group', true, [['ธีระ อ.', 'teera@waree.example'], ['จิรา ก.', 'jira@waree.example']]),
     ],
     sla: sla([15, 240], [30, 480], [90, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'case-customer' },
+    smtpId: 'smtp-wri',
+    reviewBeforeSend: false,
     logSources: ['Securonix', 'Palo Alto'],
     kpi: { closed: 131, mttd: 12.9, mttdWithin: 95.5, mttr: 203, mttrWithin: 93.7 },
   },
@@ -202,6 +213,8 @@ export const CUSTOMERS: Customer[] = [
     ],
     sla: sla([10, 180], [30, 360], [60, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'fixed' },
+    smtpId: 'smtp-o365',
+    reviewBeforeSend: true,
     logSources: ['Palo Alto', 'Windows Security'],
     kpi: { closed: 87, mttd: 9.8, mttdWithin: 96.1, mttr: 158, mttrWithin: 91.2 },
   },
@@ -216,6 +229,8 @@ export const CUSTOMERS: Customer[] = [
     ],
     sla: sla([30, 480], [60, 960], [120, 2880], [480, 7200]),
     encryption: { enabled: false, rule: 'customer-date' },
+    smtpId: null,
+    reviewBeforeSend: false,
     logSources: ['Microsoft Defender'],
     kpi: { closed: 54, mttd: 21.3, mttdWithin: 94.4, mttr: 365, mttrWithin: 95.0 },
   },
@@ -433,11 +448,18 @@ function buildIncident(spec: Spec, index: number): Incident {
 
   const recipients = customer.departments.filter((d) => d.autoSend).map((d) => d.name);
   if (!recipients.includes(department.name)) recipients.push(department.name);
-  const deliveries = sentAt && spec.a
-    ? [{ at: sentAt, by: spec.a, recipients, file: `${id}.pdf`, encrypted: customer.encryption.enabled, manual: false }]
+  /* A customer that does not ask for a check gets its mail straight from the Auto Incident Policy. */
+  const sender = customer.reviewBeforeSend || spec.reopened ? spec.a : 'ระบบ';
+  const deliveries = sentAt && spec.a && sender
+    ? [{ at: sentAt, by: sender, recipients, file: `${id}.pdf`, encrypted: customer.encryption.enabled, manual: false }]
     : [];
-  if (sentAt && spec.a) {
-    activity.push({ id: `${id}-a3`, at: sentAt, actor: spec.a, text: `ส่ง PDF ถึง ${recipients.join(', ')}` });
+  if (sentAt && spec.a && sender) {
+    activity.push({
+      id: `${id}-a3`,
+      at: sentAt,
+      actor: sender,
+      text: sender === 'ระบบ' ? `ส่ง PDF อัตโนมัติถึง ${recipients.join(', ')}` : `ส่ง PDF ถึง ${recipients.join(', ')}`,
+    });
   }
   if (closedAt && spec.a) activity.push({ id: `${id}-a4`, at: closedAt, actor: spec.a, text: 'ปิดเคส และปิดบน Securonix ด้วย Token ของผู้ใช้' });
 
@@ -623,3 +645,187 @@ export function trendFor(customerIds: string[], days: number): DayPoint[] {
   }
   return points;
 }
+
+/* ---------- Violations: raw SIEM detections waiting for triage ---------- */
+
+/* Tenant and Resource Group names as the SIEM spells them, from the Log Source list (src/sources.ts). Only groups that
+   send all day: no retired POS collectors, no nightly batch. */
+export const TENANTS: Record<string, { tenant: string; groups: string[] }> = {
+  snk: { tenant: 'SRINAKORN LOGISTICS', groups: ['SNK-WinSec', 'SNK-Proofpoint', 'SNK-EDR'] },
+  ppe: { tenant: 'PHUPHA ENERGY', groups: ['PPE-FortiGate', 'PPE-EDR'] },
+  tlt: { tenant: 'TALAYTAI RETAIL', groups: ['TLT-PaloAlto', 'TLT-Proofpoint'] },
+  wri: { tenant: 'WAREE INSURANCE', groups: ['WRI-AD', 'WRI-O365', 'WRI-VPN'] },
+  mnr: { tenant: 'MANEERAT HOSPITAL', groups: ['MNR-PaloAlto', 'MNR-EDR', 'MNR-WinSec'] },
+  kkf: { tenant: 'KLANGKHAO FOODS', groups: ['KKF-FortiGate', 'KKF-EDR'] },
+};
+
+/* A burst is one policy firing many times in a short window: one decision covers all of it. */
+interface Burst {
+  c: string;
+  policy: string;
+  threat: string;
+  sev: ViolationSeverity;
+  attack?: 'DDoS' | 'DoS';
+  count: number;
+  /* Minutes ago of the newest event, and how many minutes the burst spans. */
+  ago: number;
+  span: number;
+  src?: 'AlienVault';
+  acked?: string;
+  caseIdx?: number;
+  action?: 'allowed' | 'blocked';
+}
+
+const BURSTS: Burst[] = [
+  { c: 'ppe', policy: 'DDoS SYN flood on edge firewall', threat: 'Volumetric DDoS', sev: 'high', attack: 'DDoS', count: 26, ago: 38, span: 42, action: 'blocked' },
+  { c: 'ppe', policy: 'DDoS SYN flood on edge firewall', threat: 'Volumetric DDoS', sev: 'high', attack: 'DDoS', count: 8, ago: 560, span: 18, action: 'blocked', acked: 'ถูกบล็อกที่ edge ทั้งหมด ไม่มีผลต่อบริการ' },
+  { c: 'snk', policy: 'Multiple failed logins followed by success', threat: 'Brute force', sev: 'critical', count: 3, ago: 690, span: 14, caseIdx: 1 },
+  { c: 'wri', policy: 'Privileged account used outside working hours', threat: 'Privilege misuse', sev: 'critical', count: 1, ago: 488, span: 0, caseIdx: 3 },
+  { c: 'tlt', policy: 'DNS tunnelling to newly registered domain', threat: 'Data exfiltration', sev: 'critical', count: 4, ago: 612, span: 25 },
+  { c: 'kkf', policy: 'Office macro spawned PowerShell', threat: 'Malicious document', sev: 'high', count: 2, ago: 845, span: 3 },
+  { c: 'mnr', policy: 'Impossible travel sign-in', threat: 'Account takeover', sev: 'high', count: 1, ago: 21, span: 0 },
+  { c: 'snk', policy: 'Mailbox forwarding rule to external domain', threat: 'Business email compromise', sev: 'high', count: 2, ago: 9, span: 4 },
+  { c: 'wri', policy: 'LSASS memory access by unsigned binary', threat: 'Credential dumping', sev: 'critical', count: 1, ago: 4, span: 0 },
+  { c: 'mnr', policy: 'DoS against patient portal', threat: 'Application DoS', sev: 'medium', attack: 'DoS', count: 12, ago: 310, span: 50, acked: 'Rate limit ของ WAF ทำงานแล้ว ไม่มีผลต่อบริการ', action: 'blocked' },
+  { c: 'tlt', policy: 'Port scan from internal host', threat: 'Reconnaissance', sev: 'medium', count: 7, ago: 140, span: 35 },
+  { c: 'ppe', policy: 'VPN login from unusual country', threat: 'Suspicious access', sev: 'high', count: 1, ago: 950, span: 0, caseIdx: 5 },
+  { c: 'kkf', policy: 'Scheduled vulnerability scan', threat: 'Authorised scanning', sev: 'low', count: 18, ago: 520, span: 55, acked: 'สแกนตามรอบของทีม IT ลูกค้าแจ้งไว้แล้ว' },
+  { c: 'snk', policy: 'USB mass storage connected', threat: 'Removable media', sev: 'low', count: 5, ago: 230, span: 120 },
+  { c: 'wri', policy: 'Legacy protocol authentication (NTLMv1)', threat: 'Weak authentication', sev: 'info', count: 9, ago: 400, span: 180 },
+  { c: 'tlt', policy: 'POS terminal outbound to unknown IP', threat: 'Command and control', sev: 'high', count: 3, ago: 75, span: 12, src: 'AlienVault' },
+  { c: 'mnr', policy: 'Ransomware canary file modified', threat: 'Ransomware', sev: 'critical', count: 1, ago: 13, span: 0, src: 'AlienVault' },
+  { c: 'ppe', policy: 'SCADA protocol from IT network', threat: 'Lateral movement', sev: 'high', count: 2, ago: 560, span: 8, src: 'AlienVault', acked: 'วิศวกรทดสอบระบบตามใบงานที่ลูกค้าอนุมัติ' },
+  { c: 'kkf', policy: 'Disabled account sign-in attempt', threat: 'Suspicious access', sev: 'low', count: 4, ago: 180, span: 90, acked: 'บัญชีของพนักงานที่ลาออก ลูกค้ายืนยันว่าปิดแล้ว' },
+  { c: 'snk', policy: 'Defender real-time protection turned off', threat: 'Defense evasion', sev: 'medium', count: 1, ago: 52, span: 0 },
+  { c: 'wri', policy: 'Large file upload to personal cloud', threat: 'Data exfiltration', sev: 'medium', count: 2, ago: 265, span: 30 },
+  { c: 'tlt', policy: 'Certificate expiring on web gateway', threat: 'Hygiene', sev: 'info', count: 1, ago: 720, span: 0, acked: 'แจ้งทีมลูกค้าแล้ว ต่ออายุภายในสัปดาห์นี้' },
+];
+
+const VIOLATION_ACCOUNTS = ['s.kittipong', 'n.warisa', 'p.chaiwat', 'a.supansa', 't.anucha', 'k.pimchanok', 'svc_backup', 'admin.local'];
+
+function buildViolation(b: Burst, bi: number, k: number, at: number, r: () => number): Violation {
+  const n = (a: number, z: number) => Math.floor(r() * (z - a + 1)) + a;
+  const t = TENANTS[b.c];
+  const id = b.src === 'AlienVault' ? `av-${(bi * 131 + k * 17).toString(16).padStart(4, '0')}-${n(4096, 65535).toString(16)}` : `${n(1000000, 9999999)}${String(bi).padStart(2, '0')}${k}`;
+  const inbound = b.attack !== undefined || b.policy.includes('login') || b.policy.includes('sign-in');
+  const external = r() > 0.5 ? `203.0.113.${n(2, 250)}` : `198.51.100.${n(2, 250)}`;
+  const internal = `10.${n(10, 60)}.${n(1, 40)}.${n(2, 250)}`;
+  const account = b.attack ? null : VIOLATION_ACCOUNTS[n(0, VIOLATION_ACCOUNTS.length - 1)];
+  const sourceIp = inbound ? external : internal;
+  const destination = inbound ? internal : external;
+  const resourceGroup = t.groups[n(0, t.groups.length - 1)];
+  const action = b.action ?? (r() > 0.6 ? 'blocked' : 'allowed');
+  return {
+    id,
+    source: b.src ?? 'Securonix',
+    customerId: b.c,
+    tenant: t.tenant,
+    resourceGroup,
+    policy: b.policy,
+    threat: b.threat,
+    severity: b.sev,
+    attack: b.attack ?? 'Other',
+    account,
+    sourceIp,
+    destination,
+    deviceAction: b.attack || b.src ? action : null,
+    at,
+    ack: b.acked ? { by: ANALYSTS[(bi + 1) % ANALYSTS.length], at: at + n(4, 40) * MIN, note: b.acked } : null,
+    caseId: b.caseIdx !== undefined ? `INC-26-${String(4812 - b.caseIdx * 3).padStart(5, '0')}` : null,
+    raw: {
+      eventid: id,
+      tenantname: t.tenant,
+      resourcegroupname: resourceGroup,
+      policyname: b.policy,
+      threatname: b.threat,
+      categoryseverity: b.sev === 'info' ? 'Info' : b.sev[0].toUpperCase() + b.sev.slice(1),
+      accountname: account ?? '',
+      sourceaddress: sourceIp,
+      destinationaddress: destination,
+      destinationport: String(inbound ? [443, 22, 3389, 80][n(0, 3)] : [53, 443, 8443, 4444][n(0, 3)]),
+      deviceaction: action,
+      deviceeventcategory: b.attack ? 'Network' : 'Endpoint',
+      eventtime: new Date(at).toISOString(),
+      rg_vendor: resourceGroup.split('-')[1] ?? 'Unknown',
+      baseeventcount: String(n(1, 40)),
+    },
+  };
+}
+
+export const VIOLATIONS: Violation[] = BURSTS.flatMap((b, bi) => {
+  const r = seeded(bi * 53 + 7);
+  return Array.from({ length: b.count }, (_, k) => {
+    const offset = b.count === 1 ? 0 : (b.span * k) / (b.count - 1);
+    return buildViolation(b, bi, k, NOW - (b.ago + offset) * MIN - Math.floor(r() * 50_000), r);
+  });
+}).sort((a, z) => z.at - a.at);
+
+/* New detections keep arriving while the page is open; each call gives the next one. */
+let incomingSeq = 0;
+export function nextViolation(): Violation {
+  const pool = BURSTS.filter((b) => !b.acked && !b.caseIdx);
+  const b = pool[incomingSeq % pool.length];
+  const r = seeded(9000 + incomingSeq);
+  incomingSeq += 1;
+  return buildViolation(b, BURSTS.indexOf(b), 100 + incomingSeq, Date.now(), r);
+}
+
+const VIOLATION_KIND: Record<string, SopKind> = {
+  'Brute force': 'auth',
+  'Account takeover': 'auth',
+  'Suspicious access': 'auth',
+  'Privilege misuse': 'priv',
+  'Credential dumping': 'priv',
+  'Malicious document': 'malware',
+  Ransomware: 'malware',
+  'Business email compromise': 'phish',
+};
+
+/* One case for one or more violations of the same customer. The case keeps the first violation's time,
+   so MTTD counts from when the SIEM saw it, not from when someone opened the case. */
+export function incidentFromViolations(list: Violation[], customer: Customer, by: string, id: string): Incident {
+  const first = [...list].sort((a, z) => a.at - z.at)[0];
+  const top = list.reduce<ViolationSeverity>((best, v) => (SEV_RANK[v.severity] < SEV_RANK[best] ? v.severity : best), 'info');
+  const template = INCIDENTS[0];
+  const title = `${first.policy} - ${first.threat}`;
+  const source = first.source === 'AlienVault' ? 'AlienVault' : 'Securonix';
+  const values: Record<string, string | null> = {
+    rule_name: title,
+    log_source: source,
+    violation_id: list.map((v) => v.id).join(', '),
+    event_count: String(list.length),
+    src_ip: first.sourceIp,
+    dst_ip: first.destination,
+    username: first.account,
+    category: null,
+  };
+  const now = Date.now();
+  return {
+    ...template,
+    id,
+    customerId: customer.id,
+    departmentId: customer.departments[0].id,
+    title,
+    kind: VIOLATION_KIND[first.threat] ?? (first.attack === 'Other' ? 'policy' : 'network'),
+    severity: top === 'info' ? 'low' : top,
+    status: 'new',
+    assignee: by,
+    logSource: source,
+    detectedAt: first.at,
+    sentAt: null,
+    closedAt: null,
+    reopened: 0,
+    pausedMs: 0,
+    pausedAt: null,
+    mttdPausedMs: 0,
+    pdf: 'ready',
+    groups: template.groups.map((g) => ({ ...g, items: g.items.map((f) => ({ ...f, value: f.key in values ? values[f.key] : null })) })),
+    syncable: {},
+    rawLog: JSON.stringify(first.raw, null, 2),
+    comments: [],
+    deliveries: [],
+    activity: [{ id: `${id}-a0`, at: now, actor: by, text: `เปิดเคสจาก Violation ${list.length} รายการของ ${first.tenant}` }],
+  };
+}
+
+const SEV_RANK: Record<ViolationSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
