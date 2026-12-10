@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { NOTE } from '../flow/parts';
+import { NOTE } from '../parts';
 
 /* The plan behind the edition: what it is called, how often it goes out, as what file, to whom, and by when. Every
    change here lands on every future edition, so the sheet says so and the toast can take it back. The sections

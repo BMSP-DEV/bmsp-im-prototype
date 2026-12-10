@@ -20,7 +20,8 @@ import {
   RotateCcw,
   Send,
   SendHorizontal,
-  ShieldOff,
+  ListPlus,
+  ShieldAlert,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -47,12 +48,18 @@ import {
   useWidth,
   withStatus,
 } from '../lib';
-import { tokenState } from '../admin';
+import { tokenState } from '../securonix';
+import { SecuronixMeta } from './SecuronixLink';
 import { ENCRYPTION_RULES, SOPS } from '../mock';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
-import { fill, ReportTable, resolveTemplate, type Resolved } from '../templates';
+import { fill, frameFor, Letter, resolveTemplate, type Resolved } from '../templates';
 import { useStore } from '../store';
+import { DeviceSheet } from '../pages/customers/DeviceSheet';
+import { deviceStatus } from '../devices';
+import { caseValue, defaultLabel, fieldLabel, riskHidden, statOf } from '../caseView';
+import { ViewSettingsSheet } from './ViewSettings';
+import { SlidersHorizontal } from 'lucide-react';
 import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Words, type Tone } from '../ui';
 import { EventWave, HeroAmbient, SlaDial } from '../viz';
 import type { Attachment, Customer, FieldItem, Incident, IocType, SendAttempt, SendCause, SendState, Status } from '../types';
@@ -82,7 +89,7 @@ const TAB_STRIP =
   'overflow-x-auto overflow-y-hidden border-b-0 bg-[linear-gradient(var(--line),var(--line))] bg-[length:100%_1px] bg-bottom bg-no-repeat px-4 pb-px [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-[43px]';
 
 type Tab = 'overview' | 'data' | 'timeline' | 'chat' | 'people' | 'log';
-type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] };
+type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] } | { kind: 'device' };
 
 export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
   const { incidents, seesCustomer, customerOf } = useStore();
@@ -109,6 +116,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const [caseRef, caseWidth] = useWidth<HTMLElement>(1200);
   const merged = caseWidth < 860;
   const [sheet, setSheet] = useState<SheetState>(null);
+  /* The customer's incident page layout (caseView.ts), opened from More actions. */
+  const [customizing, setCustomizing] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -117,14 +126,17 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   /* What this person may do here. The customer's cases edit is replying, so every SOC control also needs isSoc. */
   const canEdit = isSoc && can('cases', 'edit');
   const canManage = isSoc && can('cases', 'manage');
+  /* "Add to IoC" puts values on the IoC list; device actions isolate or block through the customer's own system (IM-36). */
   const canIsolate = isSoc && can('ioc', 'edit');
+  const canDevice = isSoc && can('devices', 'view');
   const canDeliver = isSoc && can('deliveries', 'edit');
   /* The mail to this customer that still asks someone to act. SOC only: the customer never sees the send log. */
   const mail = isSoc ? sendsOf(inc.id).find(needsAction) : undefined;
   const closed = inc.status === 'closed';
   const preSend = inc.status === 'new' || inc.status === 'investigating';
   const department = customer.departments.find((d) => d.id === inc.departmentId);
-  const iocValues = iocs.filter((i) => i.customerId === inc.customerId).map((i) => i.value);
+  /* An IoC kept for every Site already covers this customer too. */
+  const iocValues = iocs.filter((i) => i.customerId === inc.customerId || i.customerId === null).map((i) => i.value);
   const chatCount = isSoc ? inc.comments.length : inc.comments.filter((c) => !c.internal).length;
   const timelineCount = timelineOf(inc).length;
   const missingFields = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null).length;
@@ -250,9 +262,9 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const panel = (t: Tab) => {
     switch (t) {
       case 'overview':
-        return <Indicators inc={inc} iocValues={iocValues} canAct={canIsolate} onIsolate={(value) => setSheet({ kind: 'isolate', preset: [value] })} />;
+        return <Indicators inc={inc} customer={customer} iocValues={iocValues} canAct={canIsolate} onIsolate={(value) => setSheet({ kind: 'isolate', preset: [value] })} />;
       case 'data':
-        return <CaseData inc={inc} canAct={canEdit} syncing={syncing} onSync={sync} />;
+        return <CaseData inc={inc} customer={customer} canAct={canEdit} syncing={syncing} onSync={sync} />;
       case 'timeline':
         return <Timeline inc={inc} />;
       case 'chat':
@@ -315,15 +327,21 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         </div>
         <div className="case-tools">
           {canEdit && (
-            <Button variant="outline" title="Sync data from source" onClick={sync} disabled={syncing} aria-busy={syncing}>
+            <Button variant="outline" title="Sync data from source" onClick={sync} disabled={syncing} aria-busy={syncing} data-compact={canIsolate && canDevice ? '' : undefined}>
               {syncing ? <Loader2 {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} className="text-muted-foreground" />}
               <span className="tool-label">Sync</span>
             </Button>
           )}
           {canIsolate && (
-            <Button variant="outline" title="Isolate: send values to IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
-              <ShieldOff {...ICON} className="text-muted-foreground" />
-              <span className="tool-label">Isolate</span>
+            <Button variant="outline" title="Add values to this customer's IoC list" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
+              <ListPlus {...ICON} className="text-muted-foreground" />
+              <span className="tool-label">Add to IoC</span>
+            </Button>
+          )}
+          {canDevice && (
+            <Button variant="outline" title="Isolate a device or block a value through the customer's system" onClick={() => setSheet({ kind: 'device' })}>
+              <ShieldAlert {...ICON} className="text-muted-foreground" />
+              <span className="tool-label">Contain</span>
             </Button>
           )}
           <DropdownMenu>
@@ -349,6 +367,12 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
                 <Download className="text-muted-foreground" />
                 Export incident
               </DropdownMenuItem>
+              {can('caseview') && (
+                <DropdownMenuItem onSelect={() => setCustomizing(true)}>
+                  <SlidersHorizontal className="text-muted-foreground" />
+                  Customize this page
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           {primary && (
@@ -371,6 +395,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         </span>
         <span className="case-meta text-ink-2">
           <span className="font-mono">{inc.id}</span>
+          <SecuronixMeta inc={inc} customer={customer} />
           <span>{inc.logSource}</span>
           {inc.assignee ? <Person name={inc.assignee} /> : <span className="text-muted-foreground">Unassigned</span>}
           {inc.reopened > 0 && <span>Reopened {plural(inc.reopened, 'time')}</span>}
@@ -428,13 +453,15 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
           onConfirm={(items) => {
             addIocs(
               items.map((item) => ({ ...item, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: Date.now() })),
-              `Isolate: sent ${items.map((i) => i.value.slice(0, 18)).join(', ')} to IoC`,
+              `Added to IoC: ${items.map((i) => i.value.slice(0, 18)).join(', ')}`,
             );
-            toast(`Sent ${plural(items.length, 'value')} to IoC`);
+            toast(`Added ${plural(items.length, 'value')} to IoC`);
             closeSheet();
           }}
         />
       )}
+      {sheet?.kind === 'device' && <DeviceSheet inc={inc} customer={customer} onClose={closeSheet} />}
+      {customizing && <ViewSettingsSheet customer={customer} inc={inc} onClose={() => setCustomizing(false)} />}
     </article>
   );
 }
@@ -463,6 +490,7 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
   const aiDown = inc.aiState === 'down' && !inc.sopApplied;
   const all = inc.groups.flatMap((g) => g.items);
   const value = (key: string) => all.find((f) => f.key === key)?.value ?? '-';
+  const stat = statOf(customer);
   /* What happened, then what to do about it. Thai has no full stop, so the two get a line each. */
   const finding = aiDown ? (role === 'soc' ? 'No analysis for this incident yet.' : 'The SOC is analyzing this incident.') : sop.analysis;
   const advice = aiDown ? (canAct ? `You can use ${sop.id} ${sop.name} instead.` : '') : sop.recommendation;
@@ -504,10 +532,13 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
             <dd>{value('event_count')}</dd>
             <dt>{Number(value('event_count')) === 1 ? 'event' : 'events'}</dt>
           </div>
-          <div>
-            <dd>{value('risk_score')}</dd>
-            <dt>risk score</dt>
-          </div>
+          {/* The customer chooses this figure: Risk score, another field, or nothing (caseView.ts). */}
+          {stat && (
+            <div>
+              <dd>{caseValue(inc, stat) ?? '-'}</dd>
+              <dt>{stat === 'risk_score' ? fieldLabel(customer, 'risk_score', 'risk score') : fieldLabel(customer, stat, defaultLabel(stat))}</dt>
+            </div>
+          )}
           <div>
             <dd>{all.filter((f) => f.ioc && f.value).length}</dd>
             <dt>{all.filter((f) => f.ioc && f.value).length === 1 ? 'indicator' : 'indicators'}</dt>
@@ -698,20 +729,22 @@ function PersonRow({ actor, name, detail }: { actor: string; name: string; detai
 
 /* ---------- Indicators: the first tab, because they are what an analyst acts on ---------- */
 
-const CODE_FIELDS = new Set(['risk_score', 'event_count', 'violation_id', 'dst_port', 'protocol', 'username', 'file_name']);
+const CODE_FIELDS = new Set(['securonix_no', 'risk_score', 'event_count', 'violation_id', 'dst_port', 'protocol', 'username', 'file_name']);
 
 function Indicators({
   inc,
+  customer,
   iocValues,
   canAct,
   onIsolate,
 }: {
   inc: Incident;
+  customer: Customer;
   iocValues: string[];
   canAct: boolean;
   onIsolate: (value: string) => void;
 }) {
-  const { toast } = useStore();
+  const { toast, deviceLog } = useStore();
   const indicators = inc.groups.flatMap((g) => g.items).filter((f) => f.ioc);
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value);
@@ -720,6 +753,8 @@ function Indicators({
 
   const stateOf = (f: FieldItem) => {
     if (f.value === null) return <Pill tone="amber">No data</Pill>;
+    /* A host the EDR has cut off says so here, beside the value it was matched on. */
+    if (f.key === 'hostname' && deviceStatus(deviceLog, f.value.toUpperCase()) === 'isolated') return <Pill tone="red">Isolated</Pill>;
     return iocValues.includes(f.value) ? <Pill tone="accent">In IoC</Pill> : <Pill tone="gray">Watching</Pill>;
   };
 
@@ -744,21 +779,21 @@ function Indicators({
             const inIoc = value !== null && iocValues.includes(value);
             return (
               <TableRow key={f.key}>
-                <TableCell className="text-ink-2">{f.label}</TableCell>
+                <TableCell className="text-ink-2">{fieldLabel(customer, f.key, f.label)}</TableCell>
                 <TableCell className="w-full max-w-0 py-2.5 whitespace-normal">
                   {value === null ? <span className="text-muted-foreground">-</span> : <span className="block font-mono [overflow-wrap:anywhere]">{value}</span>}
                 </TableCell>
                 <TableCell>{stateOf(f)}</TableCell>
                 <TableCell className="text-right">
                   {value !== null && (
-                    /* The copy button keeps its column whether or not Isolate is there beside it. */
-                    <span className={cn('inline-grid items-center justify-items-end gap-1 align-middle', canAct ? 'grid-cols-[auto_68px]' : 'grid-cols-[auto]')}>
+                    /* The copy button keeps its column whether or not Add to IoC is there beside it. */
+                    <span className={cn('inline-grid items-center justify-items-end gap-1 align-middle', canAct ? 'grid-cols-[auto_96px]' : 'grid-cols-[auto]')}>
                       <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Copy ${f.label}`} onClick={() => copy(value)}>
                         <Copy {...ICON_SM} />
                       </Button>
                       {canAct && !inIoc && (
                         <Button variant="outline" size="sm" onClick={() => onIsolate(value)}>
-                          Isolate
+                          Add to IoC
                         </Button>
                       )}
                     </span>
@@ -775,7 +810,13 @@ function Indicators({
 
 /* ---------- Case data: every field in its own tab, indicators included, so nothing is missing here ---------- */
 
-function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boolean; syncing: boolean; onSync: () => void }) {
+function CaseData({ inc, customer, canAct, syncing, onSync }: { inc: Incident; customer: Customer; canAct: boolean; syncing: boolean; onSync: () => void }) {
+  const { role } = useStore();
+  /* Risk score the customer hid stays off their own view; the SOC still sees it, marked. */
+  const hideRisk = riskHidden(customer);
+  const shown = (f: FieldItem) => !(hideRisk && role === 'customer' && f.key === 'risk_score');
+  /* The Securonix No lives on the incident, not in a group, but people look for it with the detection fields. */
+  const link: FieldItem | null = inc.securonixNo !== null ? { key: 'securonix_no', label: 'Securonix No', value: inc.securonixNo } : null;
   const all = inc.groups.flatMap((g) => g.items);
   const missing = all.filter((f) => f.value === null).length;
   return (
@@ -804,9 +845,12 @@ function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boo
         <div key={group.title}>
           <h4 className="mb-1.5 text-[13px] leading-5 font-medium text-ink-2">{group.title}</h4>
           <dl className="fields">
-            {group.items.map((f) => (
+            {(link && group === inc.groups[0] ? [link, ...group.items] : group.items).filter(shown).map((f) => (
               <div className="field" key={f.key}>
-                <dt>{f.label}</dt>
+                <dt>
+                  {fieldLabel(customer, f.key, f.label)}
+                  {hideRisk && f.key === 'risk_score' && <span className="ml-1.5 text-xs whitespace-nowrap text-muted-foreground" title="Hidden from the customer’s view of this page">· hidden</span>}
+                </dt>
                 <dd className={f.value === 'Not applicable' ? 'muted' : f.value !== null && (f.ioc || CODE_FIELDS.has(f.key)) ? 'mono' : ''}>{f.value === null ? <span className="text-warn">No data</span> : f.value}</dd>
               </div>
             ))}
@@ -831,11 +875,17 @@ interface TimelineItem {
 }
 
 function activityPill(text: string): TimelineItem['pill'] {
+  /* IM-02 and IM-04: each Securonix attempt and its result. */
+  if (text.startsWith('Securonix pull failed') || text.startsWith('Securonix close failed')) return { tone: 'red', label: 'Securonix' };
+  if (text.startsWith('Securonix pull:')) return { tone: text.includes('not found') ? 'amber' : 'green', label: 'Securonix' };
+  if (text.startsWith('Securonix close:')) return { tone: text.includes('not synced') ? 'gray' : 'green', label: 'Securonix' };
   if (text.startsWith('Sent PDF')) return { tone: 'accent', label: 'Sent' };
   if (text.startsWith('Closed incident')) return { tone: 'green', label: 'Closed' };
   if (text.startsWith('Reopened')) return { tone: 'blue', label: 'Reopened' };
   if (text.startsWith('AI did not respond')) return { tone: 'amber', label: 'Review' };
-  if (text.startsWith('Isolate')) return { tone: 'accent', label: 'IoC' };
+  /* IM-36 … IM-38: device commands, written by deviceStore.ts. Checked before IoC, whose old lines also start with "Isolate:". */
+  if (/^(Isolate device|Release device|Block) /.test(text)) return { tone: /: (failed|refused)\./.test(text) ? 'red' : /: done\./.test(text) ? 'green' : 'blue', label: 'Device' };
+  if (text.startsWith('Added to IoC') || text.startsWith('Isolate:')) return { tone: 'accent', label: 'IoC' };
   if (text.includes('SLA paused')) return { tone: 'amber', label: 'Paused' };
   return null;
 }
@@ -1147,7 +1197,7 @@ function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: 
 }
 
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can } = useStore();
+  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, frames } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
   const autoReport = resolveTemplate('report', customer, inc.logSource, templates, rules, customers);
   const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
@@ -1363,9 +1413,22 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
               </div>
             </dl>
             <div className="mailmsg-body">
-              {editing ? <Textarea aria-label="Opening" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} /> : text.opening && <p className="mail-text">{text.opening}</p>}
-              {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className={SUB}>Details are in the attached PDF.</p>}
-              {editing ? <Textarea aria-label="Closing" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} /> : text.closing && <p className="mail-text">{text.closing}</p>}
+              <Letter
+                tpl={mail}
+                report={report}
+                inc={inc}
+                customer={customer}
+                frame={frameFor(customer, frames)}
+                text={text}
+                slots={
+                  editing
+                    ? {
+                        opening: <Textarea aria-label="Opening" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} />,
+                        closing: <Textarea aria-label="Closing" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} />,
+                      }
+                    : undefined
+                }
+              />
             </div>
             {pdfReady && (
               <div className="mailmsg-attach">
@@ -1679,8 +1742,12 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
 /* ---------- Close: the draft is ready, a person checks it and decides ---------- */
 
 function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: Incident; iocValues: string[]; canIoc: boolean; onClose: () => void; onResolved: () => void }) {
-  const { me, myToken, updateIncident, addIocs, toast, customerOf } = useStore();
+  const { me, myToken, updateIncident, addIocs, toast, customerOf, syncSecuronixClose } = useStore();
   const sop = SOPS[inc.kind];
+  /* IM-02: with the customer's switch on, closing here always closes the linked Securonix incident too. */
+  const site = customerOf(inc.customerId);
+  const linked = inc.securonixNo !== null;
+  const auto = linked && site.securonixAutoClose;
   /* Closing on Securonix goes out under the person's own token (requirement 14): without a working one it cannot. */
   const token = tokenState(myToken);
   const tokenWorks = token === 'ok' || token === 'expiring';
@@ -1689,7 +1756,8 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
   const [summary, setSummary] = useState(initialSummary);
   const [outcome, setOutcome] = useState('True Positive');
   const notInIoc = inc.groups.flatMap((g) => g.items).filter((f) => f.ioc && f.value !== null && !iocValues.includes(f.value));
-  const [closeOnSiem, setCloseOnSiem] = useState(inc.logSource === 'Securonix' && tokenWorks);
+  const [closeOnSiem, setCloseOnSiem] = useState(linked && inc.logSource === 'Securonix' && tokenWorks);
+  const toSiem = auto || (linked && closeOnSiem);
   const [pushIoc, setPushIoc] = useState(false);
   const [tellCustomer, setTellCustomer] = useState(inc.sentAt !== null);
   const missing = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null).length;
@@ -1705,7 +1773,7 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
   const confirm = () => {
     const before = inc;
     const now = Date.now();
-    const parts = [`Closed incident: ${outcome}`, closeOnSiem ? `closed on Securonix with ${me.name}'s token` : '', pushIoc ? `sent ${plural(notInIoc.length, 'value')} to IoC` : ''].filter(Boolean);
+    const parts = [`Closed incident: ${outcome}`, toSiem ? `closing ${inc.securonixNo} on Securonix with ${me.name}'s token` : '', pushIoc ? `sent ${plural(notInIoc.length, 'value')} to IoC` : ''].filter(Boolean);
     updateIncident(
       inc.id,
       (x) => ({
@@ -1716,8 +1784,9 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
       parts.join(', '),
     );
     if (pushIoc) addIocs(notInIoc.map((f) => ({ type: f.ioc as IocType, value: f.value as string, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: now })));
-    /* Values already written to IoC cannot be pulled back by the toast, so no undo then. */
-    toast('Incident closed', pushIoc ? undefined : () => updateIncident(inc.id, () => before));
+    syncSecuronixClose(inc.id, toSiem);
+    /* Values already written to IoC, or an incident closed on Securonix, cannot be pulled back by the toast, so no undo then. */
+    toast(toSiem ? 'Incident closed. Closing it on Securonix.' : 'Incident closed', pushIoc || toSiem ? undefined : () => updateIncident(inc.id, () => before));
     onResolved();
   };
 
@@ -1757,13 +1826,17 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
       <Field label="Also">
         <Choices>
           <Choice
-            checked={closeOnSiem}
-            disabled={!tokenWorks}
+            checked={toSiem}
+            disabled={auto || !linked || !tokenWorks}
             onToggle={() => setCloseOnSiem(!closeOnSiem)}
-            title="Close on Securonix too"
+            title={linked ? `Close on Securonix too (${inc.securonixNo})` : 'Close on Securonix too'}
             detail={
-              tokenWorks ? (
-                `Uses ${me.name}'s Securonix token${token === 'expiring' && myToken ? ` (expires ${fmtDate(myToken.expiresAt)})` : ''} and records the IM2 user`
+              !linked ? (
+                'This incident has no Securonix No, so there is nothing to close there.'
+              ) : tokenWorks ? (
+                `${auto ? `Automatic for ${site.code}. ` : ''}Uses ${me.name}'s Securonix token${token === 'expiring' && myToken ? ` (expires ${fmtDate(myToken.expiresAt)})` : ''} and records the IM2 user`
+              ) : auto ? (
+                <span className="text-warn">Automatic for {site.code}, but your Securonix token {token === 'expired' ? 'has expired' : "isn't set"}. The close on Securonix will fail; set a token in My account, then retry from the incident.</span>
               ) : (
                 <span className="text-warn">Your Securonix token {token === 'expired' ? 'has expired' : "isn't set"}. You can still close in IM2; close it on Securonix yourself until you set a token in My account.</span>
               )
@@ -1804,7 +1877,7 @@ function IsolateSheet({
 
   return (
     <Sheet
-      title="Isolate"
+      title="Add to IoC"
       onClose={onClose}
       width={520}
       footer={
@@ -1813,8 +1886,8 @@ function IsolateSheet({
             disabled={!picked.length}
             onClick={() => onConfirm(available.filter((f) => picked.includes(f.value as string)).map((f) => ({ type: f.ioc as IocType, value: f.value as string })))}
           >
-            <ShieldOff {...ICON} />
-            Send to IoC {picked.length || ''}
+            <ListPlus {...ICON} />
+            Add to IoC {picked.length || ''}
           </Button>
           <Button variant="outline" size="lg" onClick={onClose}>
             Cancel

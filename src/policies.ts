@@ -1,7 +1,7 @@
 /* Auto Incident Policy: what happens when a Policy fires for a customer. Seed rules, the names each customer's SIEM
    has raised, and the few rules every view shares. */
 
-import type { Customer, PolicyAction, PolicyEmail, PolicyRule, PolicySeen, Severity } from './types';
+import type { Customer, PolicyAction, PolicyDefaultUse, PolicyEmail, PolicyMissing, PolicyRule, PolicySeen, Severity } from './types';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -11,7 +11,7 @@ const NOW = Date.now();
 export const POLICY_ACTION_LABEL: Record<PolicyAction, string> = { single: 'Open incident', aggregate: 'Aggregate', ignore: 'Ignore' };
 export const POLICY_ACTION_HINT: Record<PolicyAction, string> = {
   single: 'One incident per event',
-  aggregate: 'Events with the same policy and entity within the SLA window become one incident',
+  aggregate: 'Events with the same policy and entity values within the SLA window become one incident',
   ignore: 'Judged as noise. No incident and no suggestion',
 };
 /* A name with no rule: the allowlist opens nothing for it, so it waits for a person in the Violations queue. */
@@ -58,6 +58,92 @@ export function policyProblem(rules: PolicyRule[], customer: Customer, name: str
    minutes. The old pages never showed this, so admins could not tell how long events were grouped. */
 export const aggregateWindow = (customer: Customer, severity: Severity) => customer.sla[severity].mttr;
 
+/* ---------- Entity names (IM-39) ---------- */
+
+/* The fields offered first. Any other raw field of the event can be typed by its Securonix name. */
+export const ENTITY_FIELDS: { key: string; label: string; kind: string }[] = [
+  { key: 'sourceaddress', label: 'Source IP', kind: 'IP address' },
+  { key: 'destinationaddress', label: 'Destination IP', kind: 'IP address' },
+  { key: 'accountname', label: 'Account', kind: 'User name' },
+  { key: 'sourcehostname', label: 'Source host', kind: 'Host name' },
+  { key: 'destinationport', label: 'Destination port', kind: 'Port' },
+  { key: 'resourcegroupname', label: 'Resource group', kind: 'Log source' },
+  { key: 'threatname', label: 'Threat', kind: 'Text' },
+];
+export const MAX_ENTITIES = 5;
+export const entityLabel = (key: string) => ENTITY_FIELDS.find((f) => f.key === key)?.label ?? key;
+/* A raw field name as Securonix writes it: lower case letters, digits and underscores. */
+export const entityKeyProblem = (key: string) => (/^[a-z][a-z0-9_]{1,39}$/.test(key) ? null : 'Use the raw field name: lower case letters, digits or _, e.g. sourceaddress.');
+export const ON_MISSING_LABEL: Record<PolicyMissing, string> = { blank: 'Still match, show "—"', triage: 'Send to triage' };
+
+/* The value of each entity field in one event. An empty or absent field is null. */
+export const captureEntities = (entities: string[], raw: Record<string, unknown>) =>
+  entities.map((key) => {
+    const v = raw[key];
+    const text = v === null || v === undefined ? '' : String(v).trim();
+    return { key, label: entityLabel(key), value: text || null };
+  });
+
+/* What a rule does with this event: the key it groups under, or null when the event must wait for triage. */
+export function entityKeyOf(rule: Pick<PolicyRule, 'entities' | 'onMissing'>, raw: Record<string, unknown>) {
+  const got = captureEntities(rule.entities, raw);
+  if (rule.onMissing === 'triage' && got.some((g) => !g.value)) return null;
+  return got.map((g) => g.value ?? '—').join(' · ');
+}
+
+/* ---------- Suppression (IM-40) ---------- */
+
+export const SUPPRESS_PRESETS = [30, 60, 90];
+export const SUPPRESS_MIN = 5;
+export const SUPPRESS_MAX = 1440;
+export const suppressProblem = (min: number | null) =>
+  min === null || (Number.isInteger(min) && min >= SUPPRESS_MIN && min <= SUPPRESS_MAX) ? null : `Suppression must be a whole number from ${SUPPRESS_MIN} to ${SUPPRESS_MAX.toLocaleString('en-US')} minutes.`;
+
+/* ---------- Default (master) policies (IM-41) ---------- */
+
+/* Default rules carry this in place of a customer id. */
+export const DEFAULT_SITE = 'default';
+
+export const useOf = (use: PolicyDefaultUse[], customerId: string): PolicyDefaultUse =>
+  use.find((u) => u.customerId === customerId) ?? { customerId, on: true, off: [], by: 'System', at: 0 };
+
+/* in-effect: the default answers for this Site. overridden: the Site has its own rule for the name.
+   site-off: the Site has defaults off. one-off: this default alone is off at the Site. */
+export type DefaultState = 'in-effect' | 'overridden' | 'site-off' | 'one-off';
+
+/* The rule that answers for a Site and a name, and where it comes from. The Site's own rule always wins, even
+   when it is off, so a Site can always say "not here" for one name. */
+export function effectiveRule(rules: PolicyRule[], defaults: PolicyRule[], use: PolicyDefaultUse[], customerId: string, policy: string) {
+  const site = ruleFor(rules, customerId, policy);
+  const def = ruleFor(defaults, DEFAULT_SITE, policy);
+  const u = useOf(use, customerId);
+  const state: DefaultState | null = !def ? null : site ? 'overridden' : !u.on ? 'site-off' : u.off.includes(def.id) ? 'one-off' : 'in-effect';
+  const rule = site ?? (state === 'in-effect' ? def : undefined);
+  const from: 'site' | 'default' | null = site ? 'site' : rule ? 'default' : null;
+  return { rule, from, site, def, state };
+}
+
+export const DEFAULT_STATE_TEXT: Record<DefaultState, string> = {
+  'in-effect': 'Default policy. This Site has no rule of its own for this name',
+  overridden: 'This Site’s own rule overrides the default policy',
+  'site-off': 'Default policies are off at this Site',
+  'one-off': 'This default policy is turned off at this Site',
+};
+
+/* Where a default rule answers, and where it does not and why. */
+export function defaultReach(def: Pick<PolicyRule, 'policy' | 'id'>, rules: PolicyRule[], use: PolicyDefaultUse[], customers: Customer[]) {
+  const applies: Customer[] = [];
+  const overridden: Customer[] = [];
+  const off: Customer[] = [];
+  for (const c of customers) {
+    const u = useOf(use, c.id);
+    if (ruleFor(rules, c.id, def.policy)) overridden.push(c);
+    else if (!u.on || u.off.includes(def.id)) off.push(c);
+    else applies.push(c);
+  }
+  return { applies, overridden, off };
+}
+
 let serial = 100;
 export const nextPolicyId = () => `pol-${++serial}`;
 
@@ -67,6 +153,22 @@ export const nextPolicyId = () => `pol-${++serial}`;
    events of its Policy waiting in the Violations queue, as the seed there shows. */
 type R = [policy: string, action: PolicyAction, email?: PolicyEmail, severity?: Severity | null, note?: string, active?: boolean, daysAgo?: number, by?: string];
 const HOURS = (h: number) => h / 24;
+
+/* Seed entities from the kind of name: sign-in names by account and address, network names by both ends. */
+function entitiesFor(policy: string) {
+  if (/login|logon|sign-in|stuffing|brute|spray|vpn/i.test(policy)) return ['accountname', 'sourceaddress'];
+  if (/account|admin|privileged|credential|kerbero|mailbox/i.test(policy)) return ['accountname'];
+  if (/scan|flood|ddos|lateral|transfer|tunnel|c2|beacon|exfil|dos /i.test(policy)) return ['sourceaddress', 'destinationaddress'];
+  return ['sourceaddress'];
+}
+const SUPPRESS: Record<string, number> = {
+  'Multiple failed logins followed by success': 60,
+  'VPN login from unusual country': 30,
+  'Admin login from new device': 90,
+  'Disabled account login attempt': 60,
+  'Web shell upload attempt': 30,
+  'New local admin account created': 45,
+};
 
 const RULES: Record<string, R[]> = {
   snk: [
@@ -130,8 +232,47 @@ export const POLICY_RULES: PolicyRule[] = Object.entries(RULES).flatMap(([custom
     active,
     by,
     at: NOW - (daysAgo !== undefined ? daysAgo * DAY : (30 + ((i * 17) % 90)) * DAY + i * 37 * MIN),
+    entities: action === 'ignore' ? [] : entitiesFor(policy),
+    onMissing: 'blank' as PolicyMissing,
+    suppressMin: action === 'single' ? (SUPPRESS[policy] ?? null) : null,
   })),
 );
+
+/* [policy, action, email, severity, entities, suppress, note, active] */
+type D = [policy: string, action: PolicyAction, email: PolicyEmail, severity: Severity | null, entities: string[], suppressMin: number | null, note?: string, active?: boolean, onMissing?: PolicyMissing];
+const DEFAULTS: D[] = [
+  ['Ransomware behaviour: mass file rename', 'single', 'auto', null, ['sourceaddress', 'accountname'], 30, 'ทุก Site ต้องเปิดเคสทันทีและส่งอีเมลโดยไม่รอตรวจ'],
+  ['Outbound traffic to known C2', 'single', 'auto', null, ['sourceaddress', 'destinationaddress'], 60],
+  ['Multiple failed logins followed by success', 'single', 'default', null, ['accountname', 'sourceaddress'], 30],
+  ['Impossible travel sign-in', 'single', 'default', null, ['accountname'], 90, 'ใช้ค่ากลางตามมาตรฐาน SOC'],
+  ['Password spray against OWA', 'aggregate', 'default', 'high', ['sourceaddress'], null],
+  ['Port scan from internal host', 'aggregate', 'default', 'low', ['sourceaddress'], null],
+  ['Defender real-time protection turned off', 'single', 'review', null, ['sourceaddress', 'sourcehostname'], 60, 'บาง Site ไม่ส่งชื่อเครื่องมา จึงแสดงเป็น "—" ได้'],
+  ['Kerberoasting service ticket request', 'single', 'review', null, ['accountname'], null, 'ปิดไว้ก่อน รอปรับเกณฑ์ false positive', false, 'triage'],
+  ['Scheduled vulnerability scan', 'ignore', 'default', null, [], null, 'สแกนตามรอบของแต่ละ Site'],
+];
+
+export const DEFAULT_POLICIES: PolicyRule[] = DEFAULTS.map(([policy, action, email, severity, entities, suppressMin, note = '', active = true, onMissing = 'blank'], i) => ({
+  id: `pol-default-${i + 1}`,
+  customerId: DEFAULT_SITE,
+  policy,
+  action,
+  severity,
+  email,
+  note,
+  active,
+  by: i % 2 ? 'นิดา ส.' : 'ธนวัฒน์ ร.',
+  at: NOW - (12 + i * 5) * DAY,
+  entities,
+  onMissing,
+  suppressMin,
+}));
+
+/* Every Site starts with defaults on. TLT asked to set every name itself; WRI does not want impossible travel. */
+export const DEFAULT_USE: PolicyDefaultUse[] = [
+  { customerId: 'tlt', on: false, off: [], by: 'นิดา ส.', at: NOW - 9 * DAY },
+  { customerId: 'wri', on: true, off: ['pol-default-4'], by: 'อรทัย ม.', at: NOW - 4 * DAY },
+];
 
 /* [policy, events in 30 days, cases in 180 days, hours since last seen] */
 type S = [string, number, number, number];

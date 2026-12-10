@@ -1,46 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
-import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
-import { fmtDate, fmtDateTime, plural, useStored } from './lib';
-import {
-  ADMIN_EVENTS,
-  API_CLIENTS,
-  API_SCOPES,
-  apiClientProblem,
-  CHECKS_KEPT,
-  connectionState,
-  CONNECTIONS,
-  FAULTS,
-  newApiKey,
-  NOTIFY_CHANNEL_KIND_LABEL,
-  NOTIFY_CHANNELS,
-  NOTIFY_EVENTS,
-  NOTIFY_ROUTES,
-  oldKeyLive,
-  ROTATE_OVERLAP_MAX_H,
-  SECURONIX_TOKENS,
-  securonixUser,
-  simulateCheck,
-  simulatePost,
-  UNUSED_DAYS,
-  type AdminEvent,
-  type AdminEventKind,
-  type ApiClient,
-  type ApiClientInput,
-  type ApiClientPatch,
-  type Connection,
-  type NotifyChannel,
-  type NotifyChannelInput,
-  type NotifyRoute,
-  type NotifyRouteInput,
-  type SecuronixToken,
-} from './admin';
+import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, FRAMES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
+import { fmtDate, formatCaseNo, plural, useStored } from './lib';
+import { SECURONIX_TOKENS, securonixUser, tokenState, type SecuronixToken } from './securonix';
+import { incidentFromDraft, securonixClose, securonixLookup, type IncidentDraft } from './intake';
 import { accessProblem, ACCOUNTS, atLeast, AUTH_EVENTS, canManageAccounts, commentNotice, DEFAULT_NOTICE_PREFS, fitGrants, LEVEL_LABEL, levelIn, NOTICES, noticesFor, resourceOf, RESOURCES, roleProblems, ROLES, SESSIONS, shortName, SIGN_IN_POLICY } from './accounts';
 import { draftAttempt, judge, needsAction, nextSendId, recipientsFor, SENDS, SMTP_CONFIGS, smtpOf } from './sends';
-import { POLICY_RULES, POLICY_SEEN, ruleFor } from './policies';
-import { CHANNELS, FLOW_ITEMS, nextFlowCaseSeq } from './flows';
+import { DEFAULT_POLICIES, DEFAULT_USE, POLICY_RULES, POLICY_SEEN, effectiveRule, entityKeyOf } from './policies';
 import { DEFAULT_SILENCE_H, SOURCES, UNMAPPED_GROUPS } from './sources';
-import { issueState, normalizeSections, planEmails, REPORT_ISSUES, REPORT_PLANS, REPORT_STATE_LABEL, reportContent, reportFileName, WAF_LINKS, type ReportCtx } from './reports';
+import { useSourceChecks, type Force, type Simulate } from './sourceChecks';
+import { useDevices, type DeviceRequest } from './deviceStore';
+import { issueState, normalizeSections, planEmails, pullRange, rangeBounds, rangeLabel, REPORT_ISSUES, REPORT_PLANS, REPORT_STATE_LABEL, reportContent, reportFileName, WAF_LINKS, type ReportCtx } from './reports';
 import type {
   AccessLevel,
   Account,
@@ -48,20 +18,25 @@ import type {
   AccountSession,
   AuthEvent,
   AuthEventKind,
+  CaseView,
+  Connection,
   Customer,
   Delivery,
-  FlowItem,
+  DeviceLogEntry,
   Incident,
-  IngestChannel,
   Ioc,
+  IocImpact,
   LogSource,
   Notice,
   NoticePrefs,
+  PolicyDefaultUse,
   PolicyRule,
   PolicySeen,
   ReportInputs,
   ReportIssue,
   ReportPlan,
+  ReportFormat,
+  ReportPeriodPick,
   ReportSectionId,
   ResourceId,
   Role,
@@ -70,7 +45,15 @@ import type {
   SmtpConfig,
   Template,
   TemplateRule,
+  CustomerFrame,
   UnmappedGroup,
+  SourceMonitor,
+  SourceQuery,
+  AlertChannel,
+  LogAlert,
+  LogAlertDelivery,
+  LogAlertKind,
+  CheckRun,
   Violation,
   WafLink,
 } from './types';
@@ -107,11 +90,23 @@ interface Store {
   visible: Incident[];
   updateIncident: (id: string, patch: (inc: Incident) => Incident, log?: string) => void;
   addIncidents: (items: Incident[]) => void;
+  /* The next incident numbers for a Site. Moves its counter on, so no two incidents ever share a number. */
+  takeCaseIds: (customerId: string, count?: number) => string[];
+  /* IM-01: incidents typed in or imported. Each gets its Site's next number, then its data is pulled from Securonix. */
+  createIncidents: (items: { draft: IncidentDraft; how: string }[]) => string[];
+  /* IM-04: look the incident's Securonix No up again, e.g. after Securonix could not be reached. */
+  pullSecuronix: (id: string) => void;
+  /* IM-02: close the linked Securonix incident. Runs on close when the Site's switch is on, or when asked (retry, or ticked in the close dialog). */
+  syncSecuronixClose: (id: string, asked?: boolean) => void;
   updateCustomer: (id: string, patch: (customer: Customer) => Customer) => void;
+  /* The customer's incident page layout: field names and the summary card's second figure. */
+  saveCaseView: (customerId: string, view: CaseView) => Done;
   /* log: a line for the history of the case the values came from. It rides on the IoC right, not on cases edit. */
-  addIocs: (items: Omit<Ioc, 'id'>[], log?: string) => void;
+  addIocs: (items: (Omit<Ioc, 'id'> & { id?: string })[], log?: string) => void;
   removeIoc: (item: Ioc, log?: string) => void;
   restoreIoc: (item: Ioc, log?: string) => void;
+  /* What an IoC did at one Site, written by an analyst. Returns the undo. */
+  recordIocImpact: (iocId: string, impact: Omit<IocImpact, 'id'>) => () => void;
   shortcuts: boolean;
   setShortcuts: (on: boolean) => void;
   templates: Template[];
@@ -120,6 +115,10 @@ interface Store {
   removeTemplate: (id: string) => void;
   saveRule: (rule: TemplateRule) => void;
   removeRule: (id: string) => void;
+  /* Customer frames (letterheads) for templates, one per customer at most. */
+  frames: CustomerFrame[];
+  saveFrame: (frame: CustomerFrame) => void;
+  removeFrame: (customerId: string) => void;
   /* Violations in the customers being viewed. New arrivals wait in `incoming` until the analyst takes them in,
      so the list never moves under the pointer. */
   violations: Violation[];
@@ -154,19 +153,12 @@ interface Store {
   /* Adds or replaces each rule by id, all at once. The undo puts every touched rule back as it was. */
   savePolicies: (rules: PolicyRule[]) => () => void;
   removePolicies: (ids: string[]) => () => void;
-  /* Intake channels and the alerts they could not finish, in the customers being viewed. */
-  channels: IngestChannel[];
-  flowItems: FlowItem[];
-  /* Runs the channel now. A good run reads everything since its cursor, so a late channel catches up. */
-  runChannel: (id: string) => { ok: boolean; text: string };
-  setChannelEnabled: (id: string, on: boolean) => () => void;
-  /* Puts a new key on the channel. Write-only; an error caused by the old key clears. */
-  renewChannelSecret: (id: string) => void;
-  /* For a failure that may clear by itself. Opens the case when the channel works again. */
-  retryFlowItem: (id: string) => { ok: boolean; text: string; caseId?: string };
-  /* A person decides it is a case: opens one in their name. */
-  openCaseFromFlow: (id: string) => { caseId: string; undo: () => void } | null;
-  dismissFlowItem: (id: string, note: string) => () => void;
+  /* Default (master) policies shared by every Site, and how each Site uses them. */
+  policyDefaults: PolicyRule[];
+  policyDefaultUse: PolicyDefaultUse[];
+  saveDefaultPolicies: (rules: PolicyRule[]) => () => void;
+  removeDefaultPolicies: (ids: string[]) => () => void;
+  setPolicyDefaultUse: (use: PolicyDefaultUse) => () => void;
   /* Log sources and the resource groups nobody has bound, in the customers being viewed. */
   sources: LogSource[];
   unmappedGroups: UnmappedGroup[];
@@ -185,6 +177,18 @@ interface Store {
   /* Not a customer's group (a test feed, a lab): it leaves the list with the reason. */
   dismissGroup: (resourceGroup: string, note: string) => () => void;
   dismissedGroups: (UnmappedGroup & { by: string; at: number; note: string })[];
+  /* Log checks: device groups, check queries, alert channels and the alerts sent (sourceChecks.ts). */
+  sourceMonitor: SourceMonitor;
+  /* Groups, queries and channels. Returns the undo. */
+  changeMonitor: (fn: (m: SourceMonitor) => SourceMonitor) => () => void;
+  /* Runs a saved query now, alerts included. */
+  runQueryNow: (queryId: string) => { run: CheckRun | null; fired: LogAlert[] };
+  /* Runs a query that may not be saved; never alerts. null when refused. */
+  testQuery: (q: SourceQuery, force: Force) => CheckRun | null;
+  testChannel: (ch: AlertChannel, type: LogAlertKind) => LogAlertDelivery | null;
+  stopReminders: (sourceId: string, queryId: string) => () => void;
+  /* Prototype only: a device stops or starts sending, then its checks run. */
+  simulateSource: (sourceId: string, what: Simulate) => { fired: LogAlert[]; checks: number };
   /* Report plans, their issues and the WAF connections, in the customers being viewed. */
   reportPlans: ReportPlan[];
   reportIssues: ReportIssue[];
@@ -202,6 +206,8 @@ interface Store {
   sendIssue: (issueId: string) => { ok: boolean; text: string };
   /* Clears the failed send and sends again. If a check now holds the issue it is not sent, and its state says why. */
   retryIssue: (issueId: string) => { ok: boolean; text: string };
+  /* IM-29 to IM-31: an edition of a plan for a period someone picked, built only from data inside it. */
+  makePeriodReport: (planId: string, pick: ReportPeriodPick, format: ReportFormat) => Done & { id?: string };
   /* Accounts, roles, sessions and the sign-in log. Every action checks the signed-in role itself, so a hidden
      button is never the only guard, and logs who did what. */
   accounts: Account[];
@@ -240,51 +246,23 @@ interface Store {
   readAllNotices: () => void;
   noticePrefs: NoticePrefs;
   saveNoticePrefs: (prefs: NoticePrefs) => () => void;
-  /* Admin Console (admin.ts). Every action needs Admin Console at Manage, checks it itself and adds a line to
-     adminEvents. Secrets, webhooks and keys are write-only: no action keeps one or gives one back, except a new key,
-     returned once so the screen can show it. */
-  connections: Connection[];
-  /* Checks now, as IM2's own checks do, and keeps the result first in the connection's checks. */
-  testConnection: (id: string) => Done;
-  /* Replaces the secret. A failing connection passes from its next check. No undo: the old secret is gone. */
-  setConnectionSecret: (id: string, value: string, expiresAt: number | null) => Done;
-  /* Turning off needs a note. */
-  setConnectionEnabled: (id: string, on: boolean, note: string) => Done;
-  saveConnection: (id: string, fields: { url: string; account: string }) => Done;
-  notifyChannels: NotifyChannel[];
-  notifyRoutes: NotifyRoute[];
-  /* Posts a test card (Teams) or a test mail (mailbox) and keeps the result as the channel's lastPost. */
-  testNotifyChannel: (id: string) => Done;
-  /* Teams only. A channel failing on its old webhook works from its next post. No undo. */
-  setNotifyWebhook: (id: string, url: string) => Done;
-  /* Adds (no id) or replaces. Undo is offered unless a webhook was given. */
-  saveNotifyChannel: (input: NotifyChannelInput) => Done & { id?: string };
-  /* Refused while any route still sends to the channel. */
-  removeNotifyChannel: (id: string) => Done;
-  /* Replaces the whole list. A route without an id gets one; minSeverity is cleared for events without a severity. */
-  saveNotifyRoutes: (routes: NotifyRouteInput[]) => Done;
-  apiClients: ApiClient[];
-  /* `secret` is the new key, given back this once and kept nowhere. */
-  createApiClient: (input: ApiClientInput) => Done & { id?: string; secret?: string };
-  /* A new key; the current one keeps working for overlapHours (0 to ROTATE_OVERLAP_MAX_H; 0 ends it now). */
-  rotateApiClient: (id: string, overlapHours: number) => Done & { secret?: string };
-  /* Ends a rotation's overlap now: only the new key works from here. */
-  endOldKey: (id: string) => Done;
-  /* A key nobody called for UNUSED_DAYS is still wanted; needs a note on when it is used. Restarts the clock. */
-  keepApiClient: (id: string, note: string) => Done;
-  updateApiClient: (id: string, patch: ApiClientPatch) => Done;
-  /* Needs a note. Final: no undo. */
-  revokeApiClient: (id: string, note: string) => Done;
-  /* Newest first. */
-  adminEvents: AdminEvent[];
   /* Every SOC account's token, by account id; a missing id has none. */
   securonixTokens: Record<string, SecuronixToken>;
   /* The signed-in person's token; always null for customer staff. The three actions below act on it alone and
-     need a SOC account; they are personal, so they are not in adminEvents. */
+     need a SOC account. */
   myToken: SecuronixToken | null;
   saveMyToken: (value: string, expiresAt: number) => Done;
   removeMyToken: () => Done;
   testMyToken: () => Done;
+  /* IM-35 … IM-38: the customer systems IM2 sends device commands through, and every command, test and change, newest first. */
+  connections: Connection[];
+  deviceLog: DeviceLogEntry[];
+  /* A new secret replaces the stored one; null keeps it. */
+  saveConnection: (conn: Connection, secret: string | null) => Done;
+  removeConnection: (id: string) => Done;
+  testConnection: (id: string) => Done;
+  /* Checks rights, customer and target, logs the command, and the EDR answers a few seconds later. */
+  sendDeviceAction: (req: DeviceRequest) => Done & { logId?: string };
 }
 
 export type Done = { ok: boolean; text: string; undo?: () => void };
@@ -322,13 +300,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [iocs, setIocs] = useState(IOCS);
   const [templates, setTemplates] = useState(TEMPLATES);
   const [rules, setRules] = useState(TEMPLATE_RULES);
+  const [frames, setFrames] = useState(FRAMES);
   const [allViolations, setViolations] = useState(VIOLATIONS);
   const [incomingAll, setIncoming] = useState<Violation[]>([]);
   const [allSends, setSends] = useState(SENDS);
   const [smtps, setSmtps] = useState(SMTP_CONFIGS);
   const [allPolicies, setPolicies] = useState(POLICY_RULES);
-  const [allChannels, setChannels] = useState(CHANNELS);
-  const [allFlowItems, setFlowItems] = useState(FLOW_ITEMS);
+  const [policyDefaults, setPolicyDefaults] = useState(DEFAULT_POLICIES);
+  const [allDefaultUse, setAllDefaultUse] = useState(DEFAULT_USE);
   const [allSources, setSources] = useState(SOURCES);
   const [allGroups, setGroups] = useState(UNMAPPED_GROUPS);
   const [dismissedGroups, setDismissedGroups] = useState<Store['dismissedGroups']>([]);
@@ -433,15 +412,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const addIncidents = useCallback((items: Incident[]) => setIncidents((list) => [...items, ...list]), []);
 
+  /* Read and moved on outside render, so two incidents made in the same click still get different numbers. */
+  const numberingNow = useRef(customers);
+  useEffect(() => {
+    numberingNow.current = customers;
+  }, [customers]);
+  const takeCaseIds = useCallback((customerId: string, count = 1) => {
+    const c = numberingNow.current.find((x) => x.id === customerId);
+    if (!c) return [];
+    /* A number already on an incident is skipped, so lowering the next number in Customers can never make a duplicate. */
+    const taken = new Set(incidentsNow.current.map((i) => i.id));
+    const ids: string[] = [];
+    let next = c.numbering.next;
+    while (ids.length < count) {
+      const id = formatCaseNo(c.numbering, next);
+      next += 1;
+      if (!taken.has(id)) ids.push(id);
+    }
+    const bump = (x: Customer) => (x.id === customerId ? { ...x, numbering: { ...x.numbering, next: Math.max(x.numbering.next, next) } } : x);
+    numberingNow.current = numberingNow.current.map(bump);
+    setCustomers((list) => list.map(bump));
+    return ids;
+  }, []);
+
   const updateCustomer = useCallback(
     (id: string, patch: (customer: Customer) => Customer) => setCustomers((list) => list.map((c) => (c.id === id ? patch(c) : c))),
     [],
   );
 
+  const devices = useDevices({ meName: me.name, seesCustomer, customersNow: numberingNow, incidentsNow, setIncidents });
+
+  const saveCaseView = useCallback(
+    (customerId: string, view: CaseView): Done => {
+      if (!seesCustomer(customerId)) return { ok: false, text: 'You can only change the incident page of your own customers.' };
+      const before = customers.find((c) => c.id === customerId);
+      if (!before) return { ok: false, text: 'Customer not found.' };
+      const labels = Object.fromEntries(Object.entries(view.labels ?? {}).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+      const next: CaseView = { labels, stat: view.stat, updatedAt: Date.now(), updatedBy: me.name };
+      setCustomers((list) => list.map((c) => (c.id === customerId ? { ...c, caseView: next } : c)));
+      return { ok: true, text: `Saved the incident page for ${before.code}`, undo: () => setCustomers((list) => list.map((c) => (c.id === customerId ? { ...c, caseView: before.caseView } : c))) };
+    },
+    [customers, seesCustomer, me.name],
+  );
+
   const addIocs = useCallback(
-    (items: Omit<Ioc, 'id'>[], log?: string) => {
-      setIocs((list) => [...items.map((item, i) => ({ ...item, id: `ioc-${Date.now()}-${i}` })), ...list]);
-      if (log && items[0]) updateIncident(items[0].incidentId, (x) => x, log);
+    (items: (Omit<Ioc, 'id'> & { id?: string })[], log?: string) => {
+      setIocs((list) => [...items.map((item, i) => ({ ...item, id: item.id ?? `ioc-${Date.now()}-${i}` })), ...list]);
+      const incidentId = items[0]?.incidentId;
+      if (log && incidentId) updateIncident(incidentId, (x) => x, log);
     },
     [updateIncident],
   );
@@ -449,32 +467,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const removeIoc = useCallback(
     (item: Ioc, log?: string) => {
       setIocs((list) => list.filter((i) => i.id !== item.id));
-      if (log) updateIncident(item.incidentId, (x) => x, log);
+      if (log && item.incidentId) updateIncident(item.incidentId, (x) => x, log);
     },
     [updateIncident],
   );
   const restoreIoc = useCallback(
     (item: Ioc, log?: string) => {
       setIocs((list) => [item, ...list.filter((i) => i.id !== item.id)]);
-      if (log) updateIncident(item.incidentId, (x) => x, log);
+      if (log && item.incidentId) updateIncident(item.incidentId, (x) => x, log);
     },
     [updateIncident],
   );
+  const recordIocImpact = useCallback((iocId: string, impact: Omit<IocImpact, 'id'>) => {
+    const id = `imp-${Date.now()}`;
+    const patch = (fn: (list: IocImpact[]) => IocImpact[]) => setIocs((list) => list.map((i) => (i.id === iocId ? { ...i, impacts: fn(i.impacts ?? []) } : i)));
+    patch((list) => [...list, { ...impact, id }]);
+    return () => patch((list) => list.filter((x) => x.id !== id));
+  }, []);
 
   /* Save adds or replaces by id, so undo is just saving the earlier copy again. */
   const saveTemplate = useCallback((t: Template) => setTemplates((list) => (list.some((x) => x.id === t.id) ? list.map((x) => (x.id === t.id ? t : x)) : [...list, t])), []);
   const removeTemplate = useCallback((id: string) => setTemplates((list) => list.filter((t) => t.id !== id || t.builtIn)), []);
   const saveRule = useCallback((r: TemplateRule) => setRules((list) => (list.some((x) => x.id === r.id) ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r])), []);
   const removeRule = useCallback((id: string) => setRules((list) => list.filter((r) => r.id !== id)), []);
+  const saveFrame = useCallback((f: CustomerFrame) => setFrames((list) => (list.some((x) => x.customerId === f.customerId) ? list.map((x) => (x.customerId === f.customerId ? f : x)) : [...list, f])), []);
+  const removeFrame = useCallback((customerId: string) => setFrames((list) => list.filter((f) => f.customerId !== customerId)), []);
 
   /* A new detection roughly every 40 seconds, like the SIEM feed. A Securonix Policy with a live rule never reaches the
      queue: the rule opens or gathers its case, or drops it as noise. */
   const rulesNow = useRef(allPolicies);
   rulesNow.current = allPolicies;
+  const defaultsNow = useRef({ rules: policyDefaults, use: allDefaultUse });
+  defaultsNow.current = { rules: policyDefaults, use: allDefaultUse };
   useEffect(() => {
     const timer = window.setInterval(() => {
       const v = nextViolation();
-      if (v.source === 'Securonix' && ruleFor(rulesNow.current, v.customerId, v.policy)?.active) return;
+      /* The Site's own rule first, then the default policy. A rule that needs every entity value lets an event missing one through to triage. */
+      const live = effectiveRule(rulesNow.current, defaultsNow.current.rules, defaultsNow.current.use, v.customerId, v.policy).rule;
+      if (v.source === 'Securonix' && live?.active && entityKeyOf(live, v.raw) !== null) return;
       setIncoming((list) => [v, ...list]);
     }, 40_000);
     return () => window.clearInterval(timer);
@@ -502,7 +532,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (ids: string[]) => {
       const picked = allViolations.filter((v) => ids.includes(v.id));
       const customer = customers.find((c) => c.id === picked[0].customerId) as Customer;
-      const caseId = `INC-26-${String(4900 + Math.floor(Math.random() * 90)).padStart(5, '0')}`;
+      const caseId = takeCaseIds(customer.id)[0];
       setIncidents((list) => [incidentFromViolations(picked, customer, me.name, caseId), ...list]);
       setViolations((list) => list.map((v) => (ids.includes(v.id) ? { ...v, caseId } : v)));
       const undo = () => {
@@ -511,7 +541,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       return { caseId, undo };
     },
-    [allViolations, customers, me.name],
+    [allViolations, customers, me.name, takeCaseIds],
   );
 
   const sends = useMemo(() => allSends.filter((x) => inScope(x.customerId)), [allSends, inScope]);
@@ -707,6 +737,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [allPolicies],
   );
+  const saveDefaultPolicies = useCallback(
+    (list: PolicyRule[]) => {
+      const before = policyDefaults;
+      const byId = new Map(list.map((r) => [r.id, r]));
+      setPolicyDefaults((all) => [...all.map((r) => byId.get(r.id) ?? r), ...list.filter((r) => !all.some((x) => x.id === r.id))]);
+      return () => setPolicyDefaults(before);
+    },
+    [policyDefaults],
+  );
+  const removeDefaultPolicies = useCallback(
+    (ids: string[]) => {
+      const before = policyDefaults;
+      setPolicyDefaults((all) => all.filter((r) => !ids.includes(r.id)));
+      return () => setPolicyDefaults(before);
+    },
+    [policyDefaults],
+  );
+  const policyDefaultUse = useMemo(() => allDefaultUse.filter((u) => inScope(u.customerId)), [allDefaultUse, inScope]);
+  const setPolicyDefaultUse = useCallback(
+    (use: PolicyDefaultUse) => {
+      const before = allDefaultUse;
+      setAllDefaultUse((all) => [...all.filter((u) => u.customerId !== use.customerId), use]);
+      return () => setAllDefaultUse(before);
+    },
+    [allDefaultUse],
+  );
 
   const sources = useMemo(() => allSources.filter((x) => inScope(x.customerId)), [allSources, inScope]);
   /* A group from a shared tenant belongs to nobody yet, so everyone who watches the SIEM sees it. */
@@ -781,132 +837,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [allGroups, dismissedGroups, me.name],
   );
 
-  const channels = useMemo(() => allChannels.filter((c) => inScope(c.customerId)), [allChannels, inScope]);
-  const flowItems = useMemo(() => allFlowItems.filter((x) => inScope(x.customerId)), [allFlowItems, inScope]);
-  const patchChannel = useCallback((id: string, patch: (c: IngestChannel) => IngestChannel) => setChannels((list) => list.map((c) => (c.id === id ? patch(c) : c))), []);
-
-  const runChannel = useCallback(
-    (id: string) => {
-      const ch = allChannels.find((c) => c.id === id) as IngestChannel;
-      const now = Date.now();
-      if (ch.error) {
-        patchChannel(id, (c) => ({ ...c, lastRunAt: now }));
-        return { ok: false, text: ch.error.text };
-      }
-      const missed = Math.round((now - ch.cursorAt) / 60_000);
-      /* What it reads while catching up lands in the hour in progress, sorted like any other hour. */
-      const caught = Math.max(0, Math.round(missed * 1.6));
-      patchChannel(id, (c) => {
-        const hours = [...c.hours];
-        const h = { ...hours[hours.length - 1] };
-        const suppressed = Math.round(caught * 0.92);
-        const merged = Math.round(caught * 0.05);
-        h.received += caught;
-        h.suppressed += suppressed;
-        h.merged += merged;
-        h.unruled += caught - suppressed - merged;
-        hours[hours.length - 1] = h;
-        return { ...c, lastRunAt: now, lastOkAt: now, cursorAt: now, hours };
-      });
-      return { ok: true, text: missed > ch.everyMin ? `Caught up on a ${missed}-min backlog: ${plural(caught, 'event')}.` : 'Ran. No backlog.' };
-    },
-    [allChannels, patchChannel],
-  );
-
-  const setChannelEnabled = useCallback(
-    (id: string, on: boolean) => {
-      const before = allChannels.find((c) => c.id === id) as IngestChannel;
-      /* Turning it back on starts reading from now; whatever arrived while it was off is not pulled in. */
-      patchChannel(id, (c) => ({ ...c, enabled: on, ...(on ? { cursorAt: Date.now(), lastRunAt: Date.now(), lastOkAt: Date.now() } : {}) }));
-      return () => patchChannel(id, () => before);
-    },
-    [allChannels, patchChannel],
-  );
-
-  const renewChannelSecret = useCallback(
-    (id: string) => {
-      const now = Date.now();
-      patchChannel(id, (c) => ({ ...c, secretSetAt: now, secretSetBy: me.name, secretExpiresAt: now + 90 * 86_400_000, error: c.error && /401|token|expired/i.test(c.error.text) ? null : c.error }));
-    },
-    [me.name, patchChannel],
-  );
-
-  /* A case for an alert the flow could not finish. The title is the Policy, as a case opened by the flow would have. */
-  const caseFromFlow = useCallback(
-    (item: FlowItem, by: string | null) => {
-      const customer = customers.find((c) => c.id === item.customerId) as Customer;
-      const caseId = `INC-26-${String(4950 + nextFlowCaseSeq()).padStart(5, '0')}`;
-      const v: Violation = {
-        id: item.siemRef,
-        source: 'Securonix',
-        customerId: item.customerId,
-        tenant: item.resourceGroup,
-        resourceGroup: item.resourceGroup,
-        policy: item.policy,
-        threat: '',
-        severity: item.severity,
-        attack: 'Other',
-        account: null,
-        sourceIp: null,
-        destination: null,
-        deviceAction: null,
-        at: item.at,
-        ack: null,
-        caseId: null,
-        raw: { eventid: item.siemRef, policyname: item.policy, resourcegroupname: item.resourceGroup },
-      };
-      const inc = incidentFromViolations([v], customer, by ?? 'System', caseId);
-      const activity = [{ ...inc.activity[0], text: by ? `Opened incident from Flow status: ${item.detail}` : 'Opened incident after a retry from Flow status' }];
-      setIncidents((list) => [{ ...inc, title: item.policy, assignee: by, activity }, ...list]);
-      return caseId;
-    },
-    [customers],
-  );
-
-  const retryFlowItem = useCallback(
-    (id: string) => {
-      const item = allFlowItems.find((x) => x.id === id) as FlowItem;
-      const ch = allChannels.find((c) => c.id === item.channelId) as IngestChannel;
-      if (ch.error) {
-        setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, attempts: x.attempts + 1 } : x)));
-        return { ok: false, text: ch.error.text };
-      }
-      const caseId = caseFromFlow(item, null);
-      setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, attempts: x.attempts + 1, outcome: { by: me.name, at: Date.now(), caseId, note: 'Retry succeeded' } } : x)));
-      return { ok: true, text: `Opened incident ${caseId}.`, caseId };
-    },
-    [allChannels, allFlowItems, caseFromFlow, me.name],
-  );
-
-  const openCaseFromFlow = useCallback(
-    (id: string) => {
-      const item = allFlowItems.find((x) => x.id === id) as FlowItem;
-      const caseId = caseFromFlow(item, me.name);
-      setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, outcome: { by: me.name, at: Date.now(), caseId, note: '' } } : x)));
-      const undo = () => {
-        setIncidents((list) => list.filter((i) => i.id !== caseId));
-        setFlowItems((list) => list.map((x) => (x.id === id ? item : x)));
-      };
-      return { caseId, undo };
-    },
-    [allFlowItems, caseFromFlow, me.name],
-  );
-
-  const dismissFlowItem = useCallback(
-    (id: string, note: string) => {
-      const item = allFlowItems.find((x) => x.id === id) as FlowItem;
-      setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, outcome: { by: me.name, at: Date.now(), caseId: null, note } } : x)));
-      return () => setFlowItems((list) => list.map((x) => (x.id === id ? item : x)));
-    },
-    [allFlowItems, me.name],
-  );
+  /* The schedule says when a check found logs missing or back, wherever the user is. */
+  const checks = useSourceChecks(allSources, setSources, (id) => customers.find((c) => c.id === id)?.name ?? id, me.name, (fired) => {
+    const shown = fired.filter((a) => a.kind === 'missing' || a.kind === 'recovery');
+    if (shown.length === 1) sonner(shown[0].subject, { duration: 6000 });
+    else if (shown.length > 1) sonner(`${plural(shown.length, 'log-check alert')} sent`, { duration: 6000 });
+  });
 
   const reportPlans = useMemo(() => allReportPlans.filter((p) => inScope(p.customerId)), [allReportPlans, inScope]);
   const reportIssues = useMemo(() => allReportIssues.filter((x) => inScope(x.customerId)), [allReportIssues, inScope]);
   const wafLinks = useMemo(() => allWafLinks.filter((w) => inScope(w.customerId)), [allWafLinks, inScope]);
   const reportCtx = useMemo<ReportCtx>(
-    () => ({ customers, incidents, sources, silenceH, violations, policies, policySeen, channels, wafLinks }),
-    [customers, incidents, sources, silenceH, violations, policies, policySeen, channels, wafLinks],
+    () => ({ customers, incidents, sources, silenceH, violations, policies, policySeen, wafLinks, policyDefaults, policyDefaultUse: allDefaultUse }),
+    [customers, incidents, sources, silenceH, violations, policies, policySeen, wafLinks, policyDefaults, allDefaultUse],
   );
 
   const saveReportPlan = useCallback(
@@ -936,7 +879,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       patchIssue(issueId, (x) => ({ ...x, skipped: skip ? [...new Set([...x.skipped, sectionId])] : x.skipped.filter((s) => s !== sectionId), editedAt: Date.now(), editedBy: me.name })),
     [me.name, patchIssue],
   );
-  const rebuildIssue = useCallback((issueId: string) => patchIssue(issueId, (x) => ({ ...x, builtAt: Date.now() })), [patchIssue]);
+  /* An on-demand edition also takes a fresh data pull, so its counts can be checked again. */
+  const rebuildIssue = useCallback(
+    (issueId: string) =>
+      patchIssue(issueId, (x) => {
+        const now = Date.now();
+        if (!x.onDemand) return { ...x, builtAt: now };
+        const pull = pullRange(x.customerId, x.periodStart, x.periodEnd, reportCtx, now);
+        return { ...x, builtAt: now, onDemand: { ...x.onDemand, pulled: { incidents: pull.incidents.length, alerts: pull.alerts } } };
+      }),
+    [patchIssue, reportCtx],
+  );
 
   /* Sends the issue as it is now, judged without any earlier failed send: retry clears that first. */
   const deliver = useCallback(
@@ -972,6 +925,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return issue.sent ? { ok: false, text: 'This edition was already sent.' } : deliver(issue);
     },
     [allReportIssues, deliver],
+  );
+  const makePeriodReport = useCallback(
+    (planId: string, pick: ReportPeriodPick, format: ReportFormat): Done & { id?: string } => {
+      const plan = allReportPlans.find((p) => p.id === planId);
+      const customer = plan && customers.find((c) => c.id === plan.customerId);
+      if (!plan || !customer) return { ok: false, text: 'Pick a report plan first.' };
+      if (pick.to < pick.from) return { ok: false, text: 'The end date is before the start date. Pick an end date on or after the start date.' };
+      const now = Date.now();
+      const { start, end } = rangeBounds(pick);
+      if (start > now) return { ok: false, text: 'This period has not started yet, so there is no data to report.' };
+      const pull = pullRange(customer.id, start, end, reportCtx, now);
+      const top = Math.max(100, ...allReportIssues.map((x) => Number(x.id.slice(-5)) || 0));
+      const id = `RP-26-${String(top + 1).padStart(5, '0')}`;
+      const issue: ReportIssue = {
+        id,
+        planId,
+        customerId: customer.id,
+        periodStart: start,
+        periodEnd: end,
+        builtAt: now,
+        inputs: { intel: [], advice: [] },
+        skipped: [],
+        sent: null,
+        failed: null,
+        editedAt: null,
+        editedBy: null,
+        onDemand: { ...pick, format, by: me.name, at: now, pulled: { incidents: pull.incidents.length, alerts: pull.alerts } },
+      };
+      setReportIssues((all) => [...all, issue]);
+      return { ok: true, id, text: `Made ${id}: ${plan.name}, ${rangeLabel(pick)} for ${customer.name}.`, undo: () => setReportIssues((all) => all.filter((x) => x.id !== id)) };
+    },
+    [allReportPlans, allReportIssues, customers, me.name, reportCtx],
   );
 
   /* ---------- Accounts ---------- */
@@ -1335,414 +1320,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [prefsByAccount, account.id],
   );
 
-  /* ---------- Admin Console ---------- */
-
-  const [connections, setConnections] = useState(CONNECTIONS);
-  const [notifyChannels, setNotifyChannels] = useState(NOTIFY_CHANNELS);
-  const [notifyRoutes, setNotifyRoutes] = useState(NOTIFY_ROUTES);
-  const [apiClients, setApiClients] = useState(API_CLIENTS);
-  const [adminEvents, setAdminEvents] = useState(ADMIN_EVENTS);
-  const [securonixTokens, setTokens] = useState(SECURONIX_TOKENS);
-  /* Prototype only: what a broken service answers until its secret or webhook is replaced. */
-  const [faults, setFaults] = useState(FAULTS);
-  const clearFault = useCallback((id: string) => setFaults((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id))), []);
-  const adminSeq = useRef(ADMIN_EVENTS.length);
-  const logAdmin = useCallback(
-    (kind: AdminEventKind, targetId: string | null, targetLabel: string, detail: string) => {
-      const id = `AD-${String(++adminSeq.current).padStart(4, '0')}`;
-      setAdminEvents((list) => [{ id, at: Date.now(), actor: me.name, kind, targetId, targetLabel, detail }, ...list]);
-    },
-    [me.name],
-  );
-  const patchConnection = useCallback((id: string, fn: (c: Connection) => Connection) => setConnections((list) => list.map((c) => (c.id === id ? fn(c) : c))), []);
-  const noConnection: Done = { ok: false, text: 'Connection not found.' };
-  const WEBHOOK = /^https:\/\/\S+$/;
-
-  const testConnection = useCallback(
-    (id: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = connections.find((x) => x.id === id);
-      if (!c) return noConnection;
-      const check = simulateCheck(c, faults[id] ?? null, Date.now());
-      patchConnection(id, (x) => ({ ...x, checks: [check, ...x.checks].slice(0, CHECKS_KEPT) }));
-      logAdmin('connection-tested', id, c.name, check.ok ? `Passed · ${check.ms} ms` : `Failed: ${check.text}`);
-      return { ok: check.ok, text: `${c.name} ${check.ok ? 'passed' : 'failed'}: ${check.text}` };
-    },
-    [can, connections, faults, patchConnection, logAdmin],
-  );
-
-  const setConnectionSecret = useCallback(
-    (id: string, value: string, expiresAt: number | null): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = connections.find((x) => x.id === id);
-      if (!c) return noConnection;
-      if (!value.trim()) return { ok: false, text: `Enter a new ${c.secretLabel}.` };
-      const now = Date.now();
-      if (expiresAt !== null && expiresAt <= now) return { ok: false, text: 'Expiry date must be in the future.' };
-      const broken = ['failing', 'expired'].includes(connectionState(c, now));
-      /* Only when and by whom: the value itself goes to the service and is never kept here. */
-      patchConnection(id, (x) => ({ ...x, secretSetAt: now, secretSetBy: me.name, secretExpiresAt: expiresAt, updatedAt: now, updatedBy: me.name }));
-      clearFault(id);
-      logAdmin('connection-secret', id, c.name, `Set a new ${c.secretLabel} · ${expiresAt === null ? 'No expiry' : `Expires ${fmtDate(expiresAt)}`}`);
-      return { ok: true, text: `Changed the ${c.secretLabel} for ${c.name}.${broken ? ' Test again to confirm it works.' : ''}` };
-    },
-    [can, connections, me.name, patchConnection, clearFault, logAdmin],
-  );
-
-  const setConnectionEnabled = useCallback(
-    (id: string, on: boolean, note: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = connections.find((x) => x.id === id);
-      if (!c) return noConnection;
-      if (on === !c.disabled) return { ok: true, text: `${c.name} is already ${on ? 'on' : 'off'}.` };
-      if (!on && !note.trim()) return { ok: false, text: 'Enter a reason for turning it off, so others know why.' };
-      const now = Date.now();
-      patchConnection(id, (x) => ({ ...x, disabled: on ? null : { at: now, by: me.name, note: note.trim() }, updatedAt: now, updatedBy: me.name }));
-      logAdmin(on ? 'connection-enabled' : 'connection-disabled', id, c.name, note.trim() || 'Turned back on');
-      return {
-        ok: true,
-        text: on ? `Turned on ${c.name}.` : `Turned off ${c.name}. ${c.usedBy.map((u) => u.label).join(', ')} will get no data from it.`,
-        undo: () => {
-          patchConnection(id, (x) => ({ ...x, disabled: c.disabled, updatedAt: c.updatedAt, updatedBy: c.updatedBy }));
-          logAdmin(on ? 'connection-disabled' : 'connection-enabled', id, c.name, `Undid turning ${on ? 'on' : 'off'}`);
-        },
-      };
-    },
-    [can, connections, me.name, patchConnection, logAdmin],
-  );
-
-  const saveConnection = useCallback(
-    (id: string, fields: { url: string; account: string }): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = connections.find((x) => x.id === id);
-      if (!c) return noConnection;
-      const url = fields.url.trim();
-      const account = fields.account.trim();
-      if (!/^https:\/\/[^\s/]+/.test(url)) return { ok: false, text: 'The URL must start with https://' };
-      const lines = [url !== c.url && `URL ${c.url} → ${url}`, account !== c.account && `Account ${c.account || '-'} → ${account || '-'}`].filter((x): x is string => !!x);
-      if (!lines.length) return { ok: true, text: 'No changes' };
-      const now = Date.now();
-      patchConnection(id, (x) => ({ ...x, url, account, updatedAt: now, updatedBy: me.name }));
-      logAdmin('connection-saved', id, c.name, lines.join(' · '));
-      return {
-        ok: true,
-        text: `Saved ${c.name}. Test it to confirm it still connects.`,
-        undo: () => {
-          patchConnection(id, (x) => ({ ...x, url: c.url, account: c.account, updatedAt: c.updatedAt, updatedBy: c.updatedBy }));
-          logAdmin('connection-saved', id, c.name, `Undone: ${lines.join(' · ')}`);
-        },
-      };
-    },
-    [can, connections, me.name, patchConnection, logAdmin],
-  );
-
-  const noChannel: Done = { ok: false, text: 'Channel not found.' };
-
-  const testNotifyChannel = useCallback(
-    (id: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const ch = notifyChannels.find((x) => x.id === id);
-      if (!ch) return noChannel;
-      const post = simulatePost(ch, faults[id] ?? null, Date.now());
-      setNotifyChannels((list) => list.map((x) => (x.id === id ? { ...x, lastPost: post } : x)));
-      logAdmin('notify-tested', id, ch.name, post.ok ? 'Passed' : `Failed: ${post.text}`);
-      return { ok: post.ok, text: post.ok ? post.text : `${ch.name} failed: ${post.text}` };
-    },
-    [can, notifyChannels, faults, logAdmin],
-  );
-
-  const setNotifyWebhook = useCallback(
-    (id: string, url: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const ch = notifyChannels.find((x) => x.id === id);
-      if (!ch) return noChannel;
-      if (ch.kind !== 'teams') return { ok: false, text: `${ch.name} is a mailbox and has no webhook.` };
-      if (!WEBHOOK.test(url.trim())) return { ok: false, text: 'The webhook URL must start with https://' };
-      const now = Date.now();
-      setNotifyChannels((list) => list.map((x) => (x.id === id ? { ...x, setAt: now, setBy: me.name } : x)));
-      clearFault(id);
-      logAdmin('notify-webhook', id, ch.name, 'Set a new webhook');
-      return { ok: true, text: `Changed the webhook for ${ch.name}. Send a test card to confirm.` };
-    },
-    [can, notifyChannels, me.name, clearFault, logAdmin],
-  );
-
-  const saveNotifyChannel = useCallback(
-    (input: NotifyChannelInput): Done & { id?: string } => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const name = input.name.trim();
-      if (!name) return { ok: false, text: 'Name the channel.' };
-      const before = input.id ? notifyChannels.find((x) => x.id === input.id) : undefined;
-      if (input.id && !before) return noChannel;
-      if (before && before.kind !== input.kind) return { ok: false, text: 'A channel kind cannot change. Add a new channel instead.' };
-      if (notifyChannels.some((x) => x.id !== input.id && x.name.trim().toLowerCase() === name.toLowerCase())) return { ok: false, text: `A channel named “${name}” already exists.` };
-      const now = Date.now();
-      const id = before?.id ?? `nc-${now.toString(36)}`;
-      const lines: string[] = [];
-      if (before && before.name !== name) lines.push(`Name ${before.name} → ${name}`);
-      if (before && before.enabled !== input.enabled) lines.push(input.enabled ? 'Turned on' : 'Turned off');
-      let next: NotifyChannel;
-      let webhook = '';
-      if (input.kind === 'teams') {
-        webhook = input.webhook?.trim() ?? '';
-        if (!before && !webhook) return { ok: false, text: 'Paste the webhook URL of the Teams channel.' };
-        if (webhook && !WEBHOOK.test(webhook)) return { ok: false, text: 'The webhook URL must start with https://' };
-        if (before && webhook) lines.push('Set a new webhook');
-        next = { id, kind: 'teams', name, enabled: input.enabled, setAt: webhook || !before ? now : before.setAt, setBy: webhook || !before ? me.name : before.setBy, lastPost: before?.lastPost ?? null };
-      } else {
-        const address = input.address.trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, text: 'Email address is not valid.' };
-        const kept = before?.kind === 'mailbox' && before.address === address ? before : null;
-        if (before && !kept) lines.push(`Address ${before.kind === 'mailbox' ? before.address : ''} → ${address}`);
-        next = { id, kind: 'mailbox', name, address, enabled: input.enabled, setAt: kept ? kept.setAt : now, setBy: kept ? kept.setBy : me.name, lastPost: before?.lastPost ?? null };
-      }
-      if (before && !lines.length) return { ok: true, id, text: 'No changes' };
-      setNotifyChannels((list) => (before ? list.map((x) => (x.id === id ? next : x)) : [...list, next]));
-      if (webhook) clearFault(id);
-      logAdmin('notify-channel-saved', id, name, before ? lines.join(' · ') : `Added ${NOTIFY_CHANNEL_KIND_LABEL[next.kind]} channel`);
-      const routed = notifyRoutes.filter((r) => r.channelId === id && r.enabled).length;
-      const test = next.kind === 'teams' ? 'Send a test card to confirm.' : 'Send a test email to confirm.';
-      return {
-        ok: true,
-        id,
-        text: !before
-          ? `Added channel ${name}. ${test}`
-          : before.enabled && !input.enabled && routed
-            ? `Turned off channel ${name}. ${plural(routed, 'route')} will not send to it until it is turned back on.`
-            : `Saved ${name}.`,
-        /* A replaced webhook cannot come back: the old one is gone. */
-        undo: webhook && before
-          ? undefined
-          : () => {
-              setNotifyChannels((list) => (before ? list.map((x) => (x.id === id ? before : x)) : list.filter((x) => x.id !== id)));
-              logAdmin(before ? 'notify-channel-saved' : 'notify-channel-removed', id, name, before ? `Undone: ${lines.join(' · ')}` : 'Undid adding the channel');
-            },
-      };
-    },
-    [can, notifyChannels, notifyRoutes, me.name, clearFault, logAdmin],
-  );
-
-  const removeNotifyChannel = useCallback(
-    (id: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const ch = notifyChannels.find((x) => x.id === id);
-      if (!ch) return noChannel;
-      const routed = notifyRoutes.filter((r) => r.channelId === id).length;
-      if (routed) return { ok: false, text: `${ch.name} still receives ${plural(routed, 'route')}. Move or delete them first.` };
-      const index = notifyChannels.indexOf(ch);
-      setNotifyChannels((list) => list.filter((x) => x.id !== id));
-      logAdmin('notify-channel-removed', id, ch.name, NOTIFY_CHANNEL_KIND_LABEL[ch.kind]);
-      return {
-        ok: true,
-        text: `Deleted channel ${ch.name}.`,
-        undo: () => {
-          setNotifyChannels((list) => [...list.slice(0, index), ch, ...list.slice(index)]);
-          logAdmin('notify-channel-saved', id, ch.name, 'Undid the delete');
-        },
-      };
-    },
-    [can, notifyChannels, notifyRoutes, logAdmin],
-  );
-
-  const saveNotifyRoutes = useCallback(
-    (input: NotifyRouteInput[]): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const now = Date.now();
-      const next: NotifyRoute[] = [];
-      for (const [i, r] of input.entries()) {
-        const def = NOTIFY_EVENTS.find((e) => e.id === r.event);
-        if (!def) return { ok: false, text: 'Unknown alert type.' };
-        const ch = notifyChannels.find((c) => c.id === r.channelId);
-        if (!ch) return { ok: false, text: `${def.label}: choose a channel.` };
-        if (r.customers !== 'all' && !r.customers.length) return { ok: false, text: `${def.label} → ${ch.name}: choose at least one customer, or All customers.` };
-        next.push({
-          id: r.id ?? `nr-${now.toString(36)}-${i}`,
-          event: r.event,
-          channelId: r.channelId,
-          customers: r.customers === 'all' ? 'all' : [...new Set(r.customers)],
-          minSeverity: def.bySeverity ? r.minSeverity : null,
-          enabled: r.enabled,
-        });
-      }
-      const before = notifyRoutes;
-      const added = next.filter((r) => !before.some((b) => b.id === r.id)).length;
-      const removed = before.filter((b) => !next.some((r) => r.id === b.id)).length;
-      const changed = next.filter((r) => {
-        const b = before.find((x) => x.id === r.id);
-        return b && JSON.stringify(b) !== JSON.stringify(r);
-      }).length;
-      if (!added && !removed && !changed) return { ok: true, text: 'No changes' };
-      const summary = `${[added && `${added} added`, changed && `${changed} edited`, removed && `${removed} deleted`].filter(Boolean).join(' · ')}`;
-      setNotifyRoutes(next);
-      logAdmin('notify-routes-saved', null, 'Alert routes', summary);
-      return {
-        ok: true,
-        text: `Saved alert routes: ${summary}.`,
-        undo: () => {
-          setNotifyRoutes(before);
-          logAdmin('notify-routes-saved', null, 'Alert routes', `Undone: ${summary}`);
-        },
-      };
-    },
-    [can, notifyChannels, notifyRoutes, logAdmin],
-  );
-
-  const noKey: Done = { ok: false, text: 'Key not found.' };
-  const ownerProblem = useCallback(
-    (owner: string) => {
-      const a = accounts.find((x) => x.id === owner);
-      const side = roles.find((r) => r.id === a?.roleId)?.side;
-      return a && a.status === 'active' && side === 'soc' ? null : 'The owner must be an active SOC team account.';
-    },
-    [accounts, roles],
-  );
-  /* Scopes in API_SCOPES order and customers without repeats, so two saves of the same choice compare equal. */
-  const tidyKey = (x: ApiClientInput): ApiClientInput => ({
-    ...x,
-    name: x.name.trim(),
-    purpose: x.purpose.trim(),
-    scopes: API_SCOPES.map((s) => s.id).filter((s) => x.scopes.includes(s)),
-    customers: x.customers === 'all' ? 'all' : [...new Set(x.customers)],
-  });
-  const scopesText = (scopes: ApiClient['scopes']) => API_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => s.label).join(', ');
-  const keyCustomersText = (customers: ApiClient['customers']) => nameOfCustomers(customers === 'all' ? null : customers);
-  const expiresText = (at: number | null) => (at === null ? 'No expiry' : `Expires ${fmtDate(at)}`);
-
-  const createApiClient = useCallback(
-    (input: ApiClientInput): Done & { id?: string; secret?: string } => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const now = Date.now();
-      const clean = tidyKey(input);
-      const problem = apiClientProblem(clean, apiClients, now) ?? ownerProblem(clean.owner);
-      if (problem) return { ok: false, text: problem };
-      const key = newApiKey();
-      const client: ApiClient = { ...clean, id: `key-${now.toString(36)}`, keyPrefix: key.prefix, createdAt: now, createdBy: me.name, lastUsed: null, calls24h: 0, denied24h: 0, revoked: null, rotation: null };
-      setApiClients((list) => [client, ...list]);
-      logAdmin('key-created', client.id, client.name, `${scopesText(client.scopes)} · ${keyCustomersText(client.customers)} · ${client.rateLimit} calls/min ·${expiresText(client.expiresAt)}`);
-      return { ok: true, id: client.id, secret: key.secret, text: `Issued a key for ${client.name}. Copy it now. Once you close this, it cannot be shown again.` };
-    },
-    [can, apiClients, ownerProblem, me.name, logAdmin, nameOfCustomers],
-  );
-
-  const rotateApiClient = useCallback(
-    (id: string, overlapHours: number): Done & { secret?: string } => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = apiClients.find((x) => x.id === id);
-      if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'This key is revoked. Issue a new key instead.' };
-      if (!Number.isInteger(overlapHours) || overlapHours < 0 || overlapHours > ROTATE_OVERLAP_MAX_H) return { ok: false, text: `The old key can stay valid for 0 to ${ROTATE_OVERLAP_MAX_H} h.` };
-      const key = newApiKey();
-      const now = Date.now();
-      /* A key still in the overlap of an earlier rotation stops now: only the newest earlier key carries on. */
-      const rotation = overlapHours ? { oldPrefix: c.keyPrefix, oldUntil: now + overlapHours * 3_600_000 } : null;
-      setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keyPrefix: key.prefix, rotation } : x)));
-      logAdmin('key-rotated', id, c.name, `New key ${key.prefix} · old key ${c.keyPrefix} ${rotation ? `works ${overlapHours} h more` : 'stopped at once'}`);
-      return {
-        ok: true,
-        secret: key.secret,
-        text: `Issued a new key for ${c.name}. ${rotation ? `The old key works until ${fmtDateTime(rotation.oldUntil)}.` : 'The old key no longer works.'} Copy the new key now. Once you close this, it cannot be shown again.`,
-      };
-    },
-    [can, apiClients, logAdmin],
-  );
-
-  const updateApiClient = useCallback(
-    (id: string, patch: ApiClientPatch): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = apiClients.find((x) => x.id === id);
-      if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'A revoked key cannot be edited.' };
-      const now = Date.now();
-      const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ApiClientPatch;
-      const was: ApiClientInput = { name: c.name, owner: c.owner, purpose: c.purpose, customers: c.customers, scopes: c.scopes, rateLimit: c.rateLimit, expiresAt: c.expiresAt };
-      const after = tidyKey({ ...was, ...given });
-      const problem = apiClientProblem(after, apiClients, now, id) ?? (after.owner !== c.owner ? ownerProblem(after.owner) : null);
-      if (problem) return { ok: false, text: problem };
-      const ownerName = (accountId: string) => accounts.find((a) => a.id === accountId)?.short ?? accountId;
-      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-      const lines = [
-        after.name !== was.name && `Name ${was.name} → ${after.name}`,
-        after.owner !== was.owner && `Owner ${ownerName(was.owner)} → ${ownerName(after.owner)}`,
-        after.purpose !== was.purpose && 'Purpose',
-        !same(after.customers, was.customers) && `Customers ${keyCustomersText(was.customers)} → ${keyCustomersText(after.customers)}`,
-        !same(after.scopes, was.scopes) && `Permissions: ${scopesText(was.scopes)} → ${scopesText(after.scopes)}`,
-        after.rateLimit !== was.rateLimit && `Rate limit ${was.rateLimit} → ${after.rateLimit} calls/min`,
-        after.expiresAt !== was.expiresAt && `${expiresText(was.expiresAt)} → ${expiresText(after.expiresAt)}`,
-      ].filter((x): x is string => !!x);
-      if (!lines.length) return { ok: true, text: 'No changes' };
-      setApiClients((list) => list.map((x) => (x.id === id ? { ...x, ...after } : x)));
-      logAdmin('key-updated', id, after.name, lines.join(' · '));
-      return {
-        ok: true,
-        text: `Saved ${after.name}. It applies from the next call.`,
-        undo: () => {
-          setApiClients((list) => list.map((x) => (x.id === id ? { ...x, ...was } : x)));
-          logAdmin('key-updated', id, c.name, `Undone: ${lines.join(' · ')}`);
-        },
-      };
-    },
-    [can, apiClients, accounts, ownerProblem, logAdmin, nameOfCustomers],
-  );
-
-  const endOldKey = useCallback(
-    (id: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = apiClients.find((x) => x.id === id);
-      if (!c) return noKey;
-      const rotation = c.rotation;
-      if (!rotation || !oldKeyLive(c, Date.now())) return { ok: false, text: 'There is no old key still in use.' };
-      setApiClients((list) => list.map((x) => (x.id === id ? { ...x, rotation: null } : x)));
-      logAdmin('key-old-ended', id, c.name, `Old key ${rotation.oldPrefix} stopped before ${fmtDateTime(rotation.oldUntil)}`);
-      return {
-        ok: true,
-        text: `Old key ${rotation.oldPrefix}… for ${c.name} no longer works. Only the new key is accepted.`,
-        undo: () => {
-          if (rotation.oldUntil <= Date.now()) return;
-          setApiClients((list) => list.map((x) => (x.id === id && !x.revoked ? { ...x, rotation } : x)));
-          logAdmin('key-old-ended', id, c.name, `Undone: old key ${rotation.oldPrefix} works until ${fmtDateTime(rotation.oldUntil)} as before`);
-        },
-      };
-    },
-    [can, apiClients, logAdmin],
-  );
-
-  const keepApiClient = useCallback(
-    (id: string, note: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = apiClients.find((x) => x.id === id);
-      if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'This key is already revoked.' };
-      if (!note.trim()) return { ok: false, text: 'Say when this system calls, so whoever looks later knows why it was kept.' };
-      const kept = c.keptAt;
-      setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keptAt: Date.now() } : x)));
-      logAdmin('key-kept', id, c.name, note.trim());
-      return {
-        ok: true,
-        text: `Kept the key for ${c.name}. If it goes unused for another ${plural(UNUSED_DAYS, 'day')}, you will be warned again.`,
-        undo: () => {
-          setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keptAt: kept } : x)));
-          logAdmin('key-kept', id, c.name, 'Undone');
-        },
-      };
-    },
-    [can, apiClients, logAdmin],
-  );
-
-  const revokeApiClient = useCallback(
-    (id: string, note: string): Done => {
-      if (!can('admin', 'manage')) return refuse('manage', 'admin');
-      const c = apiClients.find((x) => x.id === id);
-      if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'This key is already revoked.' };
-      if (!note.trim()) return { ok: false, text: 'Enter a reason for revoking, so the system owner knows why.' };
-      setApiClients((list) => list.map((x) => (x.id === id ? { ...x, revoked: { at: Date.now(), by: me.name, note: note.trim() }, rotation: null } : x)));
-      logAdmin('key-revoked', id, c.name, note.trim());
-      return { ok: true, text: `Revoked the key for ${c.name}. Calls with it are refused from now on, and it cannot be restored.` };
-    },
-    [can, apiClients, me.name, logAdmin],
-  );
-
   /* Each analyst's own Securonix token (requirement 14). */
+  const [securonixTokens, setTokens] = useState(SECURONIX_TOKENS);
   const mySoc = role === 'soc';
   const myToken = mySoc ? (securonixTokens[account.id] ?? null) : null;
   const socOnly: Done = { ok: false, text: 'Only SOC team accounts have a Securonix token.' };
@@ -1778,15 +1357,120 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const t = securonixTokens[account.id];
     if (!t) return { ok: false, text: 'No token yet. Add a token before testing.' };
     const now = Date.now();
-    const siem = connections.find((c) => c.kind === 'securonix');
-    const result = siem?.disabled
-      ? { ok: false, text: 'The Securonix connection is off. Ask an Admin Console admin to turn it on.' }
-      : t.expiresAt <= now
+    const result =
+      t.expiresAt <= now
         ? { ok: false, text: '401 Unauthorized: token expired' }
         : { ok: true, text: `Securonix accepted this token. Incidents can be closed as ${securonixUser(account.email)}.` };
     setTokens((all) => ({ ...all, [account.id]: { ...t, lastCheck: { at: now, ...result } } }));
     return result;
-  }, [mySoc, securonixTokens, account.id, account.email, connections]);
+  }, [mySoc, securonixTokens, account.id, account.email]);
+
+  /* ---------- Intake and the Securonix link (IM-01 … IM-04, IM-02) ---------- */
+
+  /* A change the System makes on its own, later than the click that started it. */
+  const patchCase = useCallback((id: string, patch: (inc: Incident) => Incident, log?: string) => {
+    setIncidents((list) =>
+      list.map((inc) => {
+        if (inc.id !== id) return inc;
+        const next = patch(inc);
+        return log ? { ...next, activity: [...next.activity, { id: `${id}-${next.activity.length}-${Date.now()}`, at: Date.now(), actor: 'System', text: log }] } : next;
+      }),
+    );
+  }, []);
+
+  /* The answer comes a few seconds later, like the real API. Only fields still empty are filled, so nothing typed is overwritten. */
+  const finishPull = useCallback(
+    (id: string, attempt: number) => {
+      window.setTimeout(() => {
+        const inc = incidentsNow.current.find((i) => i.id === id);
+        if (!inc?.securonixNo) return;
+        const no = inc.securonixNo;
+        const code = accountsNow.current.customers.find((c) => c.id === inc.customerId)?.code ?? '';
+        const result = securonixLookup(inc, code, attempt);
+        const again = attempt > 1 ? ` (attempt ${attempt})` : '';
+        const at = Date.now();
+        if (result.kind === 'found') {
+          const empty = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null && result.values[f.key]).length;
+          patchCase(
+            id,
+            (x) => ({
+              ...x,
+              groups: x.groups.map((g) => ({ ...g, items: g.items.map((f) => (f.value === null && result.values[f.key] ? { ...f, value: result.values[f.key] } : f)) })),
+              rawLog: x.rawLog.startsWith('(waiting') ? result.raw : x.rawLog,
+              securonixPull: { state: 'fetched', at, attempt, fields: empty, text: empty ? `Fetched ${plural(empty, 'field')}` : 'Fetched; no empty fields to fill' },
+            }),
+            empty ? `Securonix pull: fetched ${plural(empty, 'field')} for ${no}${again}` : `Securonix pull: found ${no}; no empty fields to fill${again}`,
+          );
+        } else if (result.kind === 'not-found') {
+          patchCase(id, (x) => ({ ...x, securonixPull: { state: 'not-found', at, attempt, fields: 0, text: `${no} is not in Securonix` } }), `Securonix pull: ${no} not found in Securonix${again}`);
+        } else {
+          patchCase(id, (x) => ({ ...x, securonixPull: { state: 'failed', at, attempt, fields: 0, text: result.text } }), `Securonix pull failed: ${result.text}${again}`);
+        }
+      }, 2200 + Math.random() * 1400);
+    },
+    [patchCase],
+  );
+
+  const createIncidents = useCallback(
+    (items: { draft: IncidentDraft; how: string }[]) => {
+      const made = items.map(({ draft, how }) => {
+        const id = takeCaseIds(draft.customerId)[0];
+        const inc = incidentFromDraft(draft, id, me.name, how);
+        return { ...inc, securonixPull: { state: 'fetching' as const, at: Date.now(), attempt: 1, fields: 0, text: 'Fetching from Securonix' } };
+      });
+      setIncidents((list) => [...made, ...list]);
+      made.forEach((inc) => finishPull(inc.id, 1));
+      return made.map((inc) => inc.id);
+    },
+    [takeCaseIds, me.name, finishPull],
+  );
+
+  const pullSecuronix = useCallback(
+    (id: string) => {
+      const inc = incidentsNow.current.find((i) => i.id === id);
+      if (!inc?.securonixNo || inc.securonixPull?.state === 'fetching') return;
+      const attempt = (inc.securonixPull?.attempt ?? 0) + 1;
+      patchCase(id, (x) => ({ ...x, securonixPull: { state: 'fetching', at: Date.now(), attempt, fields: 0, text: 'Fetching from Securonix' } }));
+      finishPull(id, attempt);
+    },
+    [patchCase, finishPull],
+  );
+
+  /* Goes out under the person's own token (requirement 14), so a missing or expired one fails with a reason, and a retry
+     by anyone with a working token can finish it. Reopening in IM2 never reopens it on Securonix. */
+  const syncSecuronixClose = useCallback(
+    (id: string, asked = false) => {
+      const inc = incidentsNow.current.find((i) => i.id === id);
+      if (!inc || inc.securonixClose?.state === 'closing') return;
+      const customer = accountsNow.current.customers.find((c) => c.id === inc.customerId);
+      const now = Date.now();
+      const attempt = (inc.securonixClose?.attempt ?? 0) + 1;
+      if (!inc.securonixNo || !(customer?.securonixAutoClose || asked)) {
+        const text = !inc.securonixNo ? 'This incident has no Securonix No' : `Closing on Securonix is off for ${customer?.code ?? 'this customer'}`;
+        patchCase(id, (x) => ({ ...x, securonixClose: { state: 'skipped', at: now, attempt: x.securonixClose?.attempt ?? 0, by: me.name, text } }), `Securonix close: not synced. ${text}.`);
+        return;
+      }
+      const no = inc.securonixNo;
+      const state = tokenState(myToken);
+      const tokenProblem =
+        state === 'none' ? `${me.name} has no Securonix token. Add one in My account, then retry` : state === 'expired' ? `401 Unauthorized: ${me.name}'s Securonix token has expired. Set a new one in My account, then retry` : null;
+      const user = securonixUser(account.email);
+      const by = me.name;
+      patchCase(id, (x) => ({ ...x, securonixClose: { state: 'closing', at: now, attempt, by, text: `Closing ${no} on Securonix` } }));
+      window.setTimeout(() => {
+        const result = securonixClose(no, attempt, tokenProblem, user);
+        const again = attempt > 1 ? ` (attempt ${attempt})` : '';
+        const at = Date.now();
+        patchCase(
+          id,
+          (x) => ({ ...x, securonixClose: { state: result.ok ? 'closed' : 'failed', at, attempt, by, text: result.text } }),
+          result.ok ? `Securonix close: ${result.text.startsWith('Already') ? `${no} was already closed on Securonix` : `closed ${no} as ${user}`}${again}` : `Securonix close failed: ${result.text}${again}`,
+        );
+        if (result.ok && !tokenProblem && state !== 'none') setTokens((all) => (all[account.id] ? { ...all, [account.id]: { ...all[account.id], lastUsedAt: at } } : all));
+      }, 1800 + Math.random() * 1000);
+    },
+    [patchCase, me.name, myToken, account.email, account.id],
+  );
 
   /* The store checks rights itself, as the server will: a hidden button is not the only guard.
      One line per action says what it needs; RESOURCES in accounts.ts says the same in words. */
@@ -1824,12 +1508,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return reopens ? gate('cases', 'manage', updateIncident, nothing)(id, patch, log) : updateIncident(id, patch, log);
       }, nothing),
       addIncidents: gate('cases', 'manage', addIncidents, nothing),
+      takeCaseIds,
+      createIncidents: gate('cases', 'manage', createIncidents, () => [] as string[]),
+      pullSecuronix: gate('cases', 'edit', pullSecuronix, nothing),
+      syncSecuronixClose: gate('cases', 'edit', syncSecuronixClose, nothing),
       sendCase: gate('cases', 'edit', orNull(sendCase), none),
       ackViolations: gate('violations', 'edit', ackViolations, noUndo),
       openCaseFromViolations: gate('violations', 'edit', orNull(openCaseFromViolations), none),
       addIocs: gate('ioc', 'edit', addIocs, nothing),
       removeIoc: gate('ioc', 'edit', removeIoc, nothing),
       restoreIoc: gate('ioc', 'edit', restoreIoc, nothing),
+      recordIocImpact: gate('ioc', 'edit', recordIocImpact, noUndo),
       /* A source's own stop threshold is a manage setting, like the default one. */
       saveSources: gate('sources', 'edit', (list: LogSource[]) => {
         const moved = list.some((x) => (sourcesNow.current.find((o) => o.id === x.id)?.thresholdH ?? null) !== x.thresholdH);
@@ -1841,12 +1530,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dismissGroup: gate('sources', 'edit', dismissGroup, noUndo),
       removeSources: gate('sources', 'manage', removeSources, noUndo),
       setSilenceH: gate('sources', 'manage', setSilenceH, noUndo),
-      runChannel: gate('flow', 'edit', runChannel, no, false),
-      retryFlowItem: gate('flow', 'edit', retryFlowItem, no, false),
-      openCaseFromFlow: gate('flow', 'edit', orNull(openCaseFromFlow), none),
-      dismissFlowItem: gate('flow', 'edit', dismissFlowItem, noUndo),
-      setChannelEnabled: gate('flow', 'manage', setChannelEnabled, noUndo),
-      renewChannelSecret: gate('flow', 'manage', renewChannelSecret, nothing),
+      changeMonitor: gate('sources', 'manage', checks.changeMonitor, noUndo),
+      runQueryNow: gate('sources', 'edit', checks.runQueryNow, () => ({ run: null, fired: [] })),
+      testQuery: gate('sources', 'edit', orNull(checks.testQuery), none),
+      testChannel: gate('sources', 'manage', orNull(checks.testChannel), none),
+      stopReminders: gate('sources', 'edit', checks.stopReminders, noUndo),
+      simulateSource: gate('sources', 'edit', checks.simulateSource, () => ({ fired: [], checks: 0 })),
       approveSend: gate('deliveries', 'edit', approveSend, same),
       retrySend: gate('deliveries', 'edit', retrySend, same),
       rejectSend: gate('deliveries', 'edit', rejectSend, noUndo),
@@ -1855,20 +1544,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeTemplate: gate('templates', 'manage', removeTemplate, nothing),
       saveRule: gate('templates', 'manage', saveRule, nothing),
       removeRule: gate('templates', 'manage', removeRule, nothing),
+      saveFrame: gate('templates', 'manage', saveFrame, nothing),
+      removeFrame: gate('templates', 'manage', removeFrame, nothing),
       saveIssueInputs: gate('reports', 'edit', saveIssueInputs, noUndo),
       skipIssueSection: gate('reports', 'edit', skipIssueSection, noUndo),
       rebuildIssue: gate('reports', 'edit', rebuildIssue, noUndo),
       sendIssue: gate('reports', 'edit', sendIssue, no, false),
       retryIssue: gate('reports', 'edit', retryIssue, no, false),
+      makePeriodReport: gate('reports', 'edit', makePeriodReport, no, false),
       saveReportPlan: gate('reports', 'manage', saveReportPlan, noUndo),
       testSmtp: gate('senders', 'edit', testSmtp, no, false),
       saveSmtp: gate('senders', 'manage', saveSmtp, nothing),
       removeSmtp: gate('senders', 'manage', removeSmtp, nothing),
       updateCustomer: gate('customers', 'edit', updateCustomer, nothing),
+      saveConnection: gate('devices', 'manage', devices.saveConnection, no),
+      removeConnection: gate('devices', 'manage', devices.removeConnection, no),
+      testConnection: gate('devices', 'edit', devices.testConnection, no, false),
+      /* A refused command is logged like a sent one, so the customer's log shows who tried. */
+      sendDeviceAction: gate('devices', 'edit', devices.sendDeviceAction, (text: string, req: DeviceRequest) => devices.refuseDeviceAction(req, text), false),
+      saveCaseView: gate('caseview', 'edit', saveCaseView, no),
       savePolicies: gate('policy', 'edit', savePolicies, noUndo),
       removePolicies: gate('policy', 'manage', removePolicies, noUndo),
+      saveDefaultPolicies: gate('policy', 'manage', saveDefaultPolicies, noUndo),
+      removeDefaultPolicies: gate('policy', 'manage', removeDefaultPolicies, noUndo),
+      setPolicyDefaultUse: gate('policy', 'edit', setPolicyDefaultUse, noUndo),
     };
-  }, [updateIncident, addIncidents, sendCase, ackViolations, openCaseFromViolations, addIocs, removeIoc, restoreIoc, saveSources, noticeSource, setSourceWatch, bindGroup, dismissGroup, removeSources, setSilenceH, runChannel, retryFlowItem, openCaseFromFlow, dismissFlowItem, setChannelEnabled, renewChannelSecret, approveSend, retrySend, rejectSend, confirmDelivered, saveTemplate, removeTemplate, saveRule, removeRule, saveIssueInputs, skipIssueSection, rebuildIssue, sendIssue, retryIssue, saveReportPlan, testSmtp, saveSmtp, removeSmtp, updateCustomer, savePolicies, removePolicies]);
+  }, [updateIncident, addIncidents, takeCaseIds, createIncidents, pullSecuronix, syncSecuronixClose, sendCase, ackViolations, openCaseFromViolations, addIocs, removeIoc, restoreIoc, recordIocImpact, saveSources, noticeSource, setSourceWatch, bindGroup, dismissGroup, removeSources, setSilenceH, approveSend, retrySend, rejectSend, confirmDelivered, saveTemplate, removeTemplate, saveRule, removeRule, saveFrame, removeFrame, saveIssueInputs, skipIssueSection, rebuildIssue, sendIssue, retryIssue, makePeriodReport, saveReportPlan, testSmtp, saveSmtp, removeSmtp, updateCustomer, savePolicies, removePolicies, saveDefaultPolicies, removeDefaultPolicies, setPolicyDefaultUse, saveCaseView, checks.changeMonitor, checks.runQueryNow, checks.testQuery, checks.testChannel, checks.stopReminders, checks.simulateSource, devices.saveConnection, devices.removeConnection, devices.testConnection, devices.sendDeviceAction, devices.refuseDeviceAction]);
 
   const value: Store = {
     incidents,
@@ -1898,6 +1599,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setShortcuts,
     templates,
     rules,
+    frames,
     violations,
     incoming,
     takeIncoming,
@@ -1906,12 +1608,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     smtps,
     policies,
     policySeen,
-    channels,
-    flowItems,
+    policyDefaults,
+    policyDefaultUse,
     sources,
     unmappedGroups,
     silenceH,
     dismissedGroups,
+    sourceMonitor: checks.monitor,
     reportPlans,
     reportIssues,
     wafLinks,
@@ -1943,31 +1646,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     readAllNotices,
     noticePrefs,
     saveNoticePrefs,
-    connections,
-    testConnection,
-    setConnectionSecret,
-    setConnectionEnabled,
-    saveConnection,
-    notifyChannels,
-    notifyRoutes,
-    testNotifyChannel,
-    setNotifyWebhook,
-    saveNotifyChannel,
-    removeNotifyChannel,
-    saveNotifyRoutes,
-    apiClients,
-    createApiClient,
-    rotateApiClient,
-    endOldKey,
-    keepApiClient,
-    updateApiClient,
-    revokeApiClient,
-    adminEvents,
     securonixTokens,
     myToken,
     saveMyToken,
     removeMyToken,
     testMyToken,
+    connections: devices.connections,
+    deviceLog: devices.deviceLog,
     ...guarded,
   };
 

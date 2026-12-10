@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { fmtDate, fmtDateTime, fmtMinutes, fmtTime } from '../../lib';
-import { periodRange, REPORT_FORMAT_LABEL, sectionLabel, type ReportAlerts, type ReportSectionData } from '../../reports';
+import { REPORT_FORMAT_LABEL, sectionLabel, type ReportAlerts, type ReportCover, type ReportSectionData } from '../../reports';
 import type { ReportSectionId } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { DailyEps, HourlyEps, SeverityRows, WafTrend } from './Charts';
@@ -70,6 +70,7 @@ export function DocumentView({
                 <header className={cn('flex items-baseline justify-between gap-4 border-b px-12 pt-8 pb-2 text-[10.5px] leading-4', RULE, FAINT)}>
                   <span className="truncate">
                     {cover?.title} · {cover?.customerName}
+                    {cover?.onDemand && ` · ${cover.periodText}`}
                   </span>
                   <span className="font-mono">{cover?.reportNo}</span>
                 </header>
@@ -113,13 +114,19 @@ function Cover({ e, pages, words, sheetW }: { e: Edition; pages: OutlineRow[]; w
       <p className={cn('mt-6 text-[13px] leading-5', SOFT)}>
         {words.period} <span className="font-medium">{c.periodText}</span>
       </p>
-      <p className={cn('font-mono text-[11.5px] leading-5', FAINT)}>{periodRange(c.periodStart, c.periodEnd)}</p>
+      <p className={cn('font-mono text-[11.5px] leading-5', FAINT)}>{c.rangeText}</p>
+      {c.onDemand && (
+        <p className={cn('text-[11px] leading-4', FAINT)}>
+          {words.onDemand} · {words.rangeBasis}
+        </p>
+      )}
 
       <dl className={cn('mt-8 grid grid-cols-2 gap-x-8 gap-y-3 border-t pt-5 text-[12px] leading-[18px]', RULE)}>
         <Pair label={words.reportNo} value={c.reportNo} mono />
         <Pair label={words.builtAt} value={fmtDateTime(c.builtAt)} mono />
         <Pair label={words.customer} value={`${c.customerName} · ${c.customerCode}`} />
         <Pair label={words.preparedBy} value={c.preparedBy} />
+        {c.records && <Pair label={words.records} value={recordsText(c.records, c.language)} />}
       </dl>
 
       <h2 className={cn('mt-9 mb-2 text-[13px] leading-5 font-semibold', INK)}>{words.contents}</h2>
@@ -143,6 +150,9 @@ function Cover({ e, pages, words, sheetW }: { e: Edition; pages: OutlineRow[]; w
     </div>
   );
 }
+
+const recordsText = (r: NonNullable<ReportCover['records']>, lang: 'th' | 'en') =>
+  lang === 'en' ? `${num(r.incidents)} ${r.incidents === 1 ? 'incident' : 'incidents'} · ${num(r.alerts)} ${r.alerts === 1 ? 'alert' : 'alerts'}` : `${num(r.incidents)} เคส · ${num(r.alerts)} alert`;
 
 function Pair({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
@@ -170,7 +180,8 @@ function Body({ row, e, words, sheetW, handlers }: { row: OutlineRow; e: Edition
     case 'logins':
       return <AlertTable d={data.logins!} words={words} note={words.identity} />;
     case 'cases':
-      return <Cases d={data.cases!} monthly={e.plan.cadence === 'monthly'} words={words} lang={e.plan.language} sheetW={sheetW} />;
+      /* A short picked range prints every incident, so each one can be checked against the data pull. */
+      return <Cases d={data.cases!} monthly={e.plan.cadence === 'monthly' && (!e.issue.onDemand || data.cases!.rows.length > 60)} words={words} lang={e.plan.language} sheetW={sheetW} />;
     case 'open-cases':
       return <CaseRows rows={data['open-cases']!.rows} words={words} lang={e.plan.language} />;
     case 'sla':
@@ -655,7 +666,11 @@ function sheetGrid(row: OutlineRow, e: Edition, words: Words): { head: string[];
     const c = data.cover;
     return {
       head: [words.reportNo, words.customer, words.period, words.classification, words.builtAt, words.preparedBy],
-      rows: [[c.reportNo, c.customerName, c.periodText, c.classification, fmtDateTime(c.builtAt), c.preparedBy], ['', '', periodRange(c.periodStart, c.periodEnd), '', '', '']],
+      rows: [
+        [c.reportNo, c.customerName, c.periodText, c.classification, fmtDateTime(c.builtAt), c.preparedBy],
+        ['', '', c.rangeText, '', '', ''],
+        ...(c.records ? [['', '', words.rangeBasis, '', '', ''], [words.records, '', recordsText(c.records, c.language), '', '', '']] : []),
+      ],
     };
   }
   if (row.id === 'raw' && data?.raw) {

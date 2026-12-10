@@ -1,7 +1,7 @@
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 export type Status = 'new' | 'investigating' | 'sent' | 'waiting' | 'closed';
 export type Role = 'soc' | 'customer';
-export type IocType = 'IP' | 'Hash' | 'Host';
+export type IocType = 'IP' | 'Hash' | 'Host' | 'Domain' | 'URL' | 'Email';
 
 export interface Contact {
   name: string;
@@ -42,6 +42,29 @@ export interface Customer {
   /* The log sources this customer sends; templates are chosen per case, not stored here. */
   logSources: string[];
   kpi: { closed: number; mttd: number; mttdWithin: number; mttr: number; mttrWithin: number };
+  /* How this Site numbers new incidents, e.g. TRCS-INC-000001. Incidents made before keep their numbers. */
+  numbering: CaseNumbering;
+  /* Closing an incident in IM2 also closes the linked Securonix incident. */
+  securonixAutoClose: boolean;
+  /* How the incident page shows this customer's fields; see caseView.ts. */
+  caseView?: CaseView;
+}
+
+export interface CaseNumbering {
+  prefix: string;
+  digits: number;
+  next: number;
+}
+
+/* A customer's own way of showing its incidents. Values and search never change, only what the page shows. */
+export interface CaseView {
+  /* Display names by field key, e.g. { securonix_no: 'WB' }. */
+  labels?: Record<string, string>;
+  /* The second figure on the summary card. Missing means Risk score; null hides it; any other field key takes its place.
+     Anything but Risk score here also keeps Risk score off this customer's view of the incident page. */
+  stat?: string | null;
+  updatedAt?: number;
+  updatedBy?: string;
 }
 
 export interface FieldItem {
@@ -109,6 +132,52 @@ export interface Template {
   opening?: string;
   includeReport?: boolean;
   closing?: string;
+  /* Text blocks set on the Templates page; every one takes {{placeholders}}. Email: the line in the header,
+     the greeting, the title over the table, the signature and a small note at the end. Report: an intro
+     line under the heading, and the same end note. */
+  banner?: string;
+  greeting?: string;
+  tableTitle?: string;
+  signature?: string;
+  intro?: string;
+  footnote?: string;
+  /* Report: the names the table shows for fields, by field key, where they differ from the system's. */
+  fieldLabels?: Record<string, string>;
+  /* How it looks; missing means the default look (see templates.tsx lookOf). */
+  look?: TemplateLook;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export type TemplateBlock = 'greeting' | 'opening' | 'table' | 'closing' | 'signature' | 'intro' | 'footnote';
+
+/* A template's look, set with plain controls (no drag and drop). Blocks are listed in the order they render. */
+export interface TemplateLook {
+  accent: string;
+  logo: 'soc' | 'customer' | 'none' | 'upload';
+  logoData?: string;
+  logoName?: string;
+  header: 'band' | 'line' | 'plain' | 'none';
+  align: 'left' | 'center';
+  table: 'lines' | 'striped' | 'boxed';
+  density: 'compact' | 'comfortable';
+  blocks: { id: TemplateBlock; on: boolean }[];
+}
+
+/* A customer's frame: the letterhead drawn around every email and report that customer gets,
+   whatever template is used. A customer with no frame gets the template as is. */
+export interface CustomerFrame {
+  customerId: string;
+  on: boolean;
+  color: string;
+  logo: 'mark' | 'upload' | 'none';
+  logoData?: string;
+  logoName?: string;
+  title: string;
+  tagline: string;
+  address: string;
+  notice: string;
+  border: 'none' | 'line' | 'double';
   updatedAt: number;
   updatedBy: string;
 }
@@ -128,6 +197,8 @@ export type SopKind = 'auth' | 'malware' | 'network' | 'phish' | 'priv' | 'web' 
 export interface Incident {
   id: string;
   customerId: string;
+  /* The Securonix incident number, kept as text so leading zeros survive; null when nothing links it. */
+  securonixNo: string | null;
   departmentId: string;
   title: string;
   kind: SopKind;
@@ -153,16 +224,68 @@ export interface Incident {
   comments: Comment[];
   activity: Activity[];
   deliveries: Delivery[];
+  /* IM-04: the latest pull of this incident's data from Securonix by its number. Unset on incidents made before it. */
+  securonixPull?: SecuronixPull;
+  /* IM-02: closing the linked Securonix incident after IM2 closes it. Unset until the incident is first closed. */
+  securonixClose?: SecuronixCloseSync;
+}
+
+export interface SecuronixPull {
+  state: 'fetching' | 'fetched' | 'not-found' | 'failed';
+  at: number;
+  attempt: number;
+  fields: number;
+  text: string;
+}
+
+/* skipped: nothing was sent to Securonix, and text says why. */
+export interface SecuronixCloseSync {
+  state: 'closing' | 'closed' | 'failed' | 'skipped';
+  at: number;
+  attempt: number;
+  by: string;
+  text: string;
+}
+
+/* How an IoC reached IM2: sent from an incident (Isolate), typed in by hand, or imported from a file. */
+export type IocChannel = 'incident' | 'manual' | 'import';
+
+/* What an IoC did at one Site, as an analyst wrote it down. */
+export interface IocImpact {
+  id: string;
+  customerId: string;
+  text: string;
+  by: string;
+  at: number;
+}
+
+/* An event a SIEM log search found for the value, outside what IM2 already holds as Violations or incident fields. */
+export interface IocSighting {
+  at: number;
+  customerId: string;
+  source: string;
+  event: string;
+  action: 'allowed' | 'blocked';
+  incidentId: string | null;
 }
 
 export interface Ioc {
   id: string;
   type: IocType;
   value: string;
-  customerId: string;
-  incidentId: string;
+  /* The Site it was found at; null for an IoC added for every Site, e.g. from a threat feed. */
+  customerId: string | null;
+  incidentId: string | null;
   by: string;
+  /* When IM2 received it, whatever the channel. */
   at: number;
+  /* Missing on values isolated before the channel was recorded; those came from an incident. */
+  channel?: IocChannel;
+  /* The file an imported IoC came from. */
+  file?: string;
+  note?: string;
+  impacts?: IocImpact[];
+  sightings?: IocSighting[];
 }
 
 /* A raw detection from a SIEM, before anyone decides it is a case. Alarms from AlienVault arrive here too,
@@ -291,6 +414,27 @@ export interface PolicyRule {
   active: boolean;
   by: string;
   at: number;
+  /* Raw event fields (Securonix names, e.g. sourceaddress) whose values tell one incident from another. Events
+     with the same policy and the same values are aggregated and suppressed together. */
+  entities: string[];
+  /* What an event with no value in one of the entity fields does. */
+  onMissing: PolicyMissing;
+  /* Open incident only: minutes after an incident opens during which repeats with the same entity values join it
+     instead of opening another. Null is off. */
+  suppressMin: number | null;
+}
+
+/* blank: still matches, the empty value shows as "—" and such events group together. triage: waits in Violations. */
+export type PolicyMissing = 'blank' | 'triage';
+
+/* How one Site uses the default (master) policies. A Site with no entry has them on. */
+export interface PolicyDefaultUse {
+  customerId: string;
+  on: boolean;
+  /* Default rules turned off for this Site only. */
+  off: string[];
+  by: string;
+  at: number;
 }
 
 /* A Policy name the SIEM raised for a customer, and how often, so names are picked instead of typed. */
@@ -301,73 +445,6 @@ export interface PolicySeen {
   events: number;
   cases: number;
   lastAt: number;
-}
-
-/* ---------- Case intake (Flow Status) ---------- */
-
-/* How a customer's detections reach IM2: a Cyware playbook posts them, or IM2 pulls them from Securonix. */
-export type ChannelSource = 'cyware_webhook' | 'securonix_pull';
-
-export interface IngestHour {
-  /* Start of the hour. */
-  at: number;
-  received: number;
-  /* Outside what the channel takes, e.g. a resource group that belongs to nobody. */
-  dropped: number;
-  /* Matched an Ignore rule, or repeated an event already counted. */
-  suppressed: number;
-  /* Its Policy has no rule for this customer: no case is opened, it waits in the Violations queue. */
-  unruled: number;
-  /* Opened a new case. */
-  ticketed: number;
-  /* Joined a case already open for the same Policy and entity. */
-  merged: number;
-  failed: number;
-}
-
-export interface IngestChannel {
-  id: string;
-  customerId: string;
-  source: ChannelSource;
-  /* The playbook or job as ops call it. */
-  name: string;
-  enabled: boolean;
-  everyMin: number;
-  lastRunAt: number;
-  /* The last run that finished without an error. */
-  lastOkAt: number;
-  /* Events up to here are read. A late or failing run leaves a gap that the next good run catches up on,
-     unlike the old fixed 5-minute window that lost whatever it missed. */
-  cursorAt: number;
-  error: { since: number; text: string } | null;
-  /* The key the channel signs in with. Write-only like a mail sender's secret: who set it, when, when it expires. */
-  secretSetAt: number;
-  secretSetBy: string;
-  secretExpiresAt: number | null;
-  /* 24 hourly buckets, oldest first; the last one is the hour in progress. */
-  hours: IngestHour[];
-}
-
-/* An alert the flow could not finish by itself. The old flows marked these done and moved on, so a case that
-   never opened looked the same as one that was never needed. */
-export type FlowCause = 'siem-error' | 'ticket-collision' | 'unmapped' | 'no-entity';
-
-export interface FlowItem {
-  id: string;
-  channelId: string;
-  customerId: string;
-  /* The Securonix event id, as the SIEM gave it. */
-  siemRef: string;
-  policy: string;
-  severity: ViolationSeverity;
-  resourceGroup: string;
-  at: number;
-  cause: FlowCause;
-  /* What the step said, word for word. */
-  detail: string;
-  attempts: number;
-  /* Set once a person dealt with it: a case was opened (or joined), or it was let go with a reason. */
-  outcome?: { by: string; at: number; caseId: string | null; note: string };
 }
 
 /* ---------- Log Source ---------- */
@@ -414,8 +491,7 @@ export interface LogSource {
   editedBy: string;
 }
 
-/* A resource group the SIEM sends that no log source in the list belongs to. Its alerts cannot be put on a customer
-   (Flow status lists them as unmapped resource groups). */
+/* A resource group the SIEM sends that no log source in the list belongs to. Its alerts cannot be put on a customer. */
 export interface UnmappedGroup {
   resourceGroup: string;
   tenant: string;
@@ -425,6 +501,126 @@ export interface UnmappedGroup {
   events24h: number;
   /* Devices seen in the group, as Securonix reports them. */
   hosts: string[];
+}
+
+/* ---------- Log checks: device groups, check queries and the alerts they send ---------- */
+
+/* Devices watched together, picked by hand. A device can be in more than one group. */
+export interface SourceGroup {
+  id: string;
+  customerId: string;
+  name: string;
+  sourceIds: string[];
+  createdBy: string;
+  createdAt: number;
+}
+
+/* Where a check query runs: a SIEM tenant or a log store the SOC can query. */
+export interface CheckDataSource {
+  id: string;
+  name: string;
+  kind: 'Securonix' | 'Elasticsearch';
+  /* null: shared by every customer. */
+  customerId: string | null;
+  endpoint: string;
+  /* Prototype: the data source refuses connections from this time on, so a failed run can be shown. */
+  error: { since: number; text: string } | null;
+}
+
+/* found: every device in scope has logs inside its threshold. none: the query ran and at least one device has none.
+   error: the query could not run, so nothing is known. */
+export type CheckOutcome = 'found' | 'none' | 'error';
+
+export interface CheckRun {
+  at: number;
+  ms: number;
+  outcome: CheckOutcome;
+  error: string | null;
+  /* Per device: the newest log by the query's time field, and events inside the window. */
+  devices: { sourceId: string; lastLogAt: number | null; events: number }[];
+  /* 'Schedule', or the person who pressed Run now. */
+  by: string;
+}
+
+export interface SourceQuery {
+  id: string;
+  name: string;
+  customerId: string;
+  dataSourceId: string;
+  scope: { kind: 'group' | 'device'; id: string };
+  text: string;
+  timeField: string;
+  everyMin: number;
+  /* Alert when a device has no logs for this long. A device in a group may have its own value. */
+  missingAfterMin: number;
+  overrides: Record<string, number>;
+  /* 0: no reminders. */
+  reminderEveryMin: number;
+  reminderMax: number;
+  on: boolean;
+  lastRun: CheckRun | null;
+  nextRunAt: number;
+  editedBy: string;
+  editedAt: number;
+}
+
+export type LogAlertKind = 'missing' | 'reminder' | 'recovery';
+
+export interface LogAlertDelivery {
+  channelId: string;
+  name: string;
+  kind: AlertChannelKind;
+  ok: boolean;
+  detail: string;
+}
+
+/* One message the checks sent, or 'failed': a run that could not connect, kept in the history and not sent as missing. */
+export interface LogAlert {
+  id: string;
+  kind: LogAlertKind | 'failed';
+  sourceId: string | null;
+  queryId: string;
+  at: number;
+  lastLogAt: number | null;
+  /* The reminder's number; 0 for the others. */
+  reminder: number;
+  subject: string;
+  body: string;
+  deliveries: LogAlertDelivery[];
+}
+
+/* A device with a missing-log alert that has not recovered yet. */
+export interface OpenLogAlert {
+  sourceId: string;
+  queryId: string;
+  openedAt: number;
+  lastLogAt: number | null;
+  reminders: number;
+  lastSentAt: number;
+  /* Reminders stopped by a person; the recovery is still sent. */
+  stopped: { by: string; at: number } | null;
+}
+
+export type AlertChannelKind = 'email' | 'teams' | 'webhook';
+
+/* A destination for log-check messages: email addresses, a Teams webhook, or another system's webhook. */
+export interface AlertChannel {
+  id: string;
+  kind: AlertChannelKind;
+  name: string;
+  target: string;
+  types: Record<LogAlertKind, boolean>;
+  on: boolean;
+  lastTest: { at: number; type: LogAlertKind; ok: boolean; detail: string } | null;
+}
+
+export interface SourceMonitor {
+  groups: SourceGroup[];
+  dataSources: CheckDataSource[];
+  queries: SourceQuery[];
+  alerts: LogAlert[];
+  open: OpenLogAlert[];
+  channels: AlertChannel[];
 }
 
 /* ---------- Reports ---------- */
@@ -513,6 +709,24 @@ export interface ReportIssue {
   failed: { at: number; detail: string } | null;
   editedAt: number | null;
   editedBy: string | null;
+  /* Set on an edition someone made for a period they picked, rather than one a cadence ended (IM-29 to IM-31). */
+  onDemand?: ReportOnDemand;
+}
+
+/* A calendar period (day, month, calendar quarter, year) or a custom range of days. */
+export type ReportRangeKind = 'day' | 'month' | 'quarter' | 'year' | 'custom';
+export interface ReportPeriodPick {
+  kind: ReportRangeKind;
+  /* First and last calendar day, both included, as YYYY-MM-DD in Thai time (ICT, UTC+7). */
+  from: string;
+  to: string;
+}
+export interface ReportOnDemand extends ReportPeriodPick {
+  format: ReportFormat;
+  by: string;
+  at: number;
+  /* What the data pull counted when the edition was made, so the document can be checked against it. */
+  pulled: { incidents: number; alerts: number };
 }
 
 /* The connection to a customer's web application firewall (F5), for the WAF section. While it is in error no number
@@ -539,9 +753,9 @@ export type ResourceId =
   | 'cases'
   | 'violations'
   | 'ioc'
+  | 'devices'
   | 'sla'
   | 'sources'
-  | 'flow'
   | 'deliveries'
   | 'templates'
   | 'reports'
@@ -549,7 +763,7 @@ export type ResourceId =
   | 'customers'
   | 'policy'
   | 'accounts'
-  | 'admin';
+  | 'caseview';
 
 /* A SOC role works for many customers. A customer role belongs to customer staff and always names its customers. */
 export type RoleSide = 'soc' | 'customer';
@@ -683,3 +897,59 @@ export interface Notice {
 
 /* Per person and kind: show it in the bell, and also mail it. */
 export type NoticePrefs = Record<NoticeKind, { bell: boolean; email: boolean }>;
+
+/* ---------- Customer connections and device actions (IM-35 … IM-38) ---------- */
+
+/* A customer system IM2 talks to: SentinelOne (EDR), CrowdSec, or any other REST API. */
+export type ConnectionKind = 's1' | 'crowdsec' | 'rest';
+export type ConnectionAuth = 'token' | 'oauth';
+/* How a device in the incident is found in the EDR. */
+export type DeviceMatchField = 'hostname' | 'ip';
+export type BlockValueType = 'ip' | 'username' | 'hostname' | 'hash';
+export type ConnectionTestResult = 'ok' | 'expired' | 'unreachable';
+
+/* Secrets are write-only, as for mail senders: the page keeps the last 4 characters to tell tokens apart, never the value. */
+export interface Connection {
+  id: string;
+  customerId: string;
+  kind: ConnectionKind;
+  name: string;
+  url: string;
+  auth: ConnectionAuth;
+  /* OAuth only. */
+  clientId: string;
+  secretHint: string;
+  secretSetAt: number;
+  secretSetBy: string;
+  /* When the vendor says the stored token stops working; null when it does not expire. */
+  secretExpiresAt: number | null;
+  isolate: boolean;
+  matchField: DeviceMatchField;
+  /* The incident field whose value is sent as the Block target; null turns Block off. */
+  blockField: string | null;
+  lastTest: { at: number; by: string; result: ConnectionTestResult; text: string } | null;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export type DeviceActionKind = 'isolate' | 'release' | 'block' | 'test' | 'connection';
+export type DeviceActionState = 'pending' | 'done' | 'failed' | 'refused';
+
+/* One line of a customer's device-action log: a command, a connection test, or a change to a connection. Never a secret. */
+export interface DeviceLogEntry {
+  id: string;
+  at: number;
+  customerId: string;
+  incidentId: string | null;
+  connectionId: string | null;
+  connectionName: string;
+  kind: DeviceActionKind;
+  /* The hostname or value the command was for. */
+  target: string | null;
+  /* The EDR's own id for the device, or the incident field the value came from. */
+  targetId: string | null;
+  by: string;
+  state: DeviceActionState;
+  detail: string;
+  doneAt: number | null;
+}

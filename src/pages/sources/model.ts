@@ -6,7 +6,7 @@ import type { Customer, LogSource, SourceCategory, UnmappedGroup } from '../../t
 /* Log Source reads two ways: a queue of what waits on the shift, and one customer's logging at a time. Everything here
    is derived from the store's own functions, so a number on this page cannot drift from the sidebar or another page. */
 
-export type Tab = 'todo' | 'customers';
+export type Tab = 'todo' | 'customers' | 'groups';
 export type Win = 'live' | 'day';
 export type State = { status: SourceStatus; text: string };
 export type Dismissed = UnmappedGroup & { by: string; at: number; note: string };

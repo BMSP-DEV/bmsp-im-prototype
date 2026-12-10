@@ -7,11 +7,9 @@ import { homeFor, PAGE_RESOURCE, resourceOf } from './accounts';
 import { CasePanel } from './case/CasePanel';
 import { hasOpenLayer, isTyping, lettersOff, navigate, replaceRoute, useRoute, useStored } from './lib';
 import { AccountsPage } from './pages/Accounts';
-import { AdminPage } from './pages/Admin';
 import { CasesPage } from './pages/Cases';
 import { CustomersPage } from './pages/Customers';
 import { DeliveriesPage } from './pages/Deliveries';
-import { FlowPage } from './pages/Flow';
 import { IocPage } from './pages/Ioc';
 import { MyAccountPage } from './pages/MyAccount';
 import { OverviewPage } from './pages/Overview';
@@ -28,7 +26,9 @@ import { useStore } from './store';
 import { Toast } from './ui';
 
 /* Addresses from the previous prototype keep working. */
-const MOVED: Record<string, string> = { queue: 'work', incident: 'work', dashboard: 'sla', 'admin-a': 'admin', 'admin-b': 'admin', 'admin-c': 'admin' };
+const MOVED: Record<string, string> = { queue: 'work', incident: 'work', dashboard: 'sla' };
+/* Pages that were dropped (Flow status, Admin Console and its old drafts) land on the Queue. */
+const DROPPED = new Set(['flow', 'admin', 'admin-a', 'admin-b', 'admin-c']);
 
 export function App() {
   const route = useRoute();
@@ -40,7 +40,8 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useStored<boolean>('sidebar-open', window.innerWidth >= 1600);
 
   useEffect(() => {
-    if (MOVED[page]) replaceRoute(`/${MOVED[page]}${route[1] ? `/${route[1]}` : ''}`);
+    if (DROPPED.has(page)) replaceRoute('/work');
+    else if (MOVED[page]) replaceRoute(`/${MOVED[page]}${route[1] ? `/${route[1]}` : ''}`);
   }, [page, route]);
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export function App() {
   const caseId = page === 'case' || page === 'work' ? route[1] : undefined;
   const caseTitle = caseId ? visible.find((i) => i.id === caseId)?.title : undefined;
   useEffect(() => {
-    const names: Record<string, string> = { me: 'My account', accounts: 'Users & roles', work: 'Queue', cases: 'Incidents', case: 'Incident', sla: 'SLA & KPI', violations: 'Violations', customers: 'Customers', templates: 'Templates', ioc: 'IoC', deliveries: 'Outbox', senders: 'Mail senders', policy: 'Auto Incident Policy', flow: 'Flow status', sources: 'Log sources', reports: 'Reports', admin: 'Admin Console' };
+    const names: Record<string, string> = { me: 'My account', accounts: 'Users & roles', work: 'Queue', cases: 'Incidents', case: 'Incident', sla: 'SLA & KPI', violations: 'Violations', customers: 'Customers', templates: 'Templates', ioc: 'IoC', deliveries: 'Outbox', senders: 'Mail senders', policy: 'Auto Incident Policy', sources: 'Log sources', reports: 'Reports' };
     document.title = [caseId && caseTitle ? `${caseId} ${caseTitle}` : null, names[page] ?? 'Queue', 'IM2'].filter(Boolean).join(' · ');
   }, [page, caseId, caseTitle]);
 
@@ -94,12 +95,10 @@ export function App() {
               {page === 'deliveries' && <DeliveriesPage />}
               {page === 'senders' && <SendersPage senderId={route[1]} />}
               {page === 'policy' && <PolicyPage />}
-              {page === 'flow' && <FlowPage />}
               {page === 'sources' && <SourcesPage />}
               {page === 'reports' && <ReportsPage />}
               {page === 'accounts' && <AccountsPage />}
               {page === 'me' && <MyAccountPage />}
-              {page === 'admin' && <AdminPage />}
             </>
           )}
         </SidebarInset>

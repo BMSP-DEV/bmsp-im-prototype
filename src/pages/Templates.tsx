@@ -1,12 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Check, Copy, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Eye, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { fmtDate, plural, useMemory } from '../lib';
 import { LOG_SOURCES } from '../mock';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
-import { FIELD_GROUPS, matchingRules, PLACEHOLDERS, resolveTemplate, ruleLabel, ruleReach, ruleWeight, TemplatePreview } from '../templates';
-import { EmptyState, Field, ICON_SM, MultiMenu, Pill, Segmented, Sheet, Toggle } from '../ui';
-import type { Customer, Incident, Template, TemplateKind, TemplateRule } from '../types';
+import { FIELD_GROUPS, FIELD_LABEL, frameFor, matchingRules, PLACEHOLDERS, resolveTemplate, ruleLabel, ruleReach, ruleWeight, TemplatePreview } from '../templates';
+import { CHIP, ChipRadio, DASHED, FramesView, LookForm, NOTE, PreviewDialog, sampleCase, TILE_CHIP } from './templates/parts';
+import { EmptyState, Field, ICON_SM, MultiMenu, Pill, Segmented, Sheet, Tabs, Toggle } from '../ui';
+import type { Customer, Template, TemplateKind, TemplateRule } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,24 +23,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 const KIND_LABEL: Record<TemplateKind, string> = { report: 'report', email: 'email' };
 
-/* Small grey text: a label in front of a row of chips, or a note under a title. */
-const NOTE = 'text-xs leading-[18px] text-muted-foreground';
-
-/* Choices as chips: every option is in view, the chosen one is filled in the inverse of the page. */
-const CHIP =
-  'pick h-[34px] gap-1.5 rounded-lg border-border bg-card px-3 text-[13px] font-normal text-ink-2 hover:border-line-2 hover:bg-card hover:text-foreground data-[state=on]:border-picked data-[state=on]:bg-picked data-[state=on]:text-foreground data-[state=on]:hover:bg-picked data-[state=on]:hover:text-foreground data-[state=on]:font-medium [&_svg:not([class*=size-])]:size-3';
-const CHIP_SMALL = 'h-[30px] px-2.5 text-xs';
-/* A customer code as a chip, the size of a small tile. */
-const TILE_CHIP =
-  'pick h-[22px] w-9 min-w-0 rounded-md border-line-2 bg-card p-0 font-mono text-xs font-medium text-foreground hover:border-ink-3 hover:bg-card hover:text-foreground data-[state=on]:border-picked data-[state=on]:bg-picked data-[state=on]:text-foreground data-[state=on]:hover:bg-picked data-[state=on]:hover:text-foreground';
-/* A dashed outline: something that is not there yet, or that cannot be changed. */
-const DASHED = 'border-dashed border-line-2 bg-transparent dark:border-line-2 dark:bg-transparent';
-
-/* A case to preview with: one from this customer and log source when there is one. */
-function sampleCase(incidents: Incident[], customer: Customer, logSource: string | null) {
-  return incidents.find((i) => i.customerId === customer.id && (!logSource || i.logSource === logSource)) ?? incidents.find((i) => i.customerId === customer.id) ?? incidents[0];
-}
-
 type Usage = 'all' | 'used' | 'unused';
 interface Editing {
   draft: Template;
@@ -51,11 +34,14 @@ interface Editing {
 /* The big left side is the template itself: how it reads, and where it is edited.
    The right side is the list to find one: search, filters, and everything about each template in full. */
 export function TemplatesPage() {
-  const { templates, rules, customers, incidents, removeRule, saveRule, removeTemplate, saveTemplate, toast, me, can } = useStore();
+  const { templates, rules, customers, incidents, frames, removeRule, saveRule, removeTemplate, saveTemplate, toast, me, can } = useStore();
   const canEdit = can('templates', 'edit');
   /* Delete, and the rules that decide who gets which template. */
   const canManage = can('templates', 'manage');
-  const [kind, setKindState] = useMemory<TemplateKind>('templates:kind', 'report');
+  /* Report and Email list templates; Frames sets each customer's letterhead. */
+  const [view, setKindState] = useMemory<TemplateKind | 'frames'>('templates:kind', 'report');
+  const kind: TemplateKind = view === 'frames' ? 'report' : view;
+  const [previewing, setPreviewing] = useState(false);
   const [customerId, setCustomerId] = useMemory('templates:test-customer', customers[0].id);
   const [sourceState, setSource] = useMemory('templates:test-source', customers[0].logSources[0]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -117,7 +103,7 @@ export function TemplatesPage() {
       run();
     }
   };
-  const setKind = (next: TemplateKind) =>
+  const setKind = (next: TemplateKind | 'frames') =>
     guard(() => {
       setKindState(next);
       setPicked(null);
@@ -203,19 +189,28 @@ export function TemplatesPage() {
   );
   const note = !edit && shown.note;
 
+  const viewPicker = (className: string) => (
+    <Segmented
+      label="Template type"
+      className={className}
+      value={view}
+      onChange={setKind}
+      options={[
+        { id: 'report', label: 'Report' },
+        { id: 'email', label: 'Email' },
+        { id: 'frames', label: 'Frames' },
+      ]}
+    />
+  );
+
   return (
     <>
-      <PageBar title="Templates">
-        <Segmented
-          label="Template type"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { id: 'report', label: 'Report' },
-            { id: 'email', label: 'Email' },
-          ]}
-        />
-      </PageBar>
+      {/* Three choices do not fit beside the title on a phone; there they get their own row under the bar. */}
+      <PageBar title="Templates">{viewPicker('max-sm:hidden')}</PageBar>
+      <div className="flex-none border-b px-4 py-2 sm:hidden">{viewPicker('[&_[data-slot=tabs-list]]:w-full')}</div>
+      {view === 'frames' ? (
+        <FramesView />
+      ) : (
       <div className="page">
         <div className="tpl">
           <div className="tpl-grid">
@@ -242,17 +237,28 @@ export function TemplatesPage() {
                         <Check {...ICON_SM} />
                         {edit.isNew ? 'Create template' : 'Save'}
                       </Button>
-                      <Button variant="outline" onClick={() => guard(() => undefined)}>
+                      <Button variant="outline" onClick={() => setPreviewing(true)}>
+                        <Eye {...ICON_SM} />
+                        Preview
+                      </Button>
+                      <Button variant="ghost" onClick={() => guard(() => undefined)}>
                         Cancel
                       </Button>
                     </>
                   ) : (
-                    canEdit && (
                     <>
+                      {canEdit && (
                       <Button onClick={() => startEdit(shown)}>
                         <Pencil {...ICON_SM} />
                         Edit
                       </Button>
+                      )}
+                      <Button variant="outline" onClick={() => setPreviewing(true)}>
+                        <Eye {...ICON_SM} />
+                        Preview
+                      </Button>
+                      {canEdit && (
+                      <>
                       <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Duplicate ${shown.name}`} title="Duplicate" onClick={() => startNew(shown, `${shown.name} copy`)}>
                         <Copy {...ICON_SM} />
                       </Button>
@@ -269,8 +275,9 @@ export function TemplatesPage() {
                           <Trash2 {...ICON_SM} />
                         </Button>
                       )}
+                      </>
+                      )}
                     </>
-                    )
                   )}
                 </CardAction>
               </CardHeader>
@@ -319,7 +326,7 @@ export function TemplatesPage() {
                       {samplePicker}
                     </div>
                     <div className="paper">
-                      <TemplatePreview mail={kind === 'email' ? previewed : null} report={report} inc={inc} customer={customer} />
+                      <TemplatePreview mail={kind === 'email' ? previewed : null} report={report} inc={inc} customer={customer} frame={frameFor(customer, frames)} />
                     </div>
                   </div>
                 </div>
@@ -353,10 +360,11 @@ export function TemplatesPage() {
                   </div>
                   <div className="tw-body">
                     <div className="paper">
-                      <TemplatePreview mail={kind === 'email' ? shown : null} report={report} inc={inc} customer={customer} />
+                      <TemplatePreview mail={kind === 'email' ? shown : null} report={report} inc={inc} customer={customer} frame={frameFor(customer, frames)} />
                     </div>
                     <p className={NOTE}>
                       Data from incident <span className="font-mono">{inc.id}</span> for {customer.name}
+                      {frameFor(customer, frames) ? ` · in ${customer.code}'s frame` : ''}
                     </p>
                   </div>
                 </>
@@ -497,50 +505,22 @@ export function TemplatesPage() {
         </div>
 
         {ruleDraft && canManage && <RuleSheet key={ruleDraft.id} initial={ruleDraft} isNew={!rules.some((r) => r.id === ruleDraft.id)} onClose={() => setRuleDraft(null)} />}
+        {previewing && (
+          <PreviewDialog
+            kind={kind}
+            draft={previewed}
+            customerId={customer.id}
+            unsaved={!!edit && (edit.isNew || dirty)}
+            onClose={() => setPreviewing(false)}
+          />
+        )}
       </div>
+      )}
     </>
   );
 }
 
 /* ---------- Small pickers: chips instead of dropdowns, so every choice is in view ---------- */
-
-/* One choice out of a few: a shadcn ToggleGroup that cannot be emptied. Each chip stays its own
-   Tab stop, as before. An empty id is a real choice here ("all"), and Radix reads "" as nothing
-   chosen, so values travel with a prefix. */
-function ChipRadio<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  small,
-  className,
-}: {
-  label: string;
-  options: { id: T; label: ReactNode; disabled?: boolean }[];
-  value: T;
-  onChange: (id: T) => void;
-  small?: boolean;
-  className?: string;
-}) {
-  return (
-    <ToggleGroup
-      type="single"
-      variant="outline"
-      spacing={1.5}
-      rovingFocus={false}
-      aria-label={label}
-      className={cn('flex-wrap', className)}
-      value={`v:${value}`}
-      onValueChange={(v) => v && onChange(v.slice(2) as T)}
-    >
-      {options.map((o) => (
-        <ToggleGroupItem key={o.id} value={`v:${o.id}`} disabled={o.disabled} className={cn(CHIP, small && CHIP_SMALL)}>
-          {o.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
 
 const ALL = '__all__';
 
@@ -767,7 +747,7 @@ function Track({
 
 /* ---------- Template form: edited in place, beside the result ---------- */
 
-type TextKey = 'subject' | 'opening' | 'closing';
+type TextKey = 'subject' | 'banner' | 'greeting' | 'opening' | 'tableTitle' | 'closing' | 'signature' | 'intro' | 'footnote' | 'heading';
 
 /* A row of field chips with its name in front. */
 function ChipRow({ label, children }: { label: string; children: ReactNode }) {
@@ -779,6 +759,9 @@ function ChipRow({ label, children }: { label: string; children: ReactNode }) {
 }
 const ROW_LABEL = cn(NOTE, 'w-[92px] flex-none');
 const FIELD_CHIP = cn(CHIP, 'h-[30px] gap-1 rounded-full px-2.5 data-[state=on]:[&_svg]:text-brand');
+
+/* Everything one template says and how it looks: starting from another template copies all of it, never the name. */
+const COPIED = ['heading', 'intro', 'fields', 'fieldLabels', 'subject', 'banner', 'greeting', 'opening', 'includeReport', 'tableTitle', 'closing', 'signature', 'footnote', 'look'] as const;
 
 function TemplateForm({
   editing,
@@ -796,14 +779,14 @@ function TemplateForm({
   const { templates } = useStore();
   const { draft, isNew, base } = editing;
   const [named, setNamed] = useState(!isNew);
-  const [target, setTarget] = useState<TextKey>('subject');
+  const [tab, setTab] = useMemory<'content' | 'look'>('templates:form-tab', 'content');
+  const [target, setTarget] = useState<TextKey>(draft.kind === 'email' ? 'subject' : 'intro');
   const inputs = useRef<Partial<Record<TextKey, HTMLInputElement | HTMLTextAreaElement | null>>>({});
   const bases = templates.filter((t) => t.kind === draft.kind);
 
-  /* Starting from another template copies what it says, never its name. */
   const startFrom = (id: string) => {
     const t = templates.find((x) => x.id === id);
-    if (t) onBase(id, { heading: t.heading, fields: t.fields, subject: t.subject, opening: t.opening, includeReport: t.includeReport, closing: t.closing });
+    if (t) onBase(id, Object.fromEntries(COPIED.map((k) => [k, t[k]])) as Partial<Template>);
   };
   const toggleField = (key: string) => {
     const has = draft.fields?.includes(key);
@@ -843,109 +826,147 @@ function TemplateForm({
         ))}
       </div>
     );
+  /* One text block: a line or a box, with the incident-data chips under it while it is in use. */
+  const text = (key: TextKey, label: string, rows = 0, hint?: string) => (
+    <>
+      <Field label={label} hint={hint}>
+        {rows ? (
+          <Textarea
+            rows={rows}
+            ref={(el) => {
+              inputs.current[key] = el;
+            }}
+            value={draft[key] ?? ''}
+            onFocus={() => setTarget(key)}
+            onChange={(e) => onChange({ [key]: e.target.value })}
+          />
+        ) : (
+          <Input
+            ref={(el) => {
+              inputs.current[key] = el;
+            }}
+            value={draft[key] ?? ''}
+            onFocus={() => setTarget(key)}
+            onChange={(e) => onChange({ [key]: e.target.value })}
+          />
+        )}
+      </Field>
+      {tokens(key)}
+    </>
+  );
 
   return (
-    <FieldGroup className="form">
-      {isNew && bases.length > 1 && (
-        <Field label="Start from">
-          <ChipRadio label="Start from template" value={base ?? ''} onChange={startFrom} options={bases.map((t) => ({ id: t.id, label: t.name }))} />
-        </Field>
-      )}
-      <div className="form-2">
-        <Field label="Name" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
-          <Input
-            value={draft.name}
-            autoFocus={isNew}
-            aria-invalid={named && !!nameError}
-            onChange={(e) => {
-              onChange({ name: e.target.value });
-              setNamed(true);
-            }}
-            onBlur={() => setNamed(true)}
-          />
-        </Field>
-        <Field label="Purpose">
-          <Input value={draft.note} placeholder="Optional" onChange={(e) => onChange({ note: e.target.value })} />
-        </Field>
-      </div>
-
-      {draft.kind === 'report' ? (
-        <>
-          <Field label="Report heading">
-            <Input value={draft.heading ?? ''} onChange={(e) => onChange({ heading: e.target.value })} />
-          </Field>
-          <Field label={`Table fields · ${draft.fields?.length ?? 0}`} hint={fieldError ? <span className="text-bad">{fieldError}</span> : undefined}>
-            <div className="flex flex-col gap-2">
-              <ChipRow label="In every report">
-                <span className={ROW_LABEL}>Every report</span>
-                {['Incident', 'Detect'].map((name) => (
-                  <Badge key={name} variant="outline" title="In every report" className={cn(DASHED, 'h-[30px] gap-1 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground')}>
-                    <Lock size={12} strokeWidth={2} />
-                    {name}
-                  </Badge>
-                ))}
-              </ChipRow>
-              {FIELD_GROUPS.map((g) => (
-                <ChipRow label={g.title} key={g.title}>
-                  <span className={ROW_LABEL}>{g.title}</span>
-                  {g.items.map((f) => {
-                    const on = draft.fields?.includes(f.key) ?? false;
-                    return (
-                      <ToggleChip key={f.key} variant="outline" size="sm" pressed={on} onPressedChange={() => toggleField(f.key)} className={FIELD_CHIP}>
-                        {on && <Check size={12} strokeWidth={2.5} />}
-                        {f.label}
-                      </ToggleChip>
-                    );
-                  })}
-                </ChipRow>
-              ))}
-            </div>
-          </Field>
-        </>
+    <div className="form flex min-w-0 flex-col gap-4">
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'content', label: 'Content' },
+          { id: 'look', label: 'Look' },
+        ]}
+      />
+      {tab === 'look' ? (
+        <LookForm draft={draft} onChange={onChange} />
       ) : (
-        <>
-          <Field label="Subject">
-            <Input
-              ref={(el) => {
-                inputs.current.subject = el;
-              }}
-              value={draft.subject ?? ''}
-              onFocus={() => setTarget('subject')}
-              onChange={(e) => onChange({ subject: e.target.value })}
-            />
-          </Field>
-          {tokens('subject')}
-          <Field label="Opening text">
-            <Textarea
-              rows={3}
-              ref={(el) => {
-                inputs.current.opening = el;
-              }}
-              value={draft.opening ?? ''}
-              onFocus={() => setTarget('opening')}
-              onChange={(e) => onChange({ opening: e.target.value })}
-            />
-          </Field>
-          {tokens('opening')}
-          <FieldRoot orientation="horizontal" className="justify-between">
-            <FieldTitle className="text-[13px] leading-5 text-ink-2">Report table</FieldTitle>
-            <Toggle checked={draft.includeReport ?? false} label="Include the report template table in the email" onChange={(includeReport) => onChange({ includeReport })} />
-          </FieldRoot>
-          <Field label="Closing text">
-            <Textarea
-              rows={2}
-              ref={(el) => {
-                inputs.current.closing = el;
-              }}
-              value={draft.closing ?? ''}
-              onFocus={() => setTarget('closing')}
-              onChange={(e) => onChange({ closing: e.target.value })}
-            />
-          </Field>
-          {tokens('closing')}
-        </>
+        <FieldGroup className="form">
+          {isNew && bases.length > 1 && (
+            <Field label="Start from">
+              <ChipRadio label="Start from template" value={base ?? ''} onChange={startFrom} options={bases.map((t) => ({ id: t.id, label: t.name }))} />
+            </Field>
+          )}
+          <div className="form-2">
+            <Field label="Name" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
+              <Input
+                value={draft.name}
+                autoFocus={isNew}
+                aria-invalid={named && !!nameError}
+                onChange={(e) => {
+                  onChange({ name: e.target.value });
+                  setNamed(true);
+                }}
+                onBlur={() => setNamed(true)}
+              />
+            </Field>
+            <Field label="Purpose">
+              <Input value={draft.note} placeholder="Optional" onChange={(e) => onChange({ note: e.target.value })} />
+            </Field>
+          </div>
+
+          {draft.kind === 'report' ? (
+            <>
+              <Field label="Report heading">
+                <Input value={draft.heading ?? ''} onChange={(e) => onChange({ heading: e.target.value })} />
+              </Field>
+              {text('intro', 'Intro line', 0, 'Under the heading, e.g. what happened and when.')}
+              <Field label={`Table fields · ${draft.fields?.length ?? 0}`} hint={fieldError ? <span className="text-bad">{fieldError}</span> : undefined}>
+                <div className="flex flex-col gap-2">
+                  <ChipRow label="In every report">
+                    <span className={ROW_LABEL}>Every report</span>
+                    {['Incident', 'Detect'].map((name) => (
+                      <Badge key={name} variant="outline" title="In every report" className={cn(DASHED, 'h-[30px] gap-1 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground')}>
+                        <Lock size={12} strokeWidth={2} />
+                        {name}
+                      </Badge>
+                    ))}
+                  </ChipRow>
+                  {FIELD_GROUPS.map((g) => (
+                    <ChipRow label={g.title} key={g.title}>
+                      <span className={ROW_LABEL}>{g.title}</span>
+                      {g.items.map((f) => {
+                        const on = draft.fields?.includes(f.key) ?? false;
+                        return (
+                          <ToggleChip key={f.key} variant="outline" size="sm" pressed={on} onPressedChange={() => toggleField(f.key)} className={FIELD_CHIP}>
+                            {on && <Check size={12} strokeWidth={2.5} />}
+                            {f.label}
+                          </ToggleChip>
+                        );
+                      })}
+                    </ChipRow>
+                  ))}
+                </div>
+              </Field>
+              {!!draft.fields?.length && (
+                <Field label="Names in the table" hint="Leave a name empty to use the system name.">
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-x-3 gap-y-1.5 max-sm:grid-cols-1">
+                    {draft.fields.map((key) => (
+                      <label key={key} className="contents">
+                        <span className="truncate text-[13px] text-ink-2 max-sm:-mb-1 max-sm:pt-1">{FIELD_LABEL[key] ?? key}</span>
+                        <Input
+                          className="h-8"
+                          value={draft.fieldLabels?.[key] ?? ''}
+                          placeholder={FIELD_LABEL[key] ?? key}
+                          onChange={(e) => {
+                            const next = { ...draft.fieldLabels, [key]: e.target.value };
+                            if (!e.target.value) delete next[key];
+                            onChange({ fieldLabels: next });
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </Field>
+              )}
+              {text('footnote', 'End note', 2)}
+            </>
+          ) : (
+            <>
+              {text('subject', 'Subject')}
+              {text('banner', 'Header text', 0, 'Shown in the header beside the logo.')}
+              {text('greeting', 'Greeting')}
+              {text('opening', 'Opening text', 3)}
+              <FieldRoot orientation="horizontal" className="justify-between">
+                <FieldTitle className="text-[13px] leading-5 text-ink-2">Report table</FieldTitle>
+                <Toggle checked={draft.includeReport ?? false} label="Include the report template table in the email" onChange={(includeReport) => onChange({ includeReport })} />
+              </FieldRoot>
+              {draft.includeReport && text('tableTitle', 'Table title', 0, "Empty uses the report template's heading.")}
+              {text('closing', 'Closing text', 2)}
+              {text('signature', 'Signature', 2)}
+              {text('footnote', 'End note', 2, 'Small print at the bottom, e.g. who sent it and why.')}
+            </>
+          )}
+        </FieldGroup>
       )}
-    </FieldGroup>
+    </div>
   );
 }
 

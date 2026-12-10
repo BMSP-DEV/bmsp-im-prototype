@@ -3,8 +3,10 @@ import { fmtAge, fmtDate, fmtDateTime, fmtTime } from '../../lib';
 import {
   issueDueAt,
   issueOverdue,
+  issuePeriodText,
   issueState,
-  periodLabel,
+  isWaiting,
+  planFor,
   reportContent,
   SECTION_CATALOGUE,
   sectionAllowed,
@@ -23,7 +25,10 @@ import type { Customer, ReportIssue, ReportPlan, ReportSectionId } from '../../t
 
 export interface Edition {
   issue: ReportIssue;
+  /* The plan as this edition prints it. For an on-demand edition its cadence and format follow the picked range and
+     format; basePlan is the saved plan, which is what changes to the plan go to. */
   plan: ReportPlan;
+  basePlan: ReportPlan;
   customer: Customer;
   /* Only built where it is needed: every edition still waiting, plus the one on the desk. Without it the state is
      already known (a sent or failed edition cannot be held by a check). */
@@ -101,21 +106,23 @@ export const printed = (rows: OutlineRow[]) => rows.filter((r) => r.use !== 'off
 export function buildEditions(plans: ReportPlan[], issues: ReportIssue[], customers: Customer[], ctx: ReportCtx, now: number, withContent: (issue: ReportIssue) => boolean): Edition[] {
   const out: Edition[] = [];
   for (const issue of issues) {
-    const plan = plans.find((p) => p.id === issue.planId);
+    const basePlan = plans.find((p) => p.id === issue.planId);
     const customer = customers.find((c) => c.id === issue.customerId);
-    if (!plan || !customer) continue;
+    if (!basePlan || !customer) continue;
+    const plan = planFor(basePlan, issue);
     const content = withContent(issue) ? reportContent(plan, issue, ctx, now) : null;
     out.push({
       issue,
       plan,
+      basePlan,
       customer,
       content,
       state: content ? issueState(issue, content.checks) : issue.sent ? 'sent' : issue.failed ? 'failed' : 'review',
       checks: content?.checks ?? [],
       dueAt: issueDueAt(plan, issue),
       overdue: issueOverdue(plan, issue, now),
-      periodText: periodLabel(plan.cadence, issue.periodStart, 'en'),
-      waiting: !issue.sent && issue.periodEnd <= now,
+      periodText: issuePeriodText(plan, issue, 'en'),
+      waiting: isWaiting(issue, now),
     });
   }
   return out;
@@ -124,7 +131,7 @@ export function buildEditions(plans: ReportPlan[], issues: ReportIssue[], custom
 /* The edition on the desk always needs its content, even when it is an old sent one the archive menu opened. */
 export function withContent(e: Edition, ctx: ReportCtx, now: number): Edition {
   if (e.content) return e;
-  const content = reportContent(e.plan, e.issue, ctx, now);
+  const content = reportContent(e.basePlan, e.issue, ctx, now);
   return { ...e, content, state: issueState(e.issue, content.checks), checks: content.checks };
 }
 
@@ -242,6 +249,9 @@ export interface Words {
   entity: string;
   count: string;
   rows: string;
+  records: string;
+  rangeBasis: string;
+  onDemand: string;
 }
 
 const TH: Words = {
@@ -321,6 +331,9 @@ const TH: Words = {
   entity: 'ผู้ใช้หรือ IP',
   count: 'จำนวน',
   rows: 'แถว',
+  records: 'ข้อมูลในรายงาน',
+  rangeBasis: 'กรองตามเวลาที่ตรวจพบเหตุการณ์ เวลาประเทศไทย (UTC+7) รวมวันแรกและวันสุดท้าย',
+  onDemand: 'รายงานตามช่วงเวลาที่เลือก',
 };
 
 const EN: Words = {
@@ -400,6 +413,9 @@ const EN: Words = {
   entity: 'User or IP',
   count: 'Count',
   rows: 'rows',
+  records: 'Records included',
+  rangeBasis: 'Filtered by detection time, Thai time (UTC+7). First and last day included.',
+  onDemand: 'Report for a selected period',
 };
 
 export const wordsOf = (language: 'th' | 'en') => (language === 'en' ? EN : TH);

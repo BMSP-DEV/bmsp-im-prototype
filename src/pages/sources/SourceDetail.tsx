@@ -9,9 +9,11 @@ import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Fact, LINK, NOTE, Section } from '../flow/parts';
+import { Fact, LINK, NOTE, Section } from '../parts';
 import { SourceHours } from './Heatmap';
 import { agoText, STATUS_TONE, type State } from './model';
+import { DeviceChecks } from './Groups';
+import type { Simulate } from '../../sourceChecks';
 
 /* An action the role can't use is left out, and its control with it. */
 export interface SourceActions {
@@ -22,6 +24,8 @@ export interface SourceActions {
   /* The customer's name opens the Customers tab on this source; from that tab, the card opens back in Needs attention. */
   showCustomer?: () => void;
   showQueue?: () => void;
+  /* Prototype only: the device stops or starts sending, and its log checks run. */
+  simulate?: (what: Simulate) => void;
 }
 
 type Form = 'notice' | 'off' | null;
@@ -123,6 +127,12 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
     </>
   );
 
+  const checks = (
+    <Section title="Log checks" aside="Missing, reminder and logs-back alerts for this device">
+      <DeviceChecks s={s} now={now} onSimulate={act.simulate} />
+    </Section>
+  );
+
   const register = (
     <Section
       title="List entry"
@@ -221,6 +231,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           </span>
         </header>
         <div className="flex flex-col gap-3 border-b px-4 pt-2 pb-3">{state}</div>
+        {checks}
         {register}
         {confirm}
       </section>
@@ -262,6 +273,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
         <Section title="Last 24 h" aside="Same row as on the customer's map">
           <SourceHours s={s} now={now} />
         </Section>
+        {checks}
         {register}
       </div>
       {confirm}

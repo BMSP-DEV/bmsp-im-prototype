@@ -259,7 +259,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
 
           <div className="flex flex-col gap-5 border-t pt-5">
             <h3 className="text-base leading-6 font-medium">Settings for every name in this set</h3>
-            <RuleFields value={values} onChange={setValues} customer={customer} names={input.length} />
+            <RuleFields value={values} onChange={setValues} customer={customer} names={input.length} sample={customer ? { customerId: customer.id, names: input.slice(0, 50) } : undefined} />
             <Field label="If a name already has a rule">
               <Segmented
                 label="If a name already has a rule"

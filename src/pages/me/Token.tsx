@@ -1,23 +1,24 @@
-import { useState } from 'react';
-import { KeyRound, RotateCw, Trash2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Eye, EyeOff, KeyRound, RotateCw, Trash2, TriangleAlert } from 'lucide-react';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
-import { daysLeft, securonixUser, TOKEN_STATE_LABEL, TOKEN_STATE_TONE, tokenState } from '../../admin';
+import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { fmtDate, plural, useNow } from '../../lib';
-import { useStore } from '../../store';
-import { ICON_SM, Pill } from '../../ui';
-import { ago, Banner, Fact, fmtWhen, NOTE, SecretForm } from './shared';
+import { daysLeft, securonixUser, TOKEN_STATE_LABEL, TOKEN_STATE_TONE, tokenState } from '../../securonix';
+import { useStore, type Done } from '../../store';
+import { ICON_SM, Pill, type Tone } from '../../ui';
+import { ago, Fact, fmtWhen, NOTE } from '../accounts/shared';
 
 /* Securonix token on My account, overview first: one line says whether closing on Securonix works for you, and the one
    thing to do about it; the facts and the other actions follow. Acts on the signed-in person only. */
 export function SecuronixTokenSection() {
-  const { myToken, account, connections, saveMyToken, removeMyToken, testMyToken, toast } = useStore();
+  const { myToken, account, saveMyToken, removeMyToken, testMyToken, toast } = useStore();
   const now = useNow(30_000);
   const state = tokenState(myToken, now);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const user = securonixUser(account.email);
-  const siemOff = !!connections.find((c) => c.kind === 'securonix')?.disabled;
 
   const test = () => {
     const done = testMyToken();
@@ -83,7 +84,6 @@ export function SecuronixTokenSection() {
             </Banner>
           )
         )}
-        {siemOff && <p className="text-[13px] leading-5 text-warn">The Securonix connection is off in Admin Console. No one can close incidents on Securonix until an admin turns it on.</p>}
 
         {myToken && (
           <dl className="grid grid-cols-3 gap-x-6 gap-y-3 max-sm:grid-cols-2" data-token-facts>
@@ -124,16 +124,10 @@ export function SecuronixTokenSection() {
         )}
 
         {open ? (
-          <SecretForm
-            id="my-securonix-token"
-            label="Token"
-            expiry="required"
-            defaultDays={365}
-            submit="Save token"
-            note="Create one in Securonix › your profile › API Token and paste it here. Once saved, IM2 never shows it again."
+          <TokenForm
             onCancel={() => setOpen(false)}
             onSubmit={(value, expiresAt) => {
-              const done = saveMyToken(value, expiresAt as number);
+              const done = saveMyToken(value, expiresAt);
               if (done.ok) {
                 toast(done.text);
                 setOpen(false);
@@ -167,5 +161,109 @@ export function SecuronixTokenSection() {
         <p className={NOTE}>The token is yours alone. Admins cannot see it or set it for you, and customers never see this section.</p>
       </div>
     </section>
+  );
+}
+
+/* What is wrong, what it breaks, and the one thing to do. */
+const BANNER: Partial<Record<Tone, string>> = { red: 'bg-bad-wash', amber: 'bg-warn-wash', blue: 'bg-info-wash', gray: 'bg-raised' };
+const BANNER_ICON: Partial<Record<Tone, string>> = { red: 'text-bad', amber: 'text-warn', blue: 'text-info', gray: 'text-ink-3' };
+function Banner({ tone, title, children, action }: { tone: Tone; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={cn('flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg px-3 py-2.5 text-[13px] leading-5', BANNER[tone])} role={tone === 'red' ? 'alert' : 'status'} data-banner={tone}>
+      <TriangleAlert className={cn('mt-0.5 size-4 flex-none', BANNER_ICON[tone])} aria-hidden="true" />
+      <div className="grid min-w-0 flex-[1_1_220px] gap-0.5">
+        <p className="font-medium">{title}</p>
+        {children && <div className="text-ink-2">{children}</div>}
+      </div>
+      {action && <div className="flex flex-none flex-wrap gap-2">{action}</div>}
+    </div>
+  );
+}
+
+const DAY = 86_400_000;
+const ID = 'my-securonix-token';
+
+/* A date field holds a day; the token runs to the end of it. */
+const dayValue = (ts: number) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const endOfDay = (value: string) => {
+  const [y, m, d] = value.split('-').map(Number);
+  return y && m && d ? new Date(y, m - 1, d, 23, 59).getTime() : NaN;
+};
+
+/* The new token, typed into once and never read back, with its expiry and the store's answer inline.
+   Show/hide works only while typing; paste works. */
+function TokenForm({ onSubmit, onCancel }: { onSubmit: (value: string, expiresAt: number) => Done; onCancel: () => void }) {
+  const [value, setValue] = useState('');
+  const [shown, setShown] = useState(false);
+  const [day, setDay] = useState(() => dayValue(Date.now() + 365 * DAY));
+  const [error, setError] = useState<string | null>(null);
+  const send = () => {
+    if (!value.trim()) return setError('Paste the new Token.');
+    const at = endOfDay(day);
+    if (!(at > Date.now())) return setError('Expiry date must be in the future.');
+    const done = onSubmit(value, at);
+    if (!done.ok) setError(done.text);
+  };
+  return (
+    <form
+      className="grid gap-3 rounded-lg border p-3"
+      noValidate
+      data-secret-form={ID}
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <div className="grid gap-1.5">
+        <label htmlFor={ID} className="text-[13px] leading-5 font-medium text-ink-2">
+          New Token
+        </label>
+        <InputGroup className="pointer-coarse:min-h-11">
+          <InputGroupInput
+            id={ID}
+            type={shown ? 'text' : 'password'}
+            autoComplete="new-password"
+            spellCheck={false}
+            autoFocus
+            className="font-mono"
+            value={value}
+            aria-invalid={(!!error && !value.trim()) || undefined}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError(null);
+            }}
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton size="icon-xs" aria-label={shown ? 'Hide value' : 'Show value'} aria-pressed={shown} onClick={() => setShown(!shown)} className="pointer-coarse:size-9">
+              {shown ? <EyeOff /> : <Eye />}
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <p className="text-xs leading-[18px] text-muted-foreground">Create one in Securonix › your profile › API Token and paste it here. Once saved, IM2 never shows it again.</p>
+      </div>
+      <div className="grid gap-1.5">
+        <label htmlFor={`${ID}-day`} className="text-[13px] leading-5 font-medium text-ink-2">
+          Expires
+        </label>
+        <Input id={`${ID}-day`} type="date" className="w-44 font-mono pointer-coarse:min-h-11" value={day} onChange={(e) => setDay(e.target.value)} />
+      </div>
+      {error && (
+        <p className="text-[13px] leading-5 text-bad" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" data-action className="pointer-coarse:min-h-11">
+          <KeyRound {...ICON_SM} />
+          Save token
+        </Button>
+        <Button type="button" variant="ghost" className="pointer-coarse:min-h-11" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

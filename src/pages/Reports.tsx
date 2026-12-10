@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ListTree, Plus, Send } from 'lucide-react';
+import { CalendarRange, ListTree, Plus, Send } from 'lucide-react';
 import { fmtAge, fmtDateTime, hasOpenLayer, isTyping, lettersOff, plural, useMemory, useNow, useWidth } from '../lib';
 import { adviceDraft, normalizeSections, planEmails, reportFileName, SECTION_CATALOGUE, SECTION_ORDER, sectionAllowed } from '../reports';
 import { PageBar } from '../shell';
@@ -9,9 +9,10 @@ import type { ReportAdviceItem, ReportIntelItem, ReportIssue, ReportPlan, Report
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { NOTE } from './flow/parts';
+import { NOTE } from './parts';
 import { DocumentView } from './reports/Document';
 import { Outline, type OutlineActions } from './reports/Outline';
+import { PeriodSheet } from './reports/PeriodSheet';
 import { PlanSheet } from './reports/PlanSheet';
 import { Preflight, StateTag } from './reports/Preflight';
 import { Strip } from './reports/Strip';
@@ -38,6 +39,7 @@ export function ReportsPage() {
   const [leftTab, setLeftTab] = useMemory<'outline' | 'checks'>('reports:left', 'outline');
   const [writing, setWriting] = useState<Kind | null>(null);
   const [planSheet, setPlanSheet] = useState<{ plan: ReportPlan | null } | null>(null);
+  const [periodSheet, setPeriodSheet] = useState(false);
   const [asking, setAsking] = useState<'send' | 'retry' | null>(null);
   const [active, setActive] = useState<ReportSectionId | null>(null);
   const wide = useMinWidth(1280);
@@ -109,7 +111,7 @@ export function ReportsPage() {
   if (!sel)
     return (
       <>
-        <Bar waiting={0} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} />
+        <Bar waiting={0} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} onPeriod={null} />
         <EmptyState title="No report plans for the customers in view yet">
           {canPlan && (
             <Button variant="outline" size="sm" onClick={() => setPlanSheet({ plan: null })}>
@@ -122,7 +124,8 @@ export function ReportsPage() {
       </>
     );
 
-  const plan = sel.plan;
+  /* Changes go to the saved plan; an on-demand edition only prints it with its own range and format. */
+  const plan = sel.basePlan;
   const file = reportFileName(plan, sel.issue, sel.customer);
   const to = planEmails(plan, sel.customer);
   const nextWaiting = waiting.find((e) => e.issue.id !== sel.issue.id) ?? null;
@@ -194,7 +197,7 @@ export function ReportsPage() {
 
   return (
     <>
-      <Bar waiting={waiting.length} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} />
+      <Bar waiting={waiting.length} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} onPeriod={canWrite ? () => setPeriodSheet(true) : null} />
 
       <Strip
         waiting={waiting}
@@ -247,6 +250,11 @@ export function ReportsPage() {
                 {plan.name} · {sel.periodText} · <span className="font-mono">{sel.issue.id}</span>
               </p>
             </div>
+            {sel.issue.onDemand && (
+              <Pill tone="blue" className="font-normal" title={`Made by ${sel.issue.onDemand.by} for a picked period`}>
+                On demand
+              </Pill>
+            )}
             <StateTag e={sel} />
             {sel.overdue && (
               <Pill tone="amber" className="font-medium text-warn">
@@ -358,6 +366,7 @@ export function ReportsPage() {
       </div>
 
       {planSheet && <PlanSheet plan={planSheet.plan} customerId={sel.customer.id} readOnly={!canPlan} onClose={() => setPlanSheet(null)} onSaved={() => undefined} />}
+      {periodSheet && <PeriodSheet planId={plan.id} onClose={() => setPeriodSheet(false)} onMade={setSelId} />}
 
       {asking && (
         <Modal
@@ -398,7 +407,7 @@ export function ReportsPage() {
   );
 }
 
-function Bar({ waiting, onAdd }: { waiting: number; onAdd: (() => void) | null }) {
+function Bar({ waiting, onAdd, onPeriod }: { waiting: number; onAdd: (() => void) | null; onPeriod: (() => void) | null }) {
   return (
     <PageBar
       title="Reports"
@@ -408,6 +417,12 @@ function Bar({ waiting, onAdd }: { waiting: number; onAdd: (() => void) | null }
         </span>
       }
     >
+      {onPeriod && (
+        <Button variant="outline" aria-label="Report for a period" title="Make a report for a day, month, quarter, year or custom range" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onPeriod}>
+          <CalendarRange {...ICON} />
+          <span className="max-sm:hidden">Report for a period</span>
+        </Button>
+      )}
       {onAdd && (
         <Button variant="outline" aria-label="Add report plan" title="Add report plan" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onAdd}>
           <Plus {...ICON} />

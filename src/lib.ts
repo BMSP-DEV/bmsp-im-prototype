@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { Customer, Incident, Severity, Status, Violation, ViolationSeverity } from './types';
+import type { CaseNumbering, Customer, Incident, Severity, Status, Violation, ViolationSeverity } from './types';
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
   critical: 'Critical',
@@ -54,6 +54,9 @@ export function fmtTime(ts: number, seconds = false): string {
   const base = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return seconds ? `${base}:${pad(d.getSeconds())}` : base;
 }
+
+/* An incident number from a Site's numbering, e.g. TRCS-INC- with 6 digits and 1 gives TRCS-INC-000001. */
+export const formatCaseNo = (n: CaseNumbering, value = n.next) => `${n.prefix}${String(value).padStart(n.digits, '0')}`;
 
 export function fmtDate(ts: number): string {
   const d = new Date(ts);
@@ -284,14 +287,6 @@ export function showPendingViolations(e: { preventDefault: () => void }, custome
   const filters: Record<string, unknown> = { view: 'pending', sev: [], customers: [customerId], sources: ['Securonix'], text: policy, sel: null };
   for (const [key, value] of Object.entries(filters)) memory.set(`violations:${key}`, value);
   navigate('/violations');
-}
-
-/* Open Log Source on an unbound resource group, from an alert that waits on it. */
-export function showSourceGroup(e: { preventDefault: () => void }, resourceGroup: string) {
-  e.preventDefault();
-  const place: Record<string, unknown> = { tab: 'todo', text: '', sel: `grp:${resourceGroup}` };
-  for (const [key, value] of Object.entries(place)) memory.set(`sources:${key}`, value);
-  navigate('/sources');
 }
 
 const memory = new Map<string, unknown>();

@@ -1,5 +1,6 @@
 import { plural } from './lib';
 import type {
+  CustomerFrame,
   Template,
   TemplateRule,
   Activity,
@@ -50,7 +51,9 @@ export const TEMPLATES: Template[] = [
     builtIn: true,
     note: 'ใช้เมื่อไม่มีกติกาไหนตรง',
     heading: 'Incident Report',
+    intro: 'รายงานเหตุการณ์ {{incident_id}} ของ {{customer_name}} ตรวจพบเมื่อ {{detected_at}}',
     fields: ['rule_name', 'category', 'risk_score', 'log_source', 'src_ip', 'dst_ip', 'hostname', 'username', 'sha256'],
+    footnote: 'เอกสารนี้จัดทำโดยศูนย์ปฏิบัติการความปลอดภัย (SOC) สำหรับผู้รับที่ระบุเท่านั้น',
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
@@ -61,7 +64,11 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'รูปแบบตามสัญญาของ Partner Sinority',
     heading: 'Sinority Security Incident Report',
+    intro: 'Severity {{severity}} · detected {{detected_at}}',
     fields: ['violation_id', 'rule_name', 'risk_score', 'event_count', 'src_ip', 'dst_ip', 'hostname', 'username', 'user_dept'],
+    fieldLabels: { violation_id: 'Sinority ref.' },
+    footnote: 'Prepared under the Sinority managed SOC agreement.',
+    look: { accent: '#0f766e', logo: 'soc', header: 'line', align: 'left', table: 'striped', density: 'compact', blocks: [{ id: 'intro', on: true }, { id: 'table', on: true }, { id: 'footnote', on: true }] },
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
   },
@@ -83,7 +90,11 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'สรุปสั้นสำหรับผู้บริหาร',
     heading: 'สรุปเหตุการณ์ความปลอดภัย',
+    intro: '{{title}}',
     fields: ['rule_name', 'category', 'risk_score', 'hostname'],
+    fieldLabels: { rule_name: 'สิ่งที่ตรวจพบ', category: 'ประเภท', risk_score: 'ระดับความเสี่ยง', hostname: 'เครื่องที่เกี่ยวข้อง' },
+    footnote: 'ฉบับย่อสำหรับผู้บริหาร รายละเอียดทางเทคนิคอยู่ในไฟล์แนบ',
+    look: { accent: '#7c2d12', logo: 'customer', header: 'band', align: 'center', table: 'boxed', density: 'comfortable', blocks: [{ id: 'intro', on: true }, { id: 'table', on: true }, { id: 'footnote', on: true }] },
     updatedAt: T0 + 3 * 86_400_000,
     updatedBy: 'อรทัย ม.',
   },
@@ -94,9 +105,13 @@ export const TEMPLATES: Template[] = [
     builtIn: true,
     note: 'ใส่ตารางจาก template รายงานให้อัตโนมัติ ไม่ต้องตั้งต่อลูกค้า',
     subject: '[{{customer_code}}] {{incident_id}} {{title}}',
-    opening: 'เรียน ทีมงาน {{customer_name}}\nSOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง',
+    banner: 'แจ้งเหตุการณ์ความปลอดภัย',
+    greeting: 'เรียน ทีมงาน {{customer_name}}',
+    opening: 'SOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง',
     includeReport: true,
-    closing: 'ทีม SOC',
+    closing: 'หากต้องการข้อมูลเพิ่มเติม ตอบกลับอีเมลนี้ได้ทันที',
+    signature: 'ทีม SOC',
+    footnote: 'อีเมลนี้ส่งจากระบบ IM2 โดยอัตโนมัติ',
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
@@ -107,11 +122,60 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'สำหรับลูกค้าที่ต้องการถ้อยคำตามสัญญาบริการ',
     subject: 'แจ้งเหตุการณ์ความปลอดภัย {{incident_id}} ระดับ{{severity}}',
-    opening: 'เรียน ผู้รับผิดชอบระบบสารสนเทศ {{customer_name}}\nตามสัญญาบริการเฝ้าระวังความปลอดภัย SOC ขอแจ้งเหตุการณ์ที่ตรวจพบเมื่อ {{detected_at}} ดังนี้',
+    banner: 'หนังสือแจ้งเหตุการณ์ความปลอดภัย',
+    greeting: 'เรียน ผู้รับผิดชอบระบบสารสนเทศ {{customer_name}}',
+    opening: 'ตามสัญญาบริการเฝ้าระวังความปลอดภัย SOC ขอแจ้งเหตุการณ์ที่ตรวจพบเมื่อ {{detected_at}} ดังนี้',
     includeReport: true,
-    closing: 'ขอแสดงความนับถือ\nศูนย์ปฏิบัติการความปลอดภัย (SOC)',
+    tableTitle: 'รายละเอียดเหตุการณ์ {{incident_id}}',
+    closing: 'ขอแสดงความนับถือ',
+    signature: 'ศูนย์ปฏิบัติการความปลอดภัย (SOC)',
+    footnote: 'โปรดอย่าส่งต่ออีเมลนี้นอกองค์กร',
+    look: { accent: '#1e3a8a', logo: 'soc', header: 'line', align: 'center', table: 'boxed', density: 'comfortable', blocks: [{ id: 'greeting', on: true }, { id: 'opening', on: true }, { id: 'table', on: true }, { id: 'closing', on: true }, { id: 'signature', on: true }, { id: 'footnote', on: true }] },
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
+  },
+];
+
+/* Frames: a customer's letterhead around whatever template they get. KKF and PPE have one, MNR has one switched off, the rest have none. */
+export const FRAMES: CustomerFrame[] = [
+  {
+    customerId: 'kkf',
+    on: true,
+    color: '#15803d',
+    logo: 'mark',
+    title: 'คลังข้าว ฟู้ดส์',
+    tagline: 'ฝ่ายเทคโนโลยีสารสนเทศ · Security Operations',
+    address: '88 ถนนพหลโยธิน แขวงสามเสนใน เขตพญาไท กรุงเทพฯ 10400',
+    notice: 'ข้อมูลในเอกสารนี้เป็นความลับ สำหรับผู้รับที่ระบุเท่านั้น',
+    border: 'double',
+    updatedAt: T0 + 4 * 86_400_000,
+    updatedBy: 'นิดา ส.',
+  },
+  {
+    customerId: 'ppe',
+    on: true,
+    color: '#c2410c',
+    logo: 'mark',
+    title: 'ภูผา พลังงาน',
+    tagline: 'Cyber Security Office',
+    address: '1 อาคารภูผาทาวเวอร์ ถนนวิภาวดีรังสิต เขตจตุจักร กรุงเทพฯ 10900',
+    notice: 'Confidential. For the named recipients only.',
+    border: 'line',
+    updatedAt: T0 + 5 * 86_400_000,
+    updatedBy: 'อรทัย ม.',
+  },
+  {
+    customerId: 'mnr',
+    on: false,
+    color: '#0e7490',
+    logo: 'mark',
+    title: 'มณีรัตน์ ฮอสปิทัล',
+    tagline: 'IT Security',
+    address: '25 ถนนรัชดาภิเษก เขตห้วยขวาง กรุงเทพฯ 10310',
+    notice: 'เอกสารนี้มีข้อมูลที่เป็นความลับของโรงพยาบาล',
+    border: 'none',
+    updatedAt: T0 + 6 * 86_400_000,
+    updatedBy: 'กร ว.',
   },
 ];
 
@@ -151,6 +215,10 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: true,
     logSources: ['Securonix', 'Microsoft Defender', 'Windows Security', 'Proofpoint'],
     kpi: { closed: 212, mttd: 11.4, mttdWithin: 97.2, mttr: 176, mttrWithin: 94.8 },
+    numbering: { prefix: 'SNK-INC-', digits: 6, next: 1 },
+    securonixAutoClose: true,
+    /* Calls the Securonix number WB, and shows the Violation ID where Risk score would be. */
+    caseView: { labels: { securonix_no: 'WB' }, stat: 'violation_id', updatedAt: NOW - 6 * 24 * 60 * MIN, updatedBy: 'วิภา จ.' },
   },
   {
     id: 'ppe',
@@ -168,6 +236,8 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: true,
     logSources: ['Microsoft Defender', 'FortiGate'],
     kpi: { closed: 148, mttd: 8.2, mttdWithin: 98.6, mttr: 104, mttrWithin: 92.1 },
+    numbering: { prefix: 'PPE-INC-', digits: 6, next: 1287 },
+    securonixAutoClose: true,
   },
   {
     id: 'tlt',
@@ -185,6 +255,8 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: true,
     logSources: ['Securonix', 'Proofpoint'],
     kpi: { closed: 96, mttd: 24.7, mttdWithin: 93.4, mttr: 412, mttrWithin: 90.3 },
+    numbering: { prefix: 'TLT-INC-', digits: 6, next: 46 },
+    securonixAutoClose: true,
   },
   {
     id: 'wri',
@@ -201,6 +273,10 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: false,
     logSources: ['Securonix', 'Palo Alto'],
     kpi: { closed: 131, mttd: 12.9, mttdWithin: 95.5, mttr: 203, mttrWithin: 93.7 },
+    numbering: { prefix: 'WRI-INC-', digits: 6, next: 315 },
+    securonixAutoClose: false,
+    /* Does not want Risk score on its incident page. */
+    caseView: { stat: null, updatedAt: NOW - 20 * 24 * 60 * MIN, updatedBy: 'นิดา ส.' },
   },
   {
     id: 'mnr',
@@ -218,6 +294,8 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: true,
     logSources: ['Palo Alto', 'Windows Security'],
     kpi: { closed: 87, mttd: 9.8, mttdWithin: 96.1, mttr: 158, mttrWithin: 91.2 },
+    numbering: { prefix: 'MNR-INC-', digits: 6, next: 9 },
+    securonixAutoClose: true,
   },
   {
     id: 'kkf',
@@ -234,6 +312,8 @@ export const CUSTOMERS: Customer[] = [
     reviewBeforeSend: false,
     logSources: ['Microsoft Defender'],
     kpi: { closed: 54, mttd: 21.3, mttdWithin: 94.4, mttr: 365, mttrWithin: 95.0 },
+    numbering: { prefix: 'KKF-INC-', digits: 6, next: 120 },
+    securonixAutoClose: false,
   },
 ];
 
@@ -436,6 +516,8 @@ function buildIncident(spec: Spec, index: number): Incident {
   const department = customer.departments[spec.d];
   const r = seeded(index * 97 + 13);
   const id = `INC-26-${String(4812 - index * 3).padStart(5, '0')}`;
+  /* Securonix numbers are text: some start with 0, which must survive. */
+  const securonixNo = String((index % 4 === 1 ? 0 : 3) * 10_000_000 + 1_480_000 + index * 731).padStart(8, '0');
   const detectedAt = NOW - spec.ago * MIN;
   const sentAt = spec.sent ? NOW - spec.sent * MIN : null;
   const closedAt = spec.closed ? NOW - spec.closed * MIN : null;
@@ -513,6 +595,7 @@ function buildIncident(spec: Spec, index: number): Incident {
   return {
     id,
     customerId: spec.c,
+    securonixNo,
     departmentId: department.id,
     title: spec.t,
     kind: spec.k,
@@ -555,11 +638,45 @@ function buildIncident(spec: Spec, index: number): Incident {
 
 export const INCIDENTS: Incident[] = SPECS.map(buildIncident);
 
+/* IoCs from all three channels. Values match fields on the mock incidents and Violations, so the detail finds real
+   events; 203.0.113.36 is the rich one, seen at four Sites. Sightings stand in for a SIEM log search on the value. */
+const HR = 60 * MIN;
 export const IOCS: Ioc[] = [
-  { id: 'ioc-1', type: 'IP', value: '203.0.113.87', customerId: 'mnr', incidentId: 'INC-26-04806', by: 'กร ว.', at: NOW - 58 * MIN },
-  { id: 'ioc-2', type: 'Hash', value: '9f2c4e7ab1d06c3e58a4f0b7d2e91c6a4471be0d3fa8c25e7b60d19c4ea3f712', customerId: 'snk', incidentId: 'INC-26-04800', by: ME, at: NOW - 410 * MIN },
-  { id: 'ioc-3', type: 'Host', value: 'WRI-WS-0231', customerId: 'wri', incidentId: 'INC-26-04782', by: 'ภาคิน ท.', at: NOW - 760 * MIN },
-  { id: 'ioc-4', type: 'IP', value: '198.51.100.44', customerId: 'tlt', incidentId: 'INC-26-04791', by: 'อรทัย ม.', at: NOW - 1320 * MIN },
+  {
+    id: 'ioc-1', type: 'IP', value: '203.0.113.36', customerId: 'mnr', incidentId: 'INC-26-04806', by: 'กร ว.', at: NOW - 18 * MIN, channel: 'incident',
+    sightings: [
+      { at: NOW - 23 * MIN, customerId: 'mnr', source: 'Palo Alto', event: 'Outbound TLS to 203.0.113.36:443 from MNR-WS-0469', action: 'allowed', incidentId: 'INC-26-04806' },
+      { at: NOW - 3 * HR, customerId: 'snk', source: 'Palo Alto', event: 'Outbound HTTPS 1.2 GB to 203.0.113.36 after hours', action: 'allowed', incidentId: 'INC-26-04755' },
+      { at: NOW - 40 * MIN, customerId: 'tlt', source: 'Securonix', event: 'POS beacon every 60 s to 203.0.113.36', action: 'allowed', incidentId: 'INC-26-04761' },
+      { at: NOW - 9 * HR, customerId: 'ppe', source: 'FortiGate', event: 'Deny outbound to 203.0.113.36:443 (C2 blocklist)', action: 'blocked', incidentId: null },
+      { at: NOW - 30 * HR, customerId: 'kkf', source: 'FortiGate', event: 'Deny outbound to 203.0.113.36:8443', action: 'blocked', incidentId: null },
+    ],
+    impacts: [
+      { id: 'imp-1', customerId: 'mnr', text: 'MNR-WS-0469 ติดต่อ C2 ต่อเนื่อง 25 นาที แยกเครื่องออกจากเครือข่ายแล้ว ยังไม่พบการส่งข้อมูลออก', by: 'กร ว.', at: NOW - 9 * MIN },
+      { id: 'imp-2', customerId: 'snk', text: 'ส่งข้อมูลออก 1.2 GB ช่วง 02:00 รอลูกค้ายืนยันว่าเป็นข้อมูลอะไร', by: 'อรทัย ม.', at: NOW - 150 * MIN },
+      { id: 'imp-3', customerId: 'ppe', text: 'FortiGate บล็อกได้ทั้งหมด ไม่มีผลกระทบ', by: 'ธนพล ร.', at: NOW - 8 * HR },
+    ],
+  },
+  {
+    id: 'ioc-2', type: 'Hash', value: '0e93a545b3e192b2cdf94bb5c6d8cdfedf5ede741061434f9027821282c46186', customerId: 'snk', incidentId: 'INC-26-04800', by: ME, at: NOW - 410 * MIN, channel: 'incident',
+    sightings: [{ at: NOW - 22 * HR, customerId: 'kkf', source: 'Microsoft Defender', event: 'svchost32.exe quarantined on KKF-WS-0388', action: 'blocked', incidentId: null }],
+    impacts: [{ id: 'imp-4', customerId: 'snk', text: 'พบไฟล์บน SNK-WS-0058 เครื่องเดียว Defender ลบแล้ว', by: ME, at: NOW - 400 * MIN }],
+  },
+  { id: 'ioc-3', type: 'Host', value: 'WRI-WS-0202', customerId: 'wri', incidentId: 'INC-26-04782', by: 'ภาคิน ท.', at: NOW - 280 * MIN, channel: 'incident' },
+  { id: 'ioc-4', type: 'IP', value: '198.51.100.147', customerId: 'tlt', incidentId: 'INC-26-04791', by: 'อรทัย ม.', at: NOW - 610 * MIN, channel: 'incident' },
+  {
+    id: 'ioc-5', type: 'URL', value: 'http://203.0.113.51/login/o365.php', customerId: 'tlt', incidentId: 'INC-26-04791', by: 'อรทัย ม.', at: NOW - 600 * MIN, channel: 'manual',
+    note: 'ลิงก์ในอีเมลฟิชชิ่ง ผู้ใช้คลิกแล้ว 1 คน',
+  },
+  { id: 'ioc-6', type: 'Email', value: 'billing@invoice-th.example.com', customerId: 'kkf', incidentId: 'INC-26-04749', by: 'ภาคิน ท.', at: NOW - 395 * MIN, channel: 'manual', note: 'ผู้ส่งอีเมลแนบ invoice_0811.docm' },
+  { id: 'ioc-7', type: 'Domain', value: 'cdn-sync.example.net', customerId: null, incidentId: null, by: 'ธนพล ร.', at: NOW - 2 * 24 * HR - 35 * MIN, channel: 'manual', note: 'จาก advisory ของ ThaiCERT เฝ้าทุก Site' },
+  { id: 'ioc-8', type: 'IP', value: '203.0.113.232', customerId: null, incidentId: null, by: 'ธนพล ร.', at: NOW - 3 * 24 * HR - 2 * HR, channel: 'import', file: 'cyware-weekly-49.csv', note: 'Cyware: C2 infrastructure' },
+  { id: 'ioc-9', type: 'IP', value: '198.51.100.30', customerId: null, incidentId: null, by: 'ธนพล ร.', at: NOW - 3 * 24 * HR - 2 * HR, channel: 'import', file: 'cyware-weekly-49.csv', note: 'Cyware: scanner' },
+  { id: 'ioc-10', type: 'Domain', value: 'files.example-share.org', customerId: null, incidentId: null, by: 'ธนพล ร.', at: NOW - 3 * 24 * HR - 2 * HR, channel: 'import', file: 'cyware-weekly-49.csv' },
+  { id: 'ioc-11', type: 'Hash', value: 'a3c9e4f1b27d6508c91e3f7a4b2d8e60', customerId: null, incidentId: null, by: 'ธนพล ร.', at: NOW - 3 * 24 * HR - 2 * HR, channel: 'import', file: 'cyware-weekly-49.csv' },
+  { id: 'ioc-12', type: 'IP', value: '198.51.100.165', customerId: 'kkf', incidentId: null, by: 'กร ว.', at: NOW - 26 * HR, channel: 'import', file: 'kkf-blocklist.txt' },
+  { id: 'ioc-13', type: 'IP', value: '203.0.113.201', customerId: 'kkf', incidentId: null, by: 'กร ว.', at: NOW - 26 * HR, channel: 'import', file: 'kkf-blocklist.txt' },
+  { id: 'ioc-14', type: 'IP', value: '2001:db8:4f1::23', customerId: 'kkf', incidentId: null, by: 'กร ว.', at: NOW - 26 * HR, channel: 'import', file: 'kkf-blocklist.txt' },
 ];
 
 /* Event rate leading up to detection, for the waveform on the case summary. */
@@ -812,6 +929,7 @@ export function incidentFromViolations(list: Violation[], customer: Customer, by
     status: 'new',
     assignee: by,
     logSource: source,
+    securonixNo: null,
     detectedAt: first.at,
     sentAt: null,
     closedAt: null,
@@ -830,3 +948,100 @@ export function incidentFromViolations(list: Violation[], customer: Customer, by
 }
 
 const SEV_RANK: Record<ViolationSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+/* ---------- Customer connections and device actions (IM-35 … IM-38) ---------- */
+
+const CONN_DAY = 24 * HR;
+/* Secrets are never kept: only the last 4 characters, to tell two tokens apart. */
+export const CONNECTIONS: import('./types').Connection[] = [
+  {
+    id: 'conn-snk-s1', customerId: 'snk', kind: 's1', name: 'SentinelOne ศรีนคร', url: 'https://srinakorn.sentinelone.net', auth: 'token', clientId: '',
+    secretHint: 'f3a9', secretSetAt: NOW - 41 * CONN_DAY, secretSetBy: 'นิดา ส.', secretExpiresAt: NOW + 139 * CONN_DAY,
+    isolate: true, matchField: 'hostname', blockField: 'sha256',
+    lastTest: { at: NOW - 2 * HR, by: 'อรทัย ม.', result: 'ok', text: 'SentinelOne answered with Management API v2.1.' },
+    updatedAt: NOW - 41 * CONN_DAY, updatedBy: 'นิดา ส.',
+  },
+  {
+    id: 'conn-snk-cs', customerId: 'snk', kind: 'crowdsec', name: 'CrowdSec Edge', url: 'https://crowdsec.srinakorn.example:8080', auth: 'token', clientId: '',
+    secretHint: '7c21', secretSetAt: NOW - 20 * CONN_DAY, secretSetBy: 'นิดา ส.', secretExpiresAt: null,
+    isolate: false, matchField: 'hostname', blockField: 'src_ip',
+    lastTest: { at: NOW - CONN_DAY, by: 'นิดา ส.', result: 'ok', text: 'CrowdSec answered with Local API v1.' },
+    updatedAt: NOW - 20 * CONN_DAY, updatedBy: 'นิดา ส.',
+  },
+  {
+    id: 'conn-ppe-s1', customerId: 'ppe', kind: 's1', name: 'SentinelOne ภูผา', url: 'https://phupha.sentinelone.net', auth: 'token', clientId: '',
+    secretHint: '0b5e', secretSetAt: NOW - 183 * CONN_DAY, secretSetBy: 'นิดา ส.', secretExpiresAt: NOW - 3 * CONN_DAY,
+    isolate: true, matchField: 'hostname', blockField: 'sha256',
+    lastTest: { at: NOW - 5 * HR, by: 'อรทัย ม.', result: 'expired', text: '401 Unauthorized: the API token has expired. Replace it to use this connection.' },
+    updatedAt: NOW - 183 * CONN_DAY, updatedBy: 'นิดา ส.',
+  },
+  {
+    id: 'conn-wri-rest', customerId: 'wri', kind: 'rest', name: 'Waree SOAR gateway', url: 'https://soar.waree.example/api/v1', auth: 'oauth', clientId: 'im2-soc-waree',
+    secretHint: 'K2pd', secretSetAt: NOW - 64 * CONN_DAY, secretSetBy: 'นิดา ส.', secretExpiresAt: NOW + 301 * CONN_DAY,
+    isolate: true, matchField: 'ip', blockField: 'username',
+    lastTest: { at: NOW - 9 * HR, by: 'นิดา ส.', result: 'ok', text: 'Other (REST API) answered with Generic REST.' },
+    updatedAt: NOW - 12 * CONN_DAY, updatedBy: 'นิดา ส.',
+  },
+  {
+    id: 'conn-mnr-cs', customerId: 'mnr', kind: 'crowdsec', name: 'CrowdSec โรงพยาบาล', url: 'https://crowdsec.maneerat.invalid:8080', auth: 'token', clientId: '',
+    secretHint: '91de', secretSetAt: NOW - 6 * CONN_DAY, secretSetBy: 'นิดา ส.', secretExpiresAt: null,
+    isolate: false, matchField: 'hostname', blockField: 'src_ip',
+    lastTest: { at: NOW - 6 * CONN_DAY, by: 'นิดา ส.', result: 'unreachable', text: 'No answer from crowdsec.maneerat.invalid after 10 s. Check the URL and that the customer allows IM2\'s address.' },
+    updatedAt: NOW - 6 * CONN_DAY, updatedBy: 'นิดา ส.',
+  },
+];
+
+/* The oldest incident with a host for the customer, so the commands below happen after it was opened. */
+const hostIn = (customerId: string) => {
+  const inc = INCIDENTS.filter((i) => i.customerId === customerId && i.groups.some((g) => g.items.some((f) => f.key === 'hostname' && f.value))).sort((a, b) => a.detectedAt - b.detectedAt)[0];
+  const det = inc?.detectedAt ?? NOW - 3 * CONN_DAY;
+  /* A moment part of the way from when the incident was opened to now. */
+  const when = (share: number) => Math.round(det + (NOW - det) * share);
+  return { id: inc?.id ?? null, host: inc?.groups.flatMap((g) => g.items).find((f) => f.key === 'hostname')?.value ?? `${customerId.toUpperCase()}-WS-0101`, when };
+};
+const SNK_HOST = hostIn('snk');
+const PPE_HOST = hostIn('ppe');
+
+/* Newest first, as the log shows it. */
+export const DEVICE_LOG: import('./types').DeviceLogEntry[] = [
+  {
+    id: 'dl-6', at: SNK_HOST.when(0.8), customerId: 'snk', incidentId: SNK_HOST.id, connectionId: 'conn-snk-s1', connectionName: 'SentinelOne ศรีนคร', kind: 'isolate',
+    target: SNK_HOST.host, targetId: null, by: 'อรทัย ม.', state: 'done', detail: 'SentinelOne reports the device is isolated from the network.', doneAt: SNK_HOST.when(0.8) + 4000,
+  },
+  {
+    id: 'dl-5', at: PPE_HOST.when(0.6), customerId: 'ppe', incidentId: PPE_HOST.id, connectionId: 'conn-ppe-s1', connectionName: 'SentinelOne ภูผา', kind: 'isolate',
+    target: PPE_HOST.host, targetId: null, by: 'อรทัย ม.', state: 'failed', detail: '401 Unauthorized: the API token has expired. Replace it to use this connection.', doneAt: PPE_HOST.when(0.6) + 3000,
+  },
+  {
+    id: 'dl-4', at: PPE_HOST.when(0.6) + 60_000, customerId: 'ppe', incidentId: null, connectionId: 'conn-ppe-s1', connectionName: 'SentinelOne ภูผา', kind: 'test',
+    target: null, targetId: null, by: 'อรทัย ม.', state: 'failed', detail: '401 Unauthorized: the API token has expired. Replace it to use this connection.', doneAt: PPE_HOST.when(0.6) + 60_000,
+  },
+  {
+    id: 'dl-3', at: SNK_HOST.when(0.5), customerId: 'snk', incidentId: SNK_HOST.id, connectionId: 'conn-snk-s1', connectionName: 'SentinelOne ศรีนคร', kind: 'isolate',
+    target: 'PPE-WS-0311', targetId: null, by: 'ธนพล ร.', state: 'refused',
+    detail: 'PPE-WS-0311 belongs to ภูผา พลังงาน. Commands can only go to devices of this incident\'s customer, ศรีนคร โลจิสติกส์.', doneAt: SNK_HOST.when(0.5),
+  },
+  {
+    id: 'dl-2', at: SNK_HOST.when(0.3), customerId: 'snk', incidentId: SNK_HOST.id, connectionId: 'conn-snk-s1', connectionName: 'SentinelOne ศรีนคร', kind: 'isolate',
+    target: SNK_HOST.host, targetId: null, by: 'กร ว.', state: 'refused', detail: 'Your account does not have Edit permission for Device actions.', doneAt: SNK_HOST.when(0.3),
+  },
+  {
+    id: 'dl-1', at: NOW - 20 * CONN_DAY, customerId: 'snk', incidentId: null, connectionId: 'conn-snk-cs', connectionName: 'CrowdSec Edge', kind: 'connection',
+    target: null, targetId: null, by: 'นิดา ส.', state: 'done', detail: 'Added CrowdSec connection · Token ending ••••7c21', doneAt: NOW - 20 * CONN_DAY,
+  },
+  {
+    id: 'dl-0', at: NOW - 41 * CONN_DAY, customerId: 'snk', incidentId: null, connectionId: 'conn-snk-s1', connectionName: 'SentinelOne ศรีนคร', kind: 'connection',
+    target: null, targetId: null, by: 'นิดา ส.', state: 'done', detail: 'Added SentinelOne connection · Token ending ••••f3a9', doneAt: NOW - 41 * CONN_DAY,
+  },
+];
+
+/* The same commands, as the incident timelines tell them. */
+for (const e of DEVICE_LOG) {
+  const inc = e.incidentId ? INCIDENTS.find((i) => i.id === e.incidentId) : undefined;
+  if (!inc || e.kind === 'connection' || e.kind === 'test') continue;
+  const verb = e.kind === 'isolate' ? 'Isolate device' : e.kind === 'release' ? 'Release device' : 'Block';
+  if (e.state === 'refused') inc.activity.push({ id: `${inc.id}-${e.id}`, at: e.at, actor: e.by, text: `${verb} ${e.target}: refused. ${e.detail}` });
+  else {
+    inc.activity.push({ id: `${inc.id}-${e.id}-a`, at: e.at, actor: e.by, text: `${verb} ${e.target} requested via ${e.connectionName}` });
+    inc.activity.push({ id: `${inc.id}-${e.id}-b`, at: e.doneAt ?? e.at, actor: 'System', text: `${verb} ${e.target}: ${e.state}. ${e.detail}` });
+  }
+}

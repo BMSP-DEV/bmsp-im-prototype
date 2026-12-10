@@ -1,17 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Inbox, Pencil, Plus, Trash2 } from 'lucide-react';
-import { fmtMinutes, navigate, plural, SEVERITY_LABEL, SEVERITY_ORDER } from '../lib';
+import { fmtMinutes, navigate, plural, SEVERITY_LABEL, SEVERITY_ORDER, useRoute } from '../lib';
 import { ENCRYPTION_RULES } from '../mock';
 import { defaultSmtp, LINE_LABEL, LINES, needsAction, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
 import { resolveTemplate } from '../templates';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
-import { Field, ICON, Modal, Segmented, SevTag, Sheet, TenantStrip, Toggle, Words } from '../ui';
+import { Field, ICON, Modal, Segmented, SevTag, Sheet, Tabs, TenantStrip, Toggle, Words } from '../ui';
+import { NOTE, SettingRow, TableCardHeader, useSaveCustomer } from './customers/parts';
+import { IncidentSettings } from './customers/Numbering';
+import { ConnectionSettings } from './customers/Connections';
 import type { Customer, Department, RecipientLine, Severity, SlaTarget } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item';
@@ -20,12 +23,22 @@ import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 
-/* A small block of text under a card or setting title. */
-const NOTE = 'text-xs leading-[18px] text-muted-foreground';
+/* The customer's settings come in three groups; the group is part of the address, so a link can open it. */
+type SettingsTab = 'delivery' | 'incidents' | 'connections';
 
 export function CustomersPage({ customerId }: { customerId?: string }) {
-  const { customers, incidents, setScope } = useStore();
+  const { customers, incidents, setScope, can, connections } = useStore();
   const customer = customers.find((c) => c.id === customerId) ?? customers[0];
+  const route = useRoute();
+  const seesConnections = can('devices', 'view');
+  const asked = route[0] === 'customers' ? route[2] : undefined;
+  const tab: SettingsTab = asked === 'incidents' || (asked === 'connections' && seesConnections) ? asked : 'delivery';
+  const tabs: { id: SettingsTab; label: string; count?: number }[] = [
+    { id: 'delivery', label: 'Delivery' },
+    { id: 'incidents', label: 'Incident numbers' },
+    ...(seesConnections ? [{ id: 'connections' as const, label: 'Connections', count: connections.filter((x) => x.customerId === customer.id).length }] : []),
+  ];
+  const hrefOf = (id: string, t: SettingsTab = tab) => `#/customers/${id}${t === 'delivery' ? '' : `/${t}`}`;
   const openOf = (id: string) => incidents.filter((i) => i.customerId === id && i.status !== 'closed').length;
 
   return (
@@ -46,7 +59,7 @@ export function CustomersPage({ customerId }: { customerId?: string }) {
                   variant="outline"
                   className={cn('flex-none flex-nowrap gap-3 rounded-lg bg-card p-3 [a]:hover:bg-surface-2 max-md:p-1.5', active && 'picked border-picked bg-picked [a]:hover:bg-picked')}
                 >
-                  <a href={`#/customers/${c.id}`} aria-current={active ? 'true' : undefined}>
+                  <a href={hrefOf(c.id)} aria-current={active ? 'true' : undefined}>
                     {/* Phones show the list as a strip of codes; the name is the hover title. */}
                     <span className="hidden font-mono text-xs leading-5 font-semibold max-md:inline" title={c.name}>
                       {c.code}
@@ -87,13 +100,20 @@ export function CustomersPage({ customerId }: { customerId?: string }) {
             </Button>
           </header>
 
-          {/* Who gets the case and the SLA in one column, how it is sent in the other; one line between them. */}
-          <div className="settings">
-            <div className="settings-main">
-              <Departments key={`d-${customer.id}`} customer={customer} />
-              <SlaTable key={`s-${customer.id}`} customer={customer} />
-            </div>
-            <DeliverySettings key={`m-${customer.id}`} customer={customer} />
+          <Tabs panelId="customer-settings" listClassName="flex-none overflow-x-auto px-4 [scrollbar-width:none]" tabs={tabs} value={tab} onChange={(t) => window.location.replace(hrefOf(customer.id, t))} />
+          <div id="customer-settings" role="tabpanel" aria-labelledby={`customer-settings-tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
+            {tab === 'delivery' && (
+              /* Who gets the case and the SLA in one column, how it is sent in the other; one line between them. */
+              <div className="settings">
+                <div className="settings-main">
+                  <Departments key={`d-${customer.id}`} customer={customer} />
+                  <SlaTable key={`s-${customer.id}`} customer={customer} />
+                </div>
+                <DeliverySettings key={`m-${customer.id}`} customer={customer} />
+              </div>
+            )}
+            {tab === 'incidents' && <IncidentSettings key={`n-${customer.id}`} customer={customer} />}
+            {tab === 'connections' && <ConnectionSettings key={`c-${customer.id}`} customer={customer} />}
           </div>
         </section>
       </div>
@@ -101,26 +121,6 @@ export function CustomersPage({ customerId }: { customerId?: string }) {
   );
 }
 
-/* Every customer setting saves as it changes, says so, and can be taken back from the toast. */
-function useSaveCustomer(customer: Customer) {
-  const { updateCustomer, toast } = useStore();
-  return (message: string, patch: (c: Customer) => Customer) => {
-    const before = customer;
-    updateCustomer(customer.id, patch);
-    toast(message, () => updateCustomer(customer.id, () => before));
-  };
-}
-
-/* The head of a pane that runs a table edge to edge: title and note on the left, the action on the right, a line under it. */
-function TableCardHeader({ title, note, action }: { title: string; note: string; action?: ReactNode }) {
-  return (
-    <CardHeader className="border-b pt-4 pb-3">
-      <CardTitle aria-level={3}>{title}</CardTitle>
-      <CardDescription className={NOTE}>{note}</CardDescription>
-      {action && <CardAction>{action}</CardAction>}
-    </CardHeader>
-  );
-}
 
 
 /* Some group on the To line has to get every case, or a mail the system prepares can leave with nobody on To. */
@@ -492,20 +492,6 @@ function SlaTable({ customer }: { customer: Customer }) {
   );
 }
 
-/* One setting: its name and what it does on the left, the control on the right. */
-function SettingRow({ title, note, children }: { title: string; note: string; children: ReactNode }) {
-  return (
-    <Item size="sm" className="flex-nowrap gap-4 p-0">
-      <ItemContent className="min-w-0 gap-0">
-        <ItemTitle role="heading" aria-level={4}>
-          {title}
-        </ItemTitle>
-        <ItemDescription className={cn(NOTE, 'line-clamp-none text-pretty')}>{note}</ItemDescription>
-      </ItemContent>
-      <ItemActions>{children}</ItemActions>
-    </Item>
-  );
-}
 
 /* A plain list inside a card: no header row, the content runs to the card edges, text wraps.
    The template and why it was picked share one cell, so a narrow column still reads in two lines. */

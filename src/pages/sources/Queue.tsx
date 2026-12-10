@@ -1,4 +1,4 @@
-import { fmtAge, plural } from '../../lib';
+import { fmtAge } from '../../lib';
 import { lastSeenOf, SOURCE_STATUS_LABEL } from '../../sources';
 import { Pill } from '../../ui';
 import type { LogSource, UnmappedGroup } from '../../types';
@@ -6,7 +6,7 @@ import { cn } from '@/components/lib/utils';
 import { MiniStrip } from './Heatmap';
 import { agoText, num, STATUS_TONE, type Dismissed, type State } from './model';
 
-/* The cards of Needs attention, in the style of the Flow Status queue: the first line says what is wrong and since when,
+/* The cards of Needs attention: the first line says what is wrong and since when,
    the customer's full name closes it, and the host is the card's title. */
 
 export function SourceCard({ id, s, st, now, customer, selected, onOpen }: { id: string; s: LogSource; st: State; now: number; customer: string; selected: boolean; onOpen: () => void }) {
@@ -50,7 +50,7 @@ export function SourceCard({ id, s, st, now, customer, selected, onOpen }: { id:
   );
 }
 
-export function GroupCard({ id, g, dismissed, alerts, now, customer, selected, onOpen }: { id: string; g: UnmappedGroup | Dismissed; dismissed: boolean; alerts: number; now: number; customer: string | null; selected: boolean; onOpen: () => void }) {
+export function GroupCard({ id, g, dismissed, now, customer, selected, onOpen }: { id: string; g: UnmappedGroup | Dismissed; dismissed: boolean; now: number; customer: string | null; selected: boolean; onOpen: () => void }) {
   return (
     <div id={id} className={cn('qi', selected && 'is-selected picked', dismissed && !selected && 'opacity-60')}>
       <div className="qi-top">
@@ -72,7 +72,6 @@ export function GroupCard({ id, g, dismissed, alerts, now, customer, selected, o
             </>
           )}
         </span>
-        {!dismissed && alerts > 0 && <span className="flex-none text-ink-2">{plural(alerts, 'alert')} waiting</span>}
       </div>
     </div>
   );
