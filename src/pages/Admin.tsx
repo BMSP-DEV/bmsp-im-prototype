@@ -12,7 +12,7 @@ import { Ctx, useGo } from './admin/shared';
 
 /* Admin Console: overview first, everything else one tab away; a row opens its detail in a sheet, except team alerts,
    whose events-by-channels table opens a cell beside it. Addresses, after #/admin:
-   /                                 ภาพรวม
+   /                                 Overview
    /connections[/<id>[/secret]]      a connection; /secret opens the replace field
    /alerts[/<eventId>/<channelId>]   team alerts; one cell's conditions with the card preview
    /alerts/channel/<id|new>[/webhook]
@@ -53,11 +53,11 @@ function Body({ tab, rest, counts }: { tab: Tab; rest: string[]; counts: Partial
         onChange={(t) => go(t === 'overview' ? '' : `/${t}`)}
         tabs={[
           /* The same number as the sidebar. */
-          { id: 'overview', label: 'ภาพรวม', count: counts.overview },
-          { id: 'connections', label: 'การเชื่อมต่อ', count: counts.connections },
-          { id: 'alerts', label: 'แจ้งทีม', count: counts.alerts },
-          { id: 'keys', label: 'กุญแจระบบอื่น', count: counts.keys },
-          { id: 'log', label: 'บันทึก' },
+          { id: 'overview', label: 'Overview', count: counts.overview },
+          { id: 'connections', label: 'Connections', count: counts.connections },
+          { id: 'alerts', label: 'Team alerts', count: counts.alerts },
+          { id: 'keys', label: 'API keys', count: counts.keys },
+          { id: 'log', label: 'Log' },
         ]}
       />
       <div id="admin-panel" role="tabpanel" aria-labelledby={`admin-panel-tab-${tab}`} className="page">

@@ -16,8 +16,8 @@ export function IocPage() {
   /* A value isolated by mistake can be taken out; the case history keeps both steps. */
   const remove = (item: Ioc) => {
     const short = item.value.length > 22 ? `${item.value.slice(0, 22)}…` : item.value;
-    removeIoc(item, `นำ ${short} ออกจาก IoC`);
-    toast(`นำ ${short} ออกจาก IoC แล้ว`, () => restoreIoc(item, `คืน ${short} เข้า IoC`));
+    removeIoc(item, `Removed ${short} from IoC`);
+    toast(`Removed ${short} from IoC.`, () => restoreIoc(item, `Restored ${short} to IoC`));
   };
   const [types, setTypes] = useMemory<string[]>('ioc:types', []);
   const [customerIds, setCustomerIds] = useMemory<string[]>('ioc:customers', []);
@@ -34,29 +34,29 @@ export function IocPage() {
     <div className="page">
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-4 py-3">
         <label className="sr-only" htmlFor="ioc-text">
-          ค้นหา IoC
+          Search IoC
         </label>
         <InputGroup className="w-[260px] max-md:w-full pointer-coarse:min-h-11">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
-          <InputGroupInput id="ioc-text" placeholder="ค้นหาค่าหรือเลขเคส" value={text} onChange={(e) => setText(e.target.value)} />
+          <InputGroupInput id="ioc-text" placeholder="Search value or incident no." value={text} onChange={(e) => setText(e.target.value)} />
         </InputGroup>
-        <MultiMenu label="ประเภท" selected={types} onChange={setTypes} options={['IP', 'Hash', 'Host'].map((t) => ({ value: t, label: t }))} />
-        <MultiMenu label="ลูกค้า" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
+        <MultiMenu label="Type" selected={types} onChange={setTypes} options={['IP', 'Hash', 'Host'].map((t) => ({ value: t, label: t }))} />
+        <MultiMenu label="Customer" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
       </div>
-      <Card variant="pane" role="region" aria-label="รายการ IoC" className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
+      <Card variant="pane" role="region" aria-label="IoC list" className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
         <Table containerClassName="min-h-0 flex-1 overflow-auto">
           <TableHeader>
             <TableRow>
-              <TableHead>ประเภท</TableHead>
-              <TableHead className="cell-title">ค่า</TableHead>
-              <TableHead className="col-customer">ลูกค้า</TableHead>
-              <TableHead>เคสต้นทาง</TableHead>
-              <TableHead className="col-assignee">เพิ่มโดย</TableHead>
-              <TableHead className="col-detected">เมื่อ</TableHead>
-              {canRemove && <TableHead aria-label="คำสั่ง" />}
-              <TableHead className="cell-chevron w-8" aria-label="เปิดเคส" />
+              <TableHead>Type</TableHead>
+              <TableHead className="cell-title">Value</TableHead>
+              <TableHead className="col-customer">Customer</TableHead>
+              <TableHead>Source incident</TableHead>
+              <TableHead className="col-assignee">Added by</TableHead>
+              <TableHead className="col-detected">Added</TableHead>
+              {canRemove && <TableHead aria-label="Actions" />}
+              <TableHead className="cell-chevron w-8" aria-label="Open incident" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -87,13 +87,13 @@ export function IocPage() {
                 {canRemove && (
                   <TableCell className="text-right">
                     <Button variant="outline" size="sm"
-                      aria-label={`นำ ${i.value} ออกจาก IoC`}
+                      aria-label={`Remove ${i.value} from IoC`}
                       onClick={(e) => {
                         e.stopPropagation();
                         remove(i);
                       }}
                     >
-                      นำออก
+                      Remove
                     </Button>
                   </TableCell>
                 )}
@@ -105,7 +105,7 @@ export function IocPage() {
             {rows.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={canRemove ? 8 : 7} className="h-auto p-0 whitespace-normal">
-                  <EmptyState title="ไม่มี IoC ตามเงื่อนไขนี้" />
+                  <EmptyState title="No IoCs match these filters" />
                 </TableCell>
               </TableRow>
             )}

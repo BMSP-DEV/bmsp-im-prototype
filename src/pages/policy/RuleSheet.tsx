@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { useStore } from '../../store';
 import { nextPolicyId, policyKey, policyProblem, ruleFor } from '../../policies';
-import { useNow } from '../../lib';
+import { plural, useNow } from '../../lib';
 import { Field, ICON_SM, Sheet } from '../../ui';
 import type { PolicyRule } from '../../types';
 import { cn } from '@/components/lib/utils';
@@ -31,7 +31,7 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
 
   const list = editing ? [name] : names;
   const problems = customer ? list.map((n) => policyProblem(policies, customer, n, editing?.id)) : [];
-  const blocking = !customer ? 'เลือกลูกค้า' : !list.length ? 'เลือกชื่อ Policy อย่างน้อย 1 ชื่อ' : (problems.find(Boolean) ?? valuesProblem(values));
+  const blocking = !customer ? 'Choose a customer.' : !list.length ? 'Choose at least one policy name.' : (problems.find(Boolean) ?? valuesProblem(values));
   const dirty = editing ? name !== editing.policy || !sameValues(values, valuesOf(editing)) : names.length > 0 || !sameValues(values, BLANK);
   /* Jumping to an existing rule closes this form, so what was picked here is asked about first, like closing it. */
   const [leaving, setLeaving] = useState<PolicyRule | null>(null);
@@ -45,26 +45,26 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
       ? [{ ...editing, ...v, policy: name.trim(), by: me.name, at }]
       : names.map((policy) => ({ id: nextPolicyId(), customerId: customer.id, policy, ...v, by: me.name, at }));
     const undo = savePolicies(rules);
-    toast(editing ? `บันทึกกฎของ "${rules[0].policy}" แล้ว` : `ตั้งกฎ ${rules.length} ชื่อให้ ${customer.name} แล้ว`, undo);
+    toast(editing ? `Saved the rule for "${rules[0].policy}"` : `Set rules for ${plural(rules.length, 'name')} at ${customer.name}`, undo);
     onSaved(rules.map((r) => r.id));
     onClose();
   };
 
   return (
     <Sheet
-      title={editing ? 'แก้กฎ' : 'เพิ่ม Policy'}
+      title={editing ? 'Edit rule' : 'Add policy'}
       width={600}
       onClose={onClose}
       dirty={dirty}
       footer={
         leaving ? (
           <div className="flex w-full flex-wrap items-center gap-2" role="alert">
-            <span className="flex-[1_1_240px] font-medium">ไปแก้กฎ "{leaving.policy}" แล้วที่เลือกไว้ในฟอร์มนี้จะหาย</span>
+            <span className="flex-[1_1_240px] font-medium">Editing the rule for "{leaving.policy}" discards what you entered in this form.</span>
             <Button variant="outline" onClick={() => setLeaving(null)} autoFocus>
-              กรอกต่อ
+              Keep editing
             </Button>
             <Button variant="outline" onClick={() => onEdit(leaving)}>
-              ไปแก้กฎนี้
+              Edit that rule
             </Button>
           </div>
         ) : (
@@ -72,16 +72,16 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
             <p className={cn('mr-auto min-w-0 flex-[1_1_240px] text-[13px] leading-5', blocking && problems.some(Boolean) ? 'text-bad' : 'text-ink-2')} aria-live="polite">
               {blocking ?? (
                 <>
-                  {list.length > 1 ? `${list.length} ชื่อ` : 'ชื่อนี้'}ของ {customer?.name}: {actionText(values.action, values.severity, customer!)} · {mailText(values, customer!)}
-                  {!values.active && ' · ปิดใช้งานไว้'}
+                  {list.length > 1 ? `${list.length} names` : 'This name'} at {customer?.name}: {actionText(values.action, values.severity, customer!)} · {mailText(values, customer!)}
+                  {!values.active && ' · off'}
                 </>
               )}
             </p>
             <Button variant="outline" onClick={onClose}>
-              ยกเลิก
+              Cancel
             </Button>
             <Button disabled={Boolean(blocking)} onClick={save}>
-              {editing ? 'บันทึก' : names.length > 1 ? `บันทึก ${names.length} กฎ` : 'บันทึก'}
+              {editing ? 'Save' : names.length > 1 ? `Save ${names.length} rules` : 'Save'}
             </Button>
           </div>
         )
@@ -89,11 +89,11 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
     >
       <FieldGroup className="gap-5 pt-4">
         {editing || inView.length === 1 ? (
-          <Field label="ลูกค้า">
+          <Field label="Customer">
             <p className="text-sm leading-5 font-medium">{customer?.name}</p>
           </Field>
         ) : (
-          <Field label="ลูกค้า">
+          <Field label="Customer">
             <NativeSelect
               wrapperClassName="w-full"
               value={customerId}
@@ -103,7 +103,7 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
               }}
             >
               <option value="" disabled>
-                เลือกลูกค้า
+                Choose a customer
               </option>
               {inView.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -115,7 +115,7 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
         )}
 
         {editing ? (
-          <Field label="ชื่อ Policy" hint={problems[0] ?? (customer ? seenText(seenOf(policySeen, customer.id, name), now) : undefined)}>
+          <Field label="Policy name" hint={problems[0] ?? (customer ? seenText(seenOf(policySeen, customer.id, name), now) : undefined)}>
             <Input value={name} onChange={(e) => setName(e.target.value)} aria-invalid={Boolean(problems[0])} />
           </Field>
         ) : (
@@ -167,20 +167,20 @@ function NamePicker({
   const guess = typedNew ? nearest(query, seen.map((s) => s.policy)) : null;
 
   return (
-    <Field label="ชื่อ Policy" hint="เลือกได้หลายชื่อ ทุกชื่อได้ค่าเดียวกันข้างล่าง ชื่อต้องตรงกับที่ Securonix ใช้ ตัวพิมพ์เล็กใหญ่ไม่มีผล">
+    <Field label="Policy name" hint="Pick one or more; all get the settings below. Names must match Securonix exactly, ignoring letter case.">
       {names.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="ชื่อที่เลือก">
+        <ul className="flex flex-wrap gap-1.5" aria-label="Selected names">
           {names.map((n, i) => {
             const unseen = !seenOf(policySeen, customerId, n);
             return (
               <li
                 key={n}
                 className={cn('inline-flex max-w-full items-center gap-1.5 rounded-md border py-0.5 pr-0.5 pl-2 text-[13px] leading-5', problems[i] ? 'border-bad text-bad' : 'border-line-2')}
-                title={problems[i] ?? (unseen ? 'ยังไม่เคยเห็นชื่อนี้ใน SIEM ของลูกค้านี้ ตรวจตัวสะกด' : undefined)}
+                title={problems[i] ?? (unseen ? 'Not seen in this customer’s SIEM yet. Check the spelling.' : undefined)}
               >
-                {unseen && !problems[i] && <span className="size-2 flex-none rounded-full bg-warn" aria-label="ไม่เคยเห็นที่ลูกค้านี้" />}
+                {unseen && !problems[i] && <span className="size-2 flex-none rounded-full bg-warn" aria-label="Not seen at this customer" />}
                 <span className="min-w-0 truncate">{n}</span>
-                <Button variant="ghost" size="icon-xs" className="text-muted-foreground pointer-coarse:size-11" aria-label={`เอา ${n} ออก`} onClick={() => drop(n)}>
+                <Button variant="ghost" size="icon-xs" className="text-muted-foreground pointer-coarse:size-11" aria-label={`Remove ${n}`} onClick={() => drop(n)}>
                   <X />
                 </Button>
               </li>
@@ -190,13 +190,13 @@ function NamePicker({
       )}
       {problems.filter(Boolean).map((p) => (
         <p key={p} className="text-xs leading-[18px] text-bad" role="alert">
-          {p} เอาออก หรือแก้กฎเดิมแทน
+          {p} Remove it, or edit the existing rule instead.
         </p>
       ))}
       {names.some((n, i) => !problems[i] && !seenOf(policySeen, customerId, n)) && (
         <p className="flex items-center gap-1.5 text-xs leading-[18px] text-ink-2">
           <span className="size-2 flex-none rounded-full bg-warn" aria-hidden="true" />
-          ชื่อที่มีจุดนี้ยังไม่เคยเห็นใน SIEM ของ {customer.name} ตรวจตัวสะกดก่อนบันทึก
+          Names with this dot are not seen in {customer.name}’s SIEM yet. Check the spelling before saving.
         </p>
       )}
 
@@ -207,8 +207,8 @@ function NamePicker({
           </InputGroupAddon>
           <InputGroupInput
             ref={input}
-            aria-label="ค้นหาหรือพิมพ์ชื่อ Policy"
-            placeholder="ค้นหาหรือพิมพ์ชื่อ Policy แล้วกด Enter"
+            aria-label="Search or type a policy name"
+            placeholder="Search or type a policy name, then press Enter"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -222,21 +222,21 @@ function NamePicker({
             }}
           />
         </InputGroup>
-        <ul className="max-h-[248px] overflow-auto overscroll-contain" aria-label={`ชื่อที่ SIEM ของ ${customer.name} ส่งมา`}>
+        <ul className="max-h-[248px] overflow-auto overscroll-contain" aria-label={`Names from ${customer.name}’s SIEM`}>
           {typedNew && (
             <li className="border-b px-3 py-2 last:border-b-0">
               <button type="button" className="flex w-full items-start gap-2 text-left pointer-coarse:min-h-11" onClick={() => add(query)}>
                 <Plus {...ICON_SM} className="mt-[3px] flex-none text-muted-foreground" />
                 <span className="flex min-w-0 flex-col">
                   <span className="text-[13px] leading-5">
-                    เพิ่ม "<span className="font-medium">{query.trim()}</span>"
+                    Add "<span className="font-medium">{query.trim()}</span>"
                   </span>
-                  <span className="text-xs leading-[18px] text-warn">ยังไม่เคยเห็นใน SIEM ของลูกค้านี้ ตรวจตัวสะกด</span>
+                  <span className="text-xs leading-[18px] text-warn">Not seen in this customer’s SIEM yet. Check the spelling.</span>
                 </span>
               </button>
               {guess && (
                 <p className="mt-1 pl-6 text-xs leading-[18px] text-ink-2">
-                  หรือหมายถึง{' '}
+                  Or did you mean{' '}
                   <Button variant="link" size="inline" className="text-xs" onClick={() => setQuery(guess)}>
                     {guess}
                   </Button>
@@ -253,8 +253,8 @@ function NamePicker({
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="text-[13px] leading-5 text-ink-2">{s.policy}</span>
                     <span className="text-xs leading-[18px] text-muted-foreground">
-                      ตั้งแล้ว: {actionText(rule.action, rule.severity, customer)}
-                      {!rule.active && ' · ปิดใช้งานอยู่'}
+                      Set: {actionText(rule.action, rule.severity, customer)}
+                      {!rule.active && ' · off'}
                     </span>
                   </div>
                 ) : (
@@ -278,13 +278,13 @@ function NamePicker({
                 )}
                 {rule && (
                   <Button variant="link" size="inline" className="mt-0.5 text-xs" onClick={() => onEdit(rule)}>
-                    แก้กฎนี้
+                    Edit rule
                   </Button>
                 )}
               </li>
             );
           })}
-          {!shown.length && !typedNew && <li className="px-3 py-3 text-[13px] text-muted-foreground">{seen.length ? 'ไม่มีชื่อที่ตรงกับคำค้น' : 'SIEM ของลูกค้านี้ยังไม่ส่งชื่อใดมา พิมพ์ชื่อเองได้'}</li>}
+          {!shown.length && !typedNew && <li className="px-3 py-3 text-[13px] text-muted-foreground">{seen.length ? 'No names match your search' : 'This customer’s SIEM has not sent any names yet. You can type one.'}</li>}
         </ul>
       </div>
     </Field>

@@ -45,7 +45,7 @@ export function DocumentView({
   if (e.plan.format === 'xlsx') {
     const row = pages.find((p) => p.id === active) ?? pages[0];
     return (
-      <div className="flex flex-col items-center px-5 py-5" aria-label="ไฟล์ Excel ของลูกค้า">
+      <div className="flex flex-col items-center px-5 py-5" aria-label="Customer's Excel file">
         {row && (
           <section id={`doc-${row.id}`} className="paper flex scroll-mt-4 flex-col overflow-hidden rounded-[2px] p-0" style={{ width: sheetW }} aria-label={row.label}>
             <Workbook row={row} pages={pages} e={e} words={words} handlers={handlers} onSheet={onSheet} />
@@ -56,7 +56,7 @@ export function DocumentView({
   }
 
   return (
-    <div className="flex flex-col items-center gap-6 px-5 py-5" aria-label="เอกสารของลูกค้า">
+    <div className="flex flex-col items-center gap-6 px-5 py-5" aria-label="Customer's document">
       {pages.map((row, i) => (
         <section
           key={row.id}
@@ -328,7 +328,7 @@ function Sources({ d, words, lang }: { d: ReportSectionData['sources']; words: W
           <span className="font-mono">{r.ip ?? '—'}</span>,
           <span className="font-mono">{r.resourceGroup}</span>,
           r.product,
-          <span className={r.status === 'ok' ? undefined : 'font-medium'}>{lang === 'en' ? SOURCE_WORD[r.status].en : r.text}</span>,
+          <span className={r.status === 'ok' ? undefined : 'font-medium'}>{lang === 'en' ? SOURCE_WORD[r.status].en : r.text || SOURCE_WORD[r.status].th}</span>,
           r.of ? `${r.got}/${r.of}` : '—',
         ])}
       />
@@ -623,7 +623,7 @@ function Workbook({ row, pages, e, words, handlers, onSheet }: { row: OutlineRow
         </div>
       )}
       <footer className={cn('flex flex-none items-start justify-between gap-4 border-t px-3 pb-1.5 text-[10.5px] leading-4', RULE_2, FAINT)}>
-        <div className="flex min-w-0 items-start" role="tablist" aria-label="ชีตในไฟล์">
+        <div className="flex min-w-0 items-start" role="tablist" aria-label="Sheets in the file">
           {pages.map((p) => (
             <button
               key={p.id}

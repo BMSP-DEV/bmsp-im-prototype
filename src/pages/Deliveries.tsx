@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, FileText, RotateCcw, Search, Send, X } from 'lucide-react';
-import { fmtAge, fmtClock, fmtDate, fmtDateTime, fmtTime, slaOf, useMemory, useNow } from '../lib';
+import { fmtAge, fmtClock, fmtDate, fmtDateTime, fmtTime, plural, slaOf, useMemory, useNow } from '../lib';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
 import { PageBar } from '../shell';
@@ -30,7 +30,7 @@ interface FixGroup {
 const STATE_TONE: Record<SendState, Tone> = { held: 'blue', sent: 'green', failed: 'red', unknown: 'amber', rejected: 'gray' };
 
 const unique = <T,>(list: T[]) => [...new Set(list)];
-const mails = (n: number) => `${n} เมล`;
+const mails = (n: number) => plural(n, 'email');
 
 function fixGroups(list: SendAttempt[]): FixGroup[] {
   const groups = new Map<string, FixGroup>();
@@ -46,22 +46,22 @@ function fixGroups(list: SendAttempt[]): FixGroup[] {
 
 const dayLabel = (ts: number, now: number) => {
   const day = new Date(ts).toDateString();
-  if (day === new Date(now).toDateString()) return 'วันนี้';
-  if (day === new Date(now - 86_400_000).toDateString()) return 'เมื่อวาน';
+  if (day === new Date(now).toDateString()) return 'Today';
+  if (day === new Date(now - 86_400_000).toDateString()) return 'Yesterday';
   return fmtDate(ts);
 };
 
 /* Who sent it, or let it go, in the log's words. */
 function outcome(s: SendAttempt): { label?: string; who: string } {
   if (s.state === 'sent') {
-    if (s.cause === 'timeout' && s.review) return { who: `${s.review.by} ยืนยันว่าลูกค้าได้รับ` };
-    if (s.review) return { who: `${s.review.by} ตรวจแล้วส่ง` };
-    if (s.retryOf) return { who: `${s.by} ส่งใหม่` };
-    return { who: s.channel === 'manual' ? `${s.by} ส่งจากเคส` : 'ระบบส่งเอง' };
+    if (s.cause === 'timeout' && s.review) return { who: `${s.review.by} confirmed receipt` };
+    if (s.review) return { who: `${s.review.by} reviewed and sent` };
+    if (s.retryOf) return { who: `${s.by} resent` };
+    return { who: s.channel === 'manual' ? `${s.by} sent from incident` : 'Sent automatically' };
   }
-  if (s.state === 'rejected') return { label: 'ไม่ส่ง', who: s.review?.by ?? '' };
-  if (s.state === 'held') return { label: 'ไม่ได้ใช้', who: 'ส่งจากเคสแทน' };
-  return { label: s.state === 'unknown' ? 'ไม่รู้ผล' : 'ไม่สำเร็จ', who: 'ส่งใหม่แล้ว' };
+  if (s.state === 'rejected') return { label: 'Not sent', who: s.review?.by ?? '' };
+  if (s.state === 'held') return { label: 'Not used', who: 'Sent from incident instead' };
+  return { label: s.state === 'unknown' ? 'Result unknown' : 'Failed', who: 'Resent' };
 }
 
 const recipientText = (s: SendAttempt) =>
@@ -70,16 +70,16 @@ const recipientText = (s: SendAttempt) =>
     .map((l) => `${LINE_LABEL[l.line]} ${l.names.join(', ')}`)
     .join(' · ');
 
-/* Read as a sentence, "MTTD เหลือ 03:33", so a countdown never passes for a time of day. */
+/* Read as a sentence, "MTTD left 03:33", so a countdown never passes for a time of day. */
 function SlaPhrase({ inc, customer, now }: { inc: Incident; customer: Customer; now: number }) {
   const s = slaOf(inc, customer, now);
-  if (s.phase === 'done') return <span className="text-xs text-ink-3">เคสปิดแล้ว</span>;
+  if (s.phase === 'done') return <span className="text-xs text-ink-3">Incident closed</span>;
   const breached = s.remaining <= 0;
   const phase = s.phase === 'mttd' ? 'MTTD' : 'MTTR';
   return (
     <span className={cn('inline-flex flex-none items-baseline gap-1.5', `level-${s.paused && !breached ? 'paused' : s.level}`)}>
       <span className="sla-phase">
-        {phase} {s.paused ? 'หยุดนับ' : breached ? 'เกิน' : 'เหลือ'}
+        {phase} {s.paused ? 'paused' : breached ? 'over' : 'left'}
       </span>
       <span className="sla-time !text-[13px]">{fmtClock(s.remaining)}</span>
     </span>
@@ -112,35 +112,35 @@ export function DeliveriesPage() {
      probably arrived and waits on a call to the customer, so it goes last. */
   return (
     <>
-      <PageBar title="ประวัติการส่ง" />
+      <PageBar title="Outbox" />
       <div className="page grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)] max-md:block max-md:overflow-auto">
         <section aria-labelledby="dc-todo" className="flex min-h-0 flex-col border-r max-md:border-r-0 max-md:border-b">
           <header className="flex flex-none flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-4 py-3">
             <h2 id="dc-todo" className="text-base leading-6 font-medium">
-              ต้องจัดการ <span className="font-mono font-normal">{todo.length}</span> เมล
+              Needs attention <span className="font-mono font-normal">{todo.length}</span>
             </h2>
             {todo.length > 0 && (
               <p className="text-[13px] leading-5 text-ink-2">
                 {[
                   failing && (
                     <a key="f" href="#dc-fix" className="hover:underline">
-                      ส่งไม่สำเร็จ <span className="font-mono">{failing}</span>
+                      Failed to send <span className="font-mono">{failing}</span>
                     </a>
                   ),
                   held.length && (
                     <a key="h" href="#dc-held" className="hover:underline">
-                      รอตรวจ <span className="font-mono">{held.length}</span>
+                      Awaiting review <span className="font-mono">{held.length}</span>
                       {heldLate > 0 && (
                         <span className="text-[color:var(--bad)]">
                           {' '}
-                          (เกิน MTTD <span className="font-mono">{heldLate}</span>)
+                          (over MTTD <span className="font-mono">{heldLate}</span>)
                         </span>
                       )}
                     </a>
                   ),
                   unknown && (
                     <a key="u" href="#dc-unknown" className="hover:underline">
-                      ไม่รู้ผล <span className="font-mono">{unknown}</span>
+                      Result unknown <span className="font-mono">{unknown}</span>
                     </a>
                   ),
                 ]
@@ -157,7 +157,7 @@ export function DeliveriesPage() {
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-4 pt-4 pb-6 [scrollbar-gutter:var(--sb-gutter)] max-md:overflow-visible">
             {failedGroups.length > 0 && (
               <section id="dc-fix" aria-labelledby="dc-fix-title" className="flex flex-col gap-2">
-                <GroupTitle id="dc-fix-title" tone="red" label={canAct ? 'ส่งไม่สำเร็จ แก้แล้วส่งใหม่' : 'ส่งไม่สำเร็จ'} count={failing} />
+                <GroupTitle id="dc-fix-title" tone="red" label={canAct ? 'Failed to send: fix, then resend' : 'Failed to send'} count={failing} />
                 {failedGroups.map((g) => (
                   <FixCard key={g.key} group={g} now={now} canAct={canAct} onOpen={setOpenId} />
                 ))}
@@ -166,15 +166,15 @@ export function DeliveriesPage() {
             {held.length > 0 && <HeldStack held={held} now={now} canAct={canAct} />}
             {unknownGroups.length > 0 && (
               <section id="dc-unknown" aria-labelledby="dc-unknown-title" className="flex flex-col gap-2">
-                <GroupTitle id="dc-unknown-title" tone="amber" label="ไม่รู้ว่าถึงลูกค้าหรือยัง" count={unknown} />
+                <GroupTitle id="dc-unknown-title" tone="amber" label="Result unknown: may not have reached the customer" count={unknown} />
                 {unknownGroups.map((g) => (
                   <FixCard key={g.key} group={g} now={now} canAct={canAct} onOpen={setOpenId} />
                 ))}
               </section>
             )}
             {todo.length === 0 && (
-              <EmptyState title="ไม่มีเมลที่ต้องจัดการ">
-                <p className="text-[13px] text-ink-3">เมลที่ระบบเตรียมไว้ตรวจครบแล้ว และไม่มีเมลที่ส่งไม่สำเร็จ</p>
+              <EmptyState title="No emails need attention">
+                <p className="text-[13px] text-ink-3">Every email the system prepared has been reviewed, and none failed to send.</p>
               </EmptyState>
             )}
           </div>
@@ -217,9 +217,9 @@ function FixCard({ group, now, canAct, onOpen }: { group: FixGroup; now: number;
     const results = list.map((s) => retrySend(s.id));
     const ok = results.filter((r) => r.state === 'sent').length;
     const failed = results.find((r) => r.state === 'failed');
-    if (ok === results.length) toast(`ส่งใหม่แล้ว ${mails(ok)}`);
-    else if (ok === 0) toast(`ส่งใหม่ไม่สำเร็จ ${mails(results.length)}: ${failed?.cause ? SEND_CAUSE_LABEL[failed.cause] : 'ส่งไม่สำเร็จ'}`);
-    else toast(`ส่งแล้ว ${mails(ok)} · ไม่สำเร็จ ${mails(results.length - ok)}`);
+    if (ok === results.length) toast(`Resent ${mails(ok)}`);
+    else if (ok === 0) toast(`Resend failed for ${mails(results.length)}: ${failed?.cause ? SEND_CAUSE_LABEL[failed.cause] : 'Failed to send'}`);
+    else toast(`Resent ${mails(ok)} · ${mails(results.length - ok)} failed`);
   };
 
   return (
@@ -248,15 +248,15 @@ function FixCard({ group, now, canAct, onOpen }: { group: FixGroup; now: number;
               <span className="flex flex-none items-baseline gap-3 text-xs text-ink-3">
                 <SlaPhrase inc={inc} customer={customer} now={now} />
                 <span title={fmtDateTime(s.at)}>
-                  {unknown ? 'ส่ง' : 'ล้ม'} <span className="font-mono">{fmtTime(s.at)}</span>
-                  {n > 1 && ` · ครั้งที่ ${n}`}
+                  {unknown ? 'Sent' : 'Failed'} <span className="font-mono">{fmtTime(s.at)}</span>
+                  {n > 1 && ` · attempt ${n}`}
                 </span>
               </span>
               <span className="ml-auto flex flex-none items-center gap-3">
-                {cause === 'pdf-failed' && <PdfFix inc={inc} onMake={canMakePdf ? () => updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), 'สร้าง PDF ใหม่') : undefined} />}
+                {cause === 'pdf-failed' && <PdfFix inc={inc} onMake={canMakePdf ? () => updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), 'Regenerated PDF') : undefined} />}
                 {unknown && canAct && <UnknownActions attempt={s} onResend={() => resend([s])} />}
                 <Button variant="link" size="inline" className="text-xs" onClick={() => onOpen(s.id)}>
-                  ดูเมล
+                  View email
                 </Button>
               </span>
               {details.length > 1 && s.detail && <span className="w-full font-mono text-xs break-words text-ink-2">{s.detail}</span>}
@@ -269,20 +269,20 @@ function FixCard({ group, now, canAct, onOpen }: { group: FixGroup; now: number;
       <div className="-mx-3 -mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2.5">
         {cause === 'smtp-auth' && <SenderFix smtpId={items[0].smtpId} failedAt={items[items.length - 1].at} now={now} canAct={canAct} />}
         {cause === 'pdf-failed' && (
-          <FixLine ready={!blocked.length} readyText={canAct ? 'PDF พร้อมแล้ว ส่งใหม่ได้' : 'PDF พร้อมแล้ว'} brokenText={canMakePdf ? 'สร้าง PDF ใหม่ที่แถวของเคสก่อน ส่งใหม่ตอนนี้จะไม่สำเร็จอีก' : 'ยังสร้าง PDF ไม่สำเร็จ'} />
+          <FixLine ready={!blocked.length} readyText={canAct ? 'The PDF is ready. You can resend.' : 'The PDF is ready.'} brokenText={canMakePdf ? "Regenerate the PDF on the incident's row first. Resending now will fail again." : 'The PDF still fails to generate.'} />
         )}
         {cause === 'no-recipient' && (
-          <FixLine ready={!blocked.length} readyText={canAct ? 'มีผู้รับในบรรทัดถึงแล้ว ส่งใหม่ได้' : 'มีผู้รับในบรรทัดถึงแล้ว'} brokenText={canAct ? 'ยังไม่มีอีเมลในบรรทัดถึง ส่งใหม่ตอนนี้จะไม่สำเร็จอีก' : 'ยังไม่มีอีเมลในบรรทัดถึง'}>
+          <FixLine ready={!blocked.length} readyText={canAct ? 'The To line has recipients now. You can resend.' : 'The To line has recipients now.'} brokenText={canAct ? 'The To line still has no email address. Resending now will fail again.' : 'The To line still has no email address.'}>
             <a href={`#/customers/${customers[0].id}`} className="inline-flex flex-none items-center gap-1 text-brand hover:underline">
-              {can('customers', 'edit') ? 'เพิ่มผู้รับที่หน้าลูกค้า' : 'ดูที่หน้าลูกค้า'} <ArrowUpRight {...ICON_SM} />
+              {can('customers', 'edit') ? 'Add recipients in Customers' : 'View in Customers'} <ArrowUpRight {...ICON_SM} />
             </a>
           </FixLine>
         )}
-        {unknown && <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-2">{canAct ? SEND_CAUSE_FIX.timeout : 'ยังไม่รู้ว่าลูกค้าได้รับหรือไม่'}</p>}
+        {unknown && <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-2">{canAct ? SEND_CAUSE_FIX.timeout : 'Not known yet whether the customer received it.'}</p>}
         {!unknown && canAct && (
           <Button variant="outline" size="sm" className="ml-auto max-md:w-full" onClick={() => resend(items)}>
             <RotateCcw {...ICON_SM} />
-            {items.length > 1 ? `ส่งใหม่ทั้ง ${items.length}` : 'ส่งใหม่'}
+            {items.length > 1 ? `Resend all ${items.length}` : 'Resend'}
           </Button>
         )}
       </div>
@@ -311,7 +311,7 @@ function GroupTitle({ id, tone, label, count }: { id: string; tone: Tone; label:
 function FixLine({ ready, readyText, brokenText, children }: { ready: boolean; readyText: ReactNode; brokenText: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-[1_1_320px] flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] leading-5">
-      <Pill tone={ready ? 'green' : 'red'}>{ready ? 'แก้แล้ว' : 'ยังไม่ได้แก้'}</Pill>
+      <Pill tone={ready ? 'green' : 'red'}>{ready ? 'Fixed' : 'Not fixed'}</Pill>
       <span className="min-w-0 flex-[1_1_200px] text-ink-2">{ready ? readyText : brokenText}</span>
       {children}
     </div>
@@ -323,7 +323,7 @@ function SenderFix({ smtpId, failedAt, now, canAct }: { smtpId: string; failedAt
   const smtp = smtps.find((x) => x.id === smtpId);
   if (!smtp) return null;
   const problem = smtpProblem(smtp, now);
-  const secret = smtp.kind === 'o365' ? 'client secret' : 'รหัสผ่าน';
+  const secret = smtp.kind === 'o365' ? 'client secret' : 'password';
   const changed = smtp.secretSetAt > failedAt;
   return (
     <FixLine
@@ -331,23 +331,23 @@ function SenderFix({ smtpId, failedAt, now, canAct }: { smtpId: string; failedAt
       readyText={
         changed ? (
           <>
-            ผู้ส่ง {smtp.name} ตั้ง {secret} ใหม่เมื่อ <span className="font-mono">{fmtTime(smtp.secretSetAt)}</span> โดย {smtp.secretSetBy}
+            New {secret} set for sender {smtp.name} at <span className="font-mono">{fmtTime(smtp.secretSetAt)}</span> by {smtp.secretSetBy}.
           </>
         ) : (
           <>
-            ผู้ส่ง {smtp.name} ไม่มีปัญหาที่ระบบเห็น{canAct && can('senders', 'edit') && ' ทดสอบที่หน้าผู้ส่งก่อนส่งใหม่'}
+            Sender {smtp.name} shows no problem.{canAct && can('senders', 'edit') && ' Test it in Mail senders before resending.'}
           </>
         )
       }
       brokenText={
         <>
-          ผู้ส่ง {smtp.name}: {problem}
-          {canAct && ' ส่งใหม่ตอนนี้จะไม่สำเร็จอีก'}
+          Sender {smtp.name}: {problem}.
+          {canAct && ' Resending now will fail again.'}
         </>
       }
     >
       <a href={`#/senders/${smtp.id}`} className="inline-flex flex-none items-center gap-1 text-brand hover:underline">
-        {can('senders', 'manage') ? 'แก้ที่หน้าผู้ส่งเมล' : 'ดูที่หน้าผู้ส่งเมล'} <ArrowUpRight {...ICON_SM} />
+        {can('senders', 'manage') ? 'Fix in Mail senders' : 'View in Mail senders'} <ArrowUpRight {...ICON_SM} />
       </a>
     </FixLine>
   );
@@ -357,14 +357,14 @@ function PdfFix({ inc, onMake }: { inc: Incident; onMake?: () => void }) {
   if (inc.pdf === 'ready' || !onMake) {
     return (
       <Pill tone={inc.pdf === 'ready' ? 'green' : 'red'} className="font-normal">
-        {inc.pdf === 'ready' ? 'PDF พร้อมแล้ว' : 'PDF ยังไม่พร้อม'}
+        {inc.pdf === 'ready' ? 'PDF ready' : 'PDF not ready'}
       </Pill>
     );
   }
   return (
     <Button variant="outline" size="xs" onClick={onMake}>
       <FileText {...ICON_SM} />
-      สร้าง PDF ใหม่
+      Regenerate PDF
     </Button>
   );
 }
@@ -382,26 +382,26 @@ function UnknownActions({ attempt, onResend }: { attempt: SendAttempt; onResend:
         trigger={
           <Button variant="outline" size="xs">
             <Check {...ICON_SM} />
-            ยืนยันว่าได้รับ
+            Confirm receipt
           </Button>
         }
       >
         {(close) => (
           <div className="flex flex-col gap-3 p-3">
-            <p className="text-[13px] leading-5">ยืนยันเมื่อ {customer.name} บอกว่าได้รับเมลนี้แล้ว เคสจะนับว่าส่งแล้วตามเวลาที่ส่งครั้งแรก</p>
+            <p className="text-[13px] leading-5">Confirm once {customer.name} says they received this email. The incident counts as sent at the time of the first send.</p>
             <label className="flex flex-col gap-1 text-[13px] text-ink-2">
-              ถามใคร ทางไหน (ไม่บังคับ)
-              <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="เช่น โทรถามคุณวิภา" />
+              Who you asked, and how (optional)
+              <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="e.g. Called คุณวิภา" />
             </label>
             <Button
               size="sm"
               onClick={() => {
                 const undo = confirmDelivered(attempt.id, note.trim());
                 close();
-                toast(`ยืนยันแล้วว่า ${customer.name} ได้รับเมล ${attempt.incidentId}`, undo);
+                toast(`Confirmed ${customer.name} received the ${attempt.incidentId} email`, undo);
               }}
             >
-              ยืนยันว่าได้รับ
+              Confirm receipt
             </Button>
           </div>
         )}
@@ -412,14 +412,14 @@ function UnknownActions({ attempt, onResend }: { attempt: SendAttempt; onResend:
         trigger={
           <Button variant="outline" size="xs">
             <RotateCcw {...ICON_SM} />
-            ส่งใหม่
+            Resend
           </Button>
         }
       >
         {(close) => (
           <div className="flex flex-col gap-3 p-3">
             <p className="text-[13px] leading-5">
-              ถ้า {customer.name} ได้รับฉบับแรกแล้ว จะได้เมลซ้ำ <span className="text-ink-2">ส่งใหม่เมื่อลูกค้าบอกว่าไม่ได้รับเท่านั้น</span>
+              If {customer.name} already got the first one, they will get a duplicate. <span className="text-ink-2">Resend only when the customer says it did not arrive.</span>
             </p>
             <Button
               size="sm"
@@ -429,7 +429,7 @@ function UnknownActions({ attempt, onResend }: { attempt: SendAttempt; onResend:
                 onResend();
               }}
             >
-              ลูกค้าไม่ได้รับ ส่งใหม่
+              Not received, resend
             </Button>
           </div>
         )}
@@ -454,8 +454,8 @@ function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; ca
   const send = () => {
     const result = approveSend(current.id);
     next();
-    if (result.state === 'sent') toast(`ส่งเมล ${inc.id} ถึง ${customer.name} แล้ว`);
-    else toast(`ส่งเมล ${inc.id} ไม่สำเร็จ: ${result.cause ? SEND_CAUSE_LABEL[result.cause] : 'ส่งไม่สำเร็จ'} ย้ายไปอยู่ในกลุ่มที่ต้องแก้`);
+    if (result.state === 'sent') toast(`Sent the ${inc.id} email to ${customer.name}`);
+    else toast(`Couldn't send the ${inc.id} email: ${result.cause ? SEND_CAUSE_LABEL[result.cause] : 'Failed to send'}. Moved to Failed to send.`);
   };
   const reject = (close: () => void) => {
     const id = current.id;
@@ -463,7 +463,7 @@ function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; ca
     close();
     setNote('');
     next();
-    toast(`ไม่ส่งเมล ${inc.id}`, () => {
+    toast(`Did not send the ${inc.id} email`, () => {
       undo();
       setSelId(id);
     });
@@ -471,8 +471,8 @@ function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; ca
 
   return (
     <section id="dc-held" aria-labelledby="dc-held-title" className="flex flex-col gap-2">
-      <GroupTitle id="dc-held-title" tone="blue" label="รอตรวจก่อนส่ง" count={held.length} />
-      <ul className="flex flex-col gap-1.5" aria-label="เมลที่รอตรวจ">
+      <GroupTitle id="dc-held-title" tone="blue" label="Awaiting review" count={held.length} />
+      <ul className="flex flex-col gap-1.5" aria-label="Emails awaiting review">
         {held.map((s) => {
           const i = incidents.find((x) => x.id === s.incidentId) as Incident;
           const c = customerOf(s.customerId);
@@ -490,7 +490,7 @@ function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; ca
               >
                 <span className="flex w-full min-w-0 items-baseline gap-3">
                   <SlaPhrase inc={i} customer={c} now={now} />
-                  <span className="flex-none text-xs text-ink-3">รอ {fmtAge(now - s.at)}</span>
+                  <span className="flex-none text-xs text-ink-3">Waiting {fmtAge(now - s.at)}</span>
                   <span className="ml-auto min-w-0 truncate text-[13px] font-medium text-ink-2">{c.name}</span>
                 </span>
                 <span className="w-full truncate text-[13px] leading-5">
@@ -513,36 +513,36 @@ function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; ca
               trigger={
                 <Button variant="outline">
                   <X {...ICON_SM} />
-                  ไม่ส่ง
+                  Don't send
                 </Button>
               }
             >
               {(close) => (
                 <div className="flex flex-col gap-3 p-3">
                   <label className="flex flex-col gap-1 text-[13px] text-ink-2">
-                    เหตุผล (ไม่บังคับ)
-                    <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="เช่น ยังไม่มี dst_port จะเติมแล้วส่งเอง" />
+                    Reason (optional)
+                    <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="e.g. No dst_port yet. Will add it and send manually." />
                   </label>
-                  <p className="text-xs leading-[18px] text-ink-3">เคสยังต้องส่งเองจากหน้าเคส และ MTTD นับต่อ</p>
+                  <p className="text-xs leading-[18px] text-ink-3">The incident still needs a manual send from the incident page, and MTTD keeps running.</p>
                   <Button variant="outline" size="sm" onClick={() => reject(close)}>
-                    ไม่ส่งเมลนี้
+                    Don't send this email
                   </Button>
                 </div>
               )}
             </Popover>
             <Button onClick={send}>
               <Send {...ICON_SM} />
-              ส่ง
+              Send
             </Button>
           </div>
         )}
       </div>
       <p className="flex flex-wrap gap-x-3 text-xs leading-5 text-ink-3">
         <span>
-          ระบบเตรียมเมื่อ <span className="font-mono">{fmtTime(current.at)}</span> รอมา {fmtAge(now - current.at)}
+          Prepared by the system at <span className="font-mono">{fmtTime(current.at)}</span> · waiting {fmtAge(now - current.at)}
         </span>
         <a href={`#/case/${inc.id}`} className="text-brand hover:underline">
-          เปิดเคส <span className="font-mono">{inc.id}</span>
+          Open incident <span className="font-mono">{inc.id}</span>
         </a>
       </p>
       <MailPreview key={current.id} attempt={current} />
@@ -579,29 +579,29 @@ function SentLog({ list, now, onOpen }: { list: SendAttempt[]; now: number; onOp
     <section aria-labelledby="dc-log" className="flex min-h-0 flex-col">
       <header className="flex flex-none flex-col gap-2 border-b px-4 py-3">
         <h2 id="dc-log" className="text-base leading-6 font-medium">
-          ส่งแล้วและที่ตัดสินแล้ว <span className="font-mono text-sm font-normal text-ink-3">{rows.length}</span>
+          Sent and decided <span className="font-mono text-sm font-normal text-ink-3">{rows.length}</span>
         </h2>
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor="dc-q">
-            ค้นหาเมลที่ส่งแล้ว
+            Search sent emails
           </label>
           <InputGroup className="h-8 min-w-0 flex-1 pointer-coarse:min-h-11">
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
-            <InputGroupInput id="dc-q" placeholder="ค้นหาเคส หัวเรื่อง อีเมล ผู้ส่ง" value={text} onChange={(e) => setText(e.target.value)} />
+            <InputGroupInput id="dc-q" placeholder="Search incident, subject, email, sender" value={text} onChange={(e) => setText(e.target.value)} />
           </InputGroup>
           {present.length > 1 && (
             <MultiMenu
-              label="ลูกค้า"
+              label="Customer"
               named
               align="right"
               menuClassName="w-72"
-              title={`ลูกค้าที่ดู: ${chosen.length ? present.filter((c) => chosen.includes(c.id)).map((c) => c.name).join(', ') : 'ทุกราย'}`}
+              title={`Customers shown: ${chosen.length ? present.filter((c) => chosen.includes(c.id)).map((c) => c.name).join(', ') : 'All customers'}`}
               head={
                 <DropdownMenuLabel inset className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                  <span className="flex-1">ดูเฉพาะลูกค้า</span>
-                  <span className="flex-none">เมล</span>
+                  <span className="flex-1">Show only</span>
+                  <span className="flex-none">Emails</span>
                 </DropdownMenuLabel>
               }
               selected={chosen}
@@ -611,7 +611,7 @@ function SentLog({ list, now, onOpen }: { list: SendAttempt[]; now: number; onOp
           )}
         </div>
       </header>
-      <ul className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)] max-md:overflow-visible" aria-label="เมลที่ส่งแล้ว เรียงตามวัน">
+      <ul className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)] max-md:overflow-visible" aria-label="Sent emails by day">
         {rows.map((s, i) => {
           const day = dayLabel(s.at, now);
           const customer = customerOf(s.customerId);
@@ -644,7 +644,7 @@ function SentLog({ list, now, onOpen }: { list: SendAttempt[]; now: number; onOp
                 <p className="truncate text-xs leading-[18px] text-ink-3">
                   <span className="hidden max-[1180px]:md:inline">{o.who} · </span>
                   {recipientText(s)}
-                  {s.state === 'rejected' && s.review?.note && ` · เหตุผล: ${s.review.note}`}
+                  {s.state === 'rejected' && s.review?.note && ` · Reason: ${s.review.note}`}
                 </p>
               </li>
             </Fragment>
@@ -652,10 +652,10 @@ function SentLog({ list, now, onOpen }: { list: SendAttempt[]; now: number; onOp
         })}
         {rows.length === 0 && (
           <li>
-            <EmptyState title={filtered ? 'ไม่พบเมลที่ตรงกับที่ค้นหา' : 'ยังไม่มีเมลที่ส่งออกไป'}>
+            <EmptyState title={filtered ? 'No emails match the search' : 'No emails sent yet'}>
               {filtered && (
                 <Button variant="link" size="inline" onClick={clear}>
-                  ล้างตัวกรอง
+                  Clear filters
                 </Button>
               )}
             </EmptyState>
@@ -676,7 +676,7 @@ function MailSheet({ attempt: s, onClose, onOpen }: { attempt: SendAttempt; onCl
   const smtp = smtps.find((x) => x.id === s.smtpId);
   const rows: [string, ReactNode][] = [
     [
-      'เคส',
+      'Incident',
       <>
         <a href={`#/case/${s.incidentId}`} className="font-mono text-brand hover:underline">
           {s.incidentId}
@@ -684,42 +684,42 @@ function MailSheet({ attempt: s, onClose, onOpen }: { attempt: SendAttempt; onCl
         {inc && <span className="text-ink-2"> · {inc.title}</span>}
       </>,
     ],
-    ['ลูกค้า', customer.name],
-    ['ส่งโดย', s.channel === 'auto' ? 'ระบบ' : s.by],
-    ['ผู้ส่งเมล', smtp ? `${smtp.name} · ${SMTP_KIND_LABEL[smtp.kind]}` : s.smtpId],
-    ['Template เมล', templateName(s.emailTemplateId)],
-    ['Template รายงาน', templateName(s.reportTemplateId)],
+    ['Customer', customer.name],
+    ['Sent by', s.channel === 'auto' ? 'System' : s.by],
+    ['Mail sender', smtp ? `${smtp.name} · ${SMTP_KIND_LABEL[smtp.kind]}` : s.smtpId],
+    ['Email template', templateName(s.emailTemplateId)],
+    ['Report template', templateName(s.reportTemplateId)],
     [
-      'ไฟล์',
+      'File',
       s.file ? (
         <span>
-          <span className="font-mono">{s.file}</span> <span className="text-ink-3">{s.encrypted ? 'PDF เข้ารหัส' : 'PDF'}</span>
+          <span className="font-mono">{s.file}</span> <span className="text-ink-3">{s.encrypted ? 'Encrypted PDF' : 'PDF'}</span>
         </span>
       ) : (
-        <span className="text-ink-3">ไม่มีไฟล์แนบ</span>
+        <span className="text-ink-3">No attachment</span>
       ),
     ],
   ];
   if (s.review) {
-    const role = s.state === 'rejected' ? 'ไม่ส่งโดย' : s.cause === 'timeout' ? 'ยืนยันว่าได้รับโดย' : 'ตรวจโดย';
+    const role = s.state === 'rejected' ? 'Rejected by' : s.cause === 'timeout' ? 'Receipt confirmed by' : 'Reviewed by';
     rows.push([role, <>{s.review.by} <span className="font-mono text-ink-3">{fmtDateTime(s.review.at)}</span></>]);
-    if (s.review.note) rows.push(['เหตุผล', s.review.note]);
+    if (s.review.note) rows.push(['Reason', s.review.note]);
   }
-  if (s.detail) rows.push(['เซิร์ฟเวอร์ตอบ', <span className="font-mono text-xs break-words">{s.detail}</span>]);
+  if (s.detail) rows.push(['Server response', <span className="font-mono text-xs break-words">{s.detail}</span>]);
   const link = (id: string) => (
     <Button variant="link" size="inline" className="font-mono" onClick={() => onOpen(id)}>
       {id}
     </Button>
   );
-  if (s.retryOf) rows.push(['ส่งแทนครั้งก่อน', link(s.retryOf)]);
-  if (s.supersededBy) rows.push(['ส่งใหม่เป็น', link(s.supersededBy)]);
+  if (s.retryOf) rows.push(['Replaces', link(s.retryOf)]);
+  if (s.supersededBy) rows.push(['Resent as', link(s.supersededBy)]);
 
   return (
-    <Sheet title={`เมล ${s.id}`} onClose={onClose}>
+    <Sheet title={`Email ${s.id}`} onClose={onClose}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-[13px]">
         <Pill tone={STATE_TONE[s.state]}>{SEND_STATE_LABEL[s.state]}</Pill>
         <span className="font-mono text-ink-2">{fmtDateTime(s.at)}</span>
-        <span className="text-ink-3">{s.channel === 'auto' ? 'ระบบเตรียมตาม Auto Incident Policy' : 'ส่งจากเคส'}</span>
+        <span className="text-ink-3">{s.channel === 'auto' ? 'Prepared by Auto Incident Policy' : 'Sent from incident'}</span>
       </div>
       <dl className="grid grid-cols-[136px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] leading-5">
         {rows.map(([k, v]) => (

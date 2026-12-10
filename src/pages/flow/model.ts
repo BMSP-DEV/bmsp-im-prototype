@@ -65,7 +65,7 @@ export function matches(row: Row, query: string, customerOf: (id: string) => Cus
   return words.some((w) => w?.toLowerCase().includes(query));
 }
 
-/* "5 นาทีที่แล้ว", but "8 ชม. ที่แล้ว": an abbreviation keeps its space (as on the Violations page). */
-export const agoText = (age: string) => `${age}${age.endsWith('.') ? ' ' : ''}ที่แล้ว`;
+/* "5 min ago", and "just now" under a minute (as on the Log sources page). */
+export const agoText = (age: string) => (age === '0 min' ? 'just now' : `${age} ago`);
 
 export const num = (n: number) => n.toLocaleString('en-US');

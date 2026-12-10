@@ -21,7 +21,7 @@ import {
   type ApiClientInput,
   type ApiClientState,
 } from '../../admin';
-import { fmtClock, fmtDate, fmtDateTime, useNow } from '../../lib';
+import { fmtClock, fmtDate, fmtDateTime, plural, useNow } from '../../lib';
 import { useStore } from '../../store';
 import { Field, ICON_SM, Modal, Segmented, Sheet } from '../../ui';
 import { ago, Banner, dayValue, endOfDay, Fact, fmtWhen, HEAD, hrefOf, inDays, KeyOnce, LINK, NOTE, Part, SCROLL, StateWord, useAdmin, useGo } from './shared';
@@ -31,7 +31,7 @@ const COLS = 'md:grid-cols-[minmax(0,1.6fr)_140px_200px_minmax(0,1fr)_96px_110px
 
 function useCustomerWords() {
   const { customerOf } = useStore();
-  return (customers: ApiClient['customers']) => (customers === 'all' ? 'ทุกลูกค้า' : customers.map((id) => customerOf(id)?.name ?? id).join(', '));
+  return (customers: ApiClient['customers']) => (customers === 'all' ? 'all customers' : customers.map((id) => customerOf(id)?.name ?? id).join(', '));
 }
 const scopeWords = (scopes: ApiClient['scopes']) => API_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => s.label).join(', ');
 
@@ -42,7 +42,7 @@ function KeyCell({ k, now }: { k: ApiClient; now: number }) {
       <span className={cn(k.revoked && 'text-muted-foreground line-through')}>{k.keyPrefix}…</span>
       {k.rotation && oldKeyLive(k, now) && (
         <span className="text-info" data-countdown>
-          เดิม {k.rotation.oldPrefix}… อีก {fmtClock(k.rotation.oldUntil - now)}
+          old {k.rotation.oldPrefix}… {fmtClock(k.rotation.oldUntil - now)} left
         </span>
       )}
     </span>
@@ -64,24 +64,24 @@ export function KeysTab({ route }: { route: string[] }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 max-md:px-3">
-        <p className={cn(NOTE, 'min-w-0 flex-[1_1_300px] py-1')}>คีย์ที่ระบบอื่นใช้เรียก IM2 หนึ่งระบบหนึ่งคีย์ แต่ละคีย์เห็นเฉพาะลูกค้าและทำได้เฉพาะสิ่งที่ตั้งไว้ ข้อมูลนอกนั้นตอบว่าไม่พบ</p>
+        <p className={cn(NOTE, 'min-w-0 flex-[1_1_300px] py-1')}>Keys other systems use to call IM2, one per system. Each key sees only its customers and does only what it is set to; anything else gets “not found”.</p>
         {canManage && (
           <Button size="sm" className="pointer-coarse:min-h-11" onClick={() => go('/keys/new')} data-action>
             <Plus />
-            ออกคีย์ให้ระบบใหม่
+            Issue key for new system
           </Button>
         )}
       </header>
       <div className={SCROLL}>
         <div className={cn(HEAD, COLS, 'gap-x-4')} aria-hidden="true">
-          <span>ระบบที่เรียก</span>
-          <span>สถานะ</span>
-          <span>คีย์</span>
-          <span>ใช้ล่าสุด</span>
-          <span className="text-right">24 ชม.</span>
-          <span>หมดอายุ</span>
+          <span>Calling system</span>
+          <span>Status</span>
+          <span>Key</span>
+          <span>Last used</span>
+          <span className="text-right">24 h</span>
+          <span>Expires</span>
         </div>
-        <ul aria-label="คีย์ของระบบอื่น">
+        <ul aria-label="API keys">
           {list.map((k) => {
             const state = apiClientState(k, now);
             return (
@@ -108,15 +108,15 @@ export function KeysTab({ route }: { route: string[] }) {
                         {ago(k.lastUsed.at, now)} · {k.lastUsed.ip}
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">ยังไม่เคยเรียก</span>
+                      <span className="text-muted-foreground">Never called</span>
                     )}
                   </span>
                   <span className="font-mono text-xs leading-5 md:text-right">
-                    <span className="font-sans text-muted-foreground md:hidden">เรียกใน 24 ชม. </span>
+                    <span className="font-sans text-muted-foreground md:hidden">Calls in 24 h: </span>
                     {k.calls24h.toLocaleString()}
-                    {k.denied24h > 0 && <span className="text-warn"> · ปฏิเสธ {k.denied24h}</span>}
+                    {k.denied24h > 0 && <span className="text-warn"> · refused {k.denied24h}</span>}
                   </span>
-                  <span className={cn('font-mono text-xs leading-5 max-md:text-right', state === 'expiring' && 'text-warn', state === 'expired' && 'text-bad')}>{k.revoked ? `ยกเลิก ${fmtDate(k.revoked.at)}` : k.expiresAt ? <><span className="font-sans text-muted-foreground md:hidden">หมดอายุ </span>{fmtDate(k.expiresAt)}</> : 'ไม่มีวันหมดอายุ'}</span>
+                  <span className={cn('font-mono text-xs leading-5 max-md:text-right', state === 'expiring' && 'text-warn', state === 'expired' && 'text-bad')}>{k.revoked ? `Revoked ${fmtDate(k.revoked.at)}` : k.expiresAt ? <><span className="font-sans text-muted-foreground md:hidden">Expires </span>{fmtDate(k.expiresAt)}</> : 'No expiry'}</span>
                 </button>
               </li>
             );
@@ -159,15 +159,15 @@ function KeyForm({ value, onChange, selfId, idPrefix }: { value: ApiClientInput;
   const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   return (
     <div className="grid gap-4" data-key-form={selfId ?? 'new'}>
-      <Field label="ระบบที่จะเรียก" hint="หนึ่งระบบมีคีย์เดียว เช่น Cyware SOAR ของภูผา พลังงาน">
+      <Field label="Calling system" hint="One key per system, e.g. Cyware SOAR ของภูผา พลังงาน">
         <Input id={`${idPrefix}-name`} value={value.name} className="pointer-coarse:min-h-11" onChange={(e) => set({ name: e.target.value })} />
       </Field>
-      <Field label="ใช้คีย์ทำอะไร">
+      <Field label="What the key is for">
         <Textarea id={`${idPrefix}-purpose`} rows={2} value={value.purpose} onChange={(e) => set({ purpose: e.target.value })} />
       </Field>
-      <Field label="ผู้รับผิดชอบ" hint="คนในทีม SOC ที่ตอบได้ว่าระบบนี้ยังใช้คีย์อยู่ไหม">
+      <Field label="Owner" hint="Someone on the SOC team who can say whether this system still uses the key">
         <NativeSelect id={`${idPrefix}-owner`} wrapperClassName="w-full" className="pointer-coarse:min-h-11" value={value.owner} onChange={(e) => set({ owner: e.target.value })}>
-          <NativeSelectOption value="">เลือกผู้รับผิดชอบ</NativeSelectOption>
+          <NativeSelectOption value="">Choose owner</NativeSelectOption>
           {owners.map((a) => (
             <NativeSelectOption key={a.id} value={a.id}>
               {a.short}
@@ -175,19 +175,19 @@ function KeyForm({ value, onChange, selfId, idPrefix }: { value: ApiClientInput;
           ))}
         </NativeSelect>
       </Field>
-      <Field label="ลูกค้าที่คีย์นี้เห็น">
+      <Field label="Customer access">
         <div className="grid gap-2">
           <Segmented
-            label="ลูกค้าที่คีย์นี้เห็น"
+            label="Customer access"
             value={value.customers === 'all' ? 'all' : 'some'}
             onChange={(v) => set({ customers: v === 'all' ? 'all' : [] })}
             options={[
-              { id: 'some', label: 'เลือกลูกค้า' },
-              { id: 'all', label: 'ทุกลูกค้า' },
+              { id: 'some', label: 'Specific customers' },
+              { id: 'all', label: 'All customers' },
             ]}
           />
           {value.customers === 'all' ? (
-            <p className="text-xs leading-[18px] text-warn">เห็นลูกค้าทุกราย รวมรายที่เพิ่มภายหลัง เลือกเมื่อระบบนี้ต้องเห็นทุกรายจริง ๆ</p>
+            <p className="text-xs leading-[18px] text-warn">Sees every customer, including ones added later. Choose this only when the system truly needs them all.</p>
           ) : (
             <ul className="grid rounded-lg border">
               {customers.map((c) => (
@@ -202,7 +202,7 @@ function KeyForm({ value, onChange, selfId, idPrefix }: { value: ApiClientInput;
           )}
         </div>
       </Field>
-      <Field label="สิ่งที่คีย์นี้ทำได้">
+      <Field label="What this key can do">
         <ul className="grid rounded-lg border">
           {API_SCOPES.map((s) => (
             <li key={s.id} className="border-b last:border-b-0">
@@ -218,15 +218,15 @@ function KeyForm({ value, onChange, selfId, idPrefix }: { value: ApiClientInput;
         </ul>
       </Field>
       <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
-        <Field label="จำกัดการเรียก (ครั้งต่อนาที)" hint={`1 ถึง ${RATE_LIMIT_MAX.toLocaleString()} เกินจากนี้ถูกปฏิเสธ`}>
+        <Field label="Rate limit (calls per minute)" hint={`1 to ${RATE_LIMIT_MAX.toLocaleString()}. Calls over the limit are refused.`}>
           <Input id={`${idPrefix}-rate`} type="number" inputMode="numeric" min={1} max={RATE_LIMIT_MAX} className="font-mono pointer-coarse:min-h-11" value={Number.isNaN(value.rateLimit) ? '' : value.rateLimit} onChange={(e) => set({ rateLimit: e.target.value === '' ? NaN : Number(e.target.value) })} />
         </Field>
-        <Field label="หมดอายุ">
+        <Field label="Expires">
           <div className="grid gap-1.5">
             <Input id={`${idPrefix}-expires`} type="date" className="font-mono pointer-coarse:min-h-11" disabled={value.expiresAt === null} value={value.expiresAt === null ? '' : dayValue(value.expiresAt)} onChange={(e) => set({ expiresAt: endOfDay(e.target.value) })} data-expires />
             <label className="flex items-center gap-2 text-[13px] leading-5 pointer-coarse:min-h-11">
               <Checkbox checked={value.expiresAt === null} onCheckedChange={(v) => set({ expiresAt: v === true ? null : inDays(365) })} />
-              ไม่มีวันหมดอายุ
+              No expiry
             </label>
           </div>
         </Field>
@@ -252,7 +252,7 @@ function CreateKeySheet({ onMade }: { onMade: (id: string, secret: string) => vo
   };
   return (
     <Sheet
-      title="ออกคีย์ให้ระบบใหม่"
+      title="Issue key for new system"
       onClose={() => go('/keys')}
       width={600}
       dirty={dirty}
@@ -265,11 +265,11 @@ function CreateKeySheet({ onMade }: { onMade: (id: string, secret: string) => vo
           )}
           <span className="ml-auto flex gap-2">
             <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => go('/keys')}>
-              ยกเลิก
+              Cancel
             </Button>
             <Button onClick={create} disabled={!dirty || !!problem} className="pointer-coarse:min-h-11" data-action data-create-key>
               <KeyRound {...ICON_SM} />
-              ออกคีย์
+              Issue key
             </Button>
           </span>
         </div>
@@ -284,14 +284,14 @@ function CreateKeySheet({ onMade }: { onMade: (id: string, secret: string) => vo
             setError(null);
           }}
         />
-        <p className={cn(NOTE, 'mt-4')}>กดออกคีย์แล้ว IM2 แสดงคีย์เต็มครั้งเดียว จากนั้นเก็บไว้แค่ตัวอักษรหน้า</p>
+        <p className={cn(NOTE, 'mt-4')}>Once issued, IM2 shows the full key once, then keeps only its first characters.</p>
       </div>
     </Sheet>
   );
 }
 
 const OVERLAPS = [0, 1, 24, 48, 72, ROTATE_OVERLAP_MAX_H];
-const overlapWords = (h: number) => (h === 0 ? 'ใช้ไม่ได้ทันที' : h < 24 ? `${h} ชั่วโมง` : `${h / 24} วัน`);
+const overlapWords = (h: number) => (h === 0 ? 'Stops at once' : h < 24 ? plural(h, 'hour') : plural(h / 24, 'day'));
 
 function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRotated: (secret: string, rotated: string) => void }) {
   const { apiClients, accounts, rotateApiClient, updateApiClient, revokeApiClient, endOldKey, keepApiClient, toast } = useStore();
@@ -324,7 +324,7 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
     const done = rotateApiClient(k.id, overlap);
     if (!done.ok || !done.secret) return setError({ where: 'rotate', text: done.text });
     setRotating(false);
-    onRotated(done.secret, overlap ? `คีย์เดิม ${k.keyPrefix}… ยังใช้ได้อีก ${overlapWords(overlap)} ให้ ${k.name} เปลี่ยนไปใช้คีย์ใหม่ก่อนหมดเวลา` : `คีย์เดิม ${k.keyPrefix}… ใช้ไม่ได้แล้ว`);
+    onRotated(done.secret, overlap ? `Old key ${k.keyPrefix}… works for ${overlapWords(overlap)} more. Switch ${k.name} to the new key before then.` : `Old key ${k.keyPrefix}… no longer works.`);
   };
   const revoke = () => {
     const done = revokeApiClient(k.id, note);
@@ -355,15 +355,15 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
     setEditing(true);
   };
 
-  const stops = k.lastUsed ? `${k.name} ซึ่งเรียกครั้งล่าสุด ${fmtWhen(k.lastUsed.at, now)} จาก ${k.lastUsed.ip} (${k.lastUsed.route})` : `${k.name} (ยังไม่เคยเรียกด้วยคีย์นี้)`;
+  const stops = k.lastUsed ? `${k.name}, last called ${fmtWhen(k.lastUsed.at, now)} from ${k.lastUsed.ip} (${k.lastUsed.route}),` : `${k.name} (never called with this key)`;
   const busy = editing || rotating;
   const primary =
     !canManage || busy || k.revoked
       ? null
       : state === 'expired' || state === 'expiring'
-        ? { label: 'ต่ออายุ 1 ปี', icon: RefreshCw, run: renew }
+        ? { label: 'Renew for 1 year', icon: RefreshCw, run: renew }
         : state === 'unused'
-          ? { label: 'ยกเลิกคีย์', icon: Ban, run: () => setRevoking(true) }
+          ? { label: 'Revoke key', icon: Ban, run: () => setRevoking(true) }
           : null;
   const primaryButton = primary && (
     <Button onClick={primary.run} className="pointer-coarse:min-h-11" data-action data-primary>
@@ -388,10 +388,10 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
             )}
             <span className="ml-auto flex gap-2">
               <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setEditing(false)}>
-                ยกเลิก
+                Cancel
               </Button>
               <Button disabled={!dirty || !!problem} onClick={save} className="pointer-coarse:min-h-11" data-action data-save-key>
-                บันทึก
+                Save
               </Button>
             </span>
           </div>
@@ -400,53 +400,53 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
     >
       <div className="grid gap-3 pt-3" data-sheet="key">
         {k.revoked ? (
-          <Banner tone="gray" title={`ยกเลิกเมื่อ ${fmtDateTime(k.revoked.at)} โดย ${k.revoked.by}`}>
+          <Banner tone="gray" title={`Revoked ${fmtDateTime(k.revoked.at)} by ${k.revoked.by}`}>
             <p>{k.revoked.note}</p>
-            <p className="mt-0.5">การเรียกด้วยคีย์นี้ถูกปฏิเสธ{k.denied24h > 0 ? ` ใน 24 ชม. ยังมีคนลองเรียก ${k.denied24h} ครั้ง` : ''} ถ้าระบบนี้ต้องใช้อีก ออกคีย์ใหม่</p>
+            <p className="mt-0.5">Calls with this key are refused.{k.denied24h > 0 ? ` Something still tried ${plural(k.denied24h, 'time')} in the last 24 h.` : ''} If this system needs access again, issue a new key.</p>
           </Banner>
         ) : state === 'rotating' && k.rotation ? (
           <Banner
             tone="blue"
-            title={<>กำลังเปลี่ยนคีย์ คีย์เดิม <span className="font-mono">{k.rotation.oldPrefix}…</span> ใช้ได้อีก <span className="font-mono" data-countdown>{fmtClock(k.rotation.oldUntil - now)}</span></>}
+            title={<>Rotating key. Old key <span className="font-mono">{k.rotation.oldPrefix}…</span> works for another <span className="font-mono" data-countdown>{fmtClock(k.rotation.oldUntil - now)}</span></>}
             action={
               canManage &&
               !busy && (
                 <Button variant="outline" onClick={endOld} className="pointer-coarse:min-h-11" data-action data-end-old>
-                  หยุดคีย์เดิมตอนนี้
+                  End old key now
                 </Button>
               )
             }
           >
-            ถึง <span className="font-mono">{fmtDateTime(k.rotation.oldUntil)}</span> หลังจากนั้นรับเฉพาะคีย์ใหม่ <span className="font-mono">{k.keyPrefix}…</span> ถ้าคีย์เดิมหลุดไป หยุดได้เลยโดยไม่ต้องรอ
+            Until <span className="font-mono">{fmtDateTime(k.rotation.oldUntil)}</span>. After that only the new key <span className="font-mono">{k.keyPrefix}…</span> is accepted. If the old key leaked, end it now without waiting.
             {error?.where === 'end' && <p className="mt-0.5 text-bad">{error.text}</p>}
           </Banner>
         ) : state === 'expired' && k.expiresAt ? (
-          <Banner tone="red" title={`หมดอายุเมื่อ ${fmtDate(k.expiresAt)}`} action={primaryButton}>
-            {k.name} ถูกปฏิเสธทุกครั้งที่เรียก
+          <Banner tone="red" title={`Expired on ${fmtDate(k.expiresAt)}`} action={primaryButton}>
+            {k.name} is refused on every call.
           </Banner>
         ) : state === 'expiring' && k.expiresAt ? (
-          <Banner tone="amber" title={`หมดอายุในอีก ${daysLeft(k.expiresAt, now)} วัน (${fmtDate(k.expiresAt)})`} action={primaryButton}>
-            หลังจากนั้น {k.name} จะถูกปฏิเสธ ต่ออายุแล้วคีย์เดิมใช้ต่อได้ ไม่ต้องเปลี่ยนคีย์ที่ระบบนั้น
+          <Banner tone="amber" title={`Expires in ${plural(daysLeft(k.expiresAt, now), 'day')} (${fmtDate(k.expiresAt)})`} action={primaryButton}>
+            After that, {k.name} will be refused. Renewing keeps the same key, so nothing changes on that system.
           </Banner>
         ) : (
           state === 'unused' && (
             <Banner
               tone="amber"
-              title={`ไม่มีการเรียกมาเกิน ${UNUSED_DAYS} วัน`}
+              title={`No calls for over ${UNUSED_DAYS} days`}
               action={
                 primaryButton && (
                   <span className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setKeeping(true)} className="pointer-coarse:min-h-11" data-action data-keep>
                       <Check {...ICON_SM} />
-                      ยังใช้อยู่
+                      Still in use
                     </Button>
                     {primaryButton}
                   </span>
                 )
               }
             >
-              {k.lastUsed ? `เรียกครั้งล่าสุด ${fmtDate(k.lastUsed.at)} จาก ${k.lastUsed.ip}` : 'ไม่เคยถูกเรียก'} · คีย์ยังเปิดทางถึง {words(k.customers)} ถ้าไม่ใช้แล้ว ยกเลิกเพื่อปิดทางนี้ ถ้ายังใช้แต่นาน ๆ ครั้ง กดยังใช้อยู่
-              {owner && ` ไม่แน่ใจให้ถาม ${owner.short} ผู้รับผิดชอบก่อน`}
+              {k.lastUsed ? `Last called ${fmtDate(k.lastUsed.at)} from ${k.lastUsed.ip}` : 'Never called'} · The key still reaches {words(k.customers)}. If it is no longer used, revoke it to close that access. If it is used only now and then, choose Still in use.
+              {owner && ` Not sure? Ask the owner, ${owner.short}, first.`}
             </Banner>
           )
         )}
@@ -458,14 +458,14 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
         </div>
       ) : (
         <>
-          <Part title="การใช้งาน" aside="24 ชั่วโมงล่าสุด">
+          <Part title="Usage" aside="Last 24 h">
             <dl className="grid grid-cols-3 gap-x-6 gap-y-2 max-sm:grid-cols-1">
-              <Fact label="ใช้ล่าสุด">{k.lastUsed ? <span className="font-mono">{ago(k.lastUsed.at, now)}</span> : <span className="text-muted-foreground">ยังไม่เคยเรียก</span>}</Fact>
-              <Fact label="เรียก" mono>
-                {k.calls24h.toLocaleString()} ครั้ง
+              <Fact label="Last used">{k.lastUsed ? <span className="font-mono">{ago(k.lastUsed.at, now)}</span> : <span className="text-muted-foreground">Never called</span>}</Fact>
+              <Fact label="Calls" mono>
+                {k.calls24h.toLocaleString()}
               </Fact>
-              <Fact label="ถูกปฏิเสธ" mono>
-                <span className={cn(k.denied24h > 0 && 'text-warn')}>{k.denied24h} ครั้ง</span>
+              <Fact label="Refused" mono>
+                <span className={cn(k.denied24h > 0 && 'text-warn')}>{k.denied24h}</span>
               </Fact>
             </dl>
             {k.lastUsed && (
@@ -473,32 +473,32 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
                 {fmtDateTime(k.lastUsed.at)} · {k.lastUsed.ip} · {k.lastUsed.route}
               </p>
             )}
-            <p className={cn(NOTE, 'mt-1')}>ถูกปฏิเสธคือขอนอกสิทธิ์ นอกลูกค้าของคีย์ เกินจำกัด หรือใช้คีย์ที่หมดแล้ว</p>
+            <p className={cn(NOTE, 'mt-1')}>Refused means outside the key's permissions or customers, over the rate limit, or with an expired key.</p>
           </Part>
 
           <Part
-            title="สิทธิ์ของคีย์"
+            title="Key permissions"
             aside={
               canManage &&
               !k.revoked && (
                 <Button variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={startEdit} data-action>
                   <Pencil />
-                  แก้
+                  Edit
                 </Button>
               )
             }
           >
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 max-sm:grid-cols-1">
-              <Fact label="ลูกค้าที่เห็น">
+              <Fact label="Customer access">
                 <span className={cn(k.customers === 'all' && 'font-medium')}>{words(k.customers)}</span>
               </Fact>
-              <Fact label="จำกัดการเรียก">
-                <span className="font-mono">{k.rateLimit}</span> ครั้งต่อนาที
+              <Fact label="Rate limit">
+                <span className="font-mono">{k.rateLimit}</span> calls/min
               </Fact>
-              <Fact label="หมดอายุ">{k.expiresAt ? <span className="font-mono">{fmtDate(k.expiresAt)}</span> : 'ไม่มีวันหมดอายุ'}</Fact>
-              <Fact label="ผู้รับผิดชอบ">{owner?.short ?? k.owner}</Fact>
+              <Fact label="Expires">{k.expiresAt ? <span className="font-mono">{fmtDate(k.expiresAt)}</span> : 'No expiry'}</Fact>
+              <Fact label="Owner">{owner?.short ?? k.owner}</Fact>
               <div className="col-span-2 max-sm:col-span-1">
-                <Fact label="ใช้ทำอะไร">{k.purpose}</Fact>
+                <Fact label="Purpose">{k.purpose}</Fact>
               </div>
             </dl>
             <ul className="mt-3 grid rounded-lg border">
@@ -510,21 +510,21 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
             </ul>
           </Part>
 
-          <Part title="คีย์">
+          <Part title="Key">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 max-sm:grid-cols-1">
-              <Fact label="คีย์ที่ใช้อยู่" mono>
+              <Fact label="Current key" mono>
                 {k.keyPrefix}…
               </Fact>
-              <Fact label="ออกเมื่อ">
-                <span className="font-mono">{fmtDate(k.createdAt)}</span> โดย {k.createdBy}
+              <Fact label="Issued">
+                <span className="font-mono">{fmtDate(k.createdAt)}</span> by {k.createdBy}
               </Fact>
             </dl>
-            <p className={cn(NOTE, 'mt-2')}>IM2 เก็บแค่ตัวอักษรหน้าไว้แยกคีย์ คีย์เต็มแสดงครั้งเดียวตอนออก</p>
+            <p className={cn(NOTE, 'mt-2')}>IM2 keeps only the first characters to tell keys apart. The full key is shown once, when issued.</p>
             {canManage &&
               !k.revoked &&
               (rotating ? (
                 <div className="mt-3 grid gap-3 rounded-lg border p-3" data-rotate-form>
-                  <Field label="คีย์เดิมใช้ต่อได้อีก" hint="ระหว่างนี้ทั้งสองคีย์ใช้ได้ ระบบที่เรียกจึงเปลี่ยนได้โดยไม่สะดุด">
+                  <Field label="Old key keeps working for" hint="Both keys work meanwhile, so the calling system can switch without a break">
                     <NativeSelect className="pointer-coarse:min-h-11" value={overlap} onChange={(e) => setOverlap(Number(e.target.value))} data-overlap>
                       {OVERLAPS.map((h) => (
                         <NativeSelectOption key={h} value={h}>
@@ -533,32 +533,32 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
                       ))}
                     </NativeSelect>
                   </Field>
-                  {overlap === 0 && <p className="text-[13px] leading-5 text-warn">{stops} จะถูกปฏิเสธทันทีจนกว่าจะใส่คีย์ใหม่</p>}
+                  {overlap === 0 && <p className="text-[13px] leading-5 text-warn">{stops} will be refused at once until it uses the new key.</p>}
                   {error?.where === 'rotate' && <p className="text-[13px] leading-5 text-bad">{error.text}</p>}
                   <div className="flex gap-2">
                     <Button variant="outline" onClick={rotate} className="pointer-coarse:min-h-11" data-action data-rotate>
                       <KeyRound />
-                      ออกคีย์ใหม่
+                      Issue new key
                     </Button>
                     <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setRotating(false)}>
-                      ยกเลิก
+                      Cancel
                     </Button>
                   </div>
                 </div>
               ) : (
                 <Button variant="outline" size="sm" className="mt-3 pointer-coarse:min-h-11" onClick={() => setRotating(true)} data-action>
                   <RefreshCw />
-                  เปลี่ยนคีย์
+                  Rotate key
                 </Button>
               ))}
           </Part>
 
-          {canManage && !k.revoked && primary?.label !== 'ยกเลิกคีย์' && (
-            <Part title="ยกเลิกคีย์">
-              <p className="mb-2 text-[13px] leading-5 text-ink-2">ยกเลิกแล้วเปิดคืนไม่ได้ ถ้าจะใช้อีกต้องออกคีย์ใหม่</p>
+          {canManage && !k.revoked && primary?.label !== 'Revoke key' && (
+            <Part title="Revoke key">
+              <p className="mb-2 text-[13px] leading-5 text-ink-2">Revoking cannot be undone. To use it again, issue a new key.</p>
               <Button variant="outline" size="sm" className="border-bad text-bad hover:text-bad dark:border-bad pointer-coarse:min-h-11" onClick={() => setRevoking(true)} data-action>
                 <Ban />
-                ยกเลิกคีย์
+                Revoke key
               </Button>
             </Part>
           )}
@@ -567,14 +567,14 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
 
       <p className="-mx-5 px-5 pt-1 text-xs leading-[18px]">
         <a className={LINK} href={hrefOf(base, `/log/${k.id}`)}>
-          ดูบันทึกการเปลี่ยนของคีย์นี้
+          View change log for this key
         </a>
       </p>
 
       {keeping && (
         <Modal
-          title={`เก็บคีย์ของ ${k.name} ไว้`}
-          subtitle={`เตือนอีกครั้งถ้าไม่มีการเรียกใน ${UNUSED_DAYS} วัน`}
+          title={`Keep key for ${k.name}`}
+          subtitle={`Remind again if there are no calls for ${UNUSED_DAYS} days`}
           onClose={() => {
             setKeeping(false);
             setNote('');
@@ -590,16 +590,16 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
                   setNote('');
                 }}
               >
-                ยกเลิก
+                Cancel
               </Button>
               <Button disabled={!note.trim()} onClick={keep} className="pointer-coarse:min-h-11" data-action data-keep-save>
-                เก็บคีย์ไว้
+                Keep key
               </Button>
             </>
           }
         >
-          <p className="text-[13px] leading-5">คีย์ยังเปิดทางถึง {words(k.customers)} ต่อไป</p>
-          <Field label="ระบบนี้เรียกเมื่อไร" hint="เช่น ปีละครั้งตอนปิดงบ คนที่มาดูบันทึกจะเห็นข้อความนี้">
+          <p className="text-[13px] leading-5">The key keeps reaching {words(k.customers)}.</p>
+          <Field label="When does this system call?" hint="e.g. once a year at fiscal close. Anyone reading the log sees this.">
             <Textarea value={note} rows={2} autoFocus onChange={(e) => setNote(e.target.value)} data-keep-note />
           </Field>
           {error?.where === 'keep' && <p className="text-[13px] leading-5 text-bad">{error.text}</p>}
@@ -608,27 +608,27 @@ function KeySheet({ k, focus, onRotated }: { k: ApiClient; focus?: string; onRot
 
       {revoking && (
         <Modal
-          title={`ยกเลิกคีย์ของ ${k.name}`}
-          subtitle="เลิกทำไม่ได้"
+          title={`Revoke key for ${k.name}`}
+          subtitle="Cannot be undone"
           icon={<Ban className="mt-1.5 size-5 flex-none text-bad" aria-hidden="true" />}
           onClose={() => setRevoking(false)}
           dirty={note.trim().length > 0}
           footer={
             <>
               <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setRevoking(false)}>
-                ไม่ยกเลิก
+                Keep key
               </Button>
               <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad pointer-coarse:min-h-11" disabled={!note.trim()} onClick={revoke} data-action data-revoke>
-                ยกเลิกคีย์
+                Revoke key
               </Button>
             </>
           }
         >
           <p className="text-[13px] leading-5">
-            ตั้งแต่ตอนนี้ {stops} จะถูกปฏิเสธ
-            {k.rotation && oldKeyLive(k, now) ? ` รวมถึงคีย์เดิม ${k.rotation.oldPrefix}… ที่ยังอยู่ในช่วงเปลี่ยน` : ''}
+            From now on, {stops} will be refused.
+            {k.rotation && oldKeyLive(k, now) ? ` So will the old key ${k.rotation.oldPrefix}…, still in its rotation window.` : ''}
           </p>
-          <Field label="เหตุผล" hint="เจ้าของระบบและคนที่มาดูบันทึกจะเห็นข้อความนี้">
+          <Field label="Reason" hint="The system owner and anyone reading the log see this">
             <Textarea value={note} rows={3} autoFocus onChange={(e) => setNote(e.target.value)} data-revoke-note />
           </Field>
           {error?.where === 'revoke' && <p className="text-[13px] leading-5 text-bad">{error.text}</p>}

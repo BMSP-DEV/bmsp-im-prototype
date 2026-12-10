@@ -18,7 +18,7 @@ export interface Outcome {
 export function Result({ ok, text, at, what }: Outcome) {
   return (
     <div className="flex items-start gap-2 text-[13px] leading-5" role="status">
-      <Pill tone={ok ? 'green' : 'red'}>{ok ? 'สำเร็จ' : 'ไม่สำเร็จ'}</Pill>
+      <Pill tone={ok ? 'green' : 'red'}>{ok ? 'Succeeded' : 'Failed'}</Pill>
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <span className={cn(!ok && 'font-mono text-xs')}>{text}</span>
         <span className={cn(NOTE, 'block')}>

@@ -14,23 +14,23 @@ import { SecuronixTokenSection } from './admin/Token';
 /* What IM2 knows about you and what it sends you. Password, 2FA and devices belong to Keycloak's own account page. */
 
 const SECTIONS = [
-  { id: 'profile', label: 'ข้อมูลของฉัน' },
-  { id: 'notices', label: 'การแจ้งเตือน' },
+  { id: 'profile', label: 'Profile' },
+  { id: 'notices', label: 'Notifications' },
   /* SOC accounts only. */
-  { id: 'securonix', label: 'Token Securonix' },
-  { id: 'sign-in', label: 'รหัสผ่านและอุปกรณ์' },
+  { id: 'securonix', label: 'Securonix token' },
+  { id: 'sign-in', label: 'Password and devices' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 /* When each kind is sent, and what a role must reach for it to arrive at all (the same rule the store sends by). */
 const KIND: Record<NoticeKind, { when: string; needs: [ResourceId, AccessLevel] | null }> = {
-  'customer-reply': { when: 'ลูกค้าตอบในเคสที่คุณรับ หรือเคสที่ยังไม่มีคนรับ', needs: ['cases', 'edit'] },
-  'sla-risk': { when: 'เคสที่คุณรับเหลือเวลาไม่ถึง 25% หรือเกิน SLA', needs: ['cases', 'edit'] },
-  'mail-held': { when: 'เมลถึงลูกค้ารอคนตรวจก่อนส่ง', needs: ['deliveries', 'edit'] },
-  'mail-failed': { when: 'เมลถึงลูกค้าส่งไม่ออก', needs: ['deliveries', 'edit'] },
-  'report-late': { when: 'ฉบับรายงานเลยกำหนดส่ง', needs: ['reports', 'edit'] },
-  'account-locked': { when: 'Keycloak ล็อกบัญชีของใครสักคนเพราะรหัสผิดหลายครั้ง', needs: ['accounts', 'edit'] },
-  'soc-reply': { when: 'ทีม SOC ตอบในเคสของบริษัทคุณ', needs: null },
+  'customer-reply': { when: 'A customer replies on an incident assigned to you, or on an unassigned one', needs: ['cases', 'edit'] },
+  'sla-risk': { when: 'An incident assigned to you has under 25% of its SLA left, or breaches it', needs: ['cases', 'edit'] },
+  'mail-held': { when: 'An email to a customer is waiting for review before sending', needs: ['deliveries', 'edit'] },
+  'mail-failed': { when: 'An email to a customer fails to send', needs: ['deliveries', 'edit'] },
+  'report-late': { when: 'A report edition is past its due date', needs: ['reports', 'edit'] },
+  'account-locked': { when: 'Keycloak locks someone’s account after repeated wrong passwords', needs: ['accounts', 'edit'] },
+  'soc-reply': { when: 'The SOC team replies on one of your organization’s incidents', needs: null },
 };
 
 export function MyAccountPage() {
@@ -50,9 +50,9 @@ export function MyAccountPage() {
 
   return (
     <>
-      <PageBar title="บัญชีของฉัน" />
+      <PageBar title="My account" />
       <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(0,1fr)] max-md:block max-md:overflow-auto">
-        <nav className="border-r p-2 max-md:hidden" aria-label="ส่วนของบัญชีของฉัน">
+        <nav className="border-r p-2 max-md:hidden" aria-label="My account sections">
           <ul className="grid gap-0.5">
             {sections.map((s) => (
               <li key={s.id}>
@@ -105,20 +105,20 @@ function Profile() {
   const { account, myRole, customers } = useStore();
   const reach = myRole ? RESOURCES.filter((d) => myRole.grants[d.id] !== 'none') : [];
   return (
-    <Block id="profile" title="ข้อมูลของฉัน" lead="ชื่อ บทบาท และลูกค้าที่เห็น แก้ได้โดยผู้ดูแลบัญชีและสิทธิ์ของทีม SOC">
+    <Block id="profile" title="Profile" lead="Your name, role and customer access are changed by the SOC team’s Users &amp; roles admins.">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 max-sm:grid-cols-1">
-        <Fact label="ชื่อ">{account.name}</Fact>
-        <Fact label="ชื่อที่แสดงในเคสและบันทึก">{account.short}</Fact>
-        <Fact label="อีเมล" mono>
+        <Fact label="Name">{account.name}</Fact>
+        <Fact label="Name on incidents and logs">{account.short}</Fact>
+        <Fact label="Email" mono>
           {account.email}
         </Fact>
-        <Fact label="ตำแหน่ง">{account.title || <span className="text-muted-foreground">ไม่ได้ระบุ</span>}</Fact>
-        <Fact label="บทบาท">
+        <Fact label="Job title">{account.title || <span className="text-muted-foreground">Not set</span>}</Fact>
+        <Fact label="Role">
           {myRole?.name} <span className="text-muted-foreground">· {myRole ? ROLE_SIDE_LABEL[myRole.side] : ''}</span>
         </Fact>
-        <Fact label="ลูกค้าที่เห็น">{customerNames(account.customers, customers)}</Fact>
+        <Fact label="Customer access">{customerNames(account.customers, customers)}</Fact>
       </dl>
-      <h3 className="mt-5 mb-1.5 text-sm leading-[22px] font-medium">บทบาทของคุณทำอะไรได้</h3>
+      <h3 className="mt-5 mb-1.5 text-sm leading-[22px] font-medium">What your role can do</h3>
       <ul className="grid rounded-lg border" data-reach>
         {myRole &&
           reach.map((d) => (
@@ -139,27 +139,27 @@ function Notices() {
   const kinds = NOTICE_KINDS[role].filter((k) => !KIND[k].needs || can(...(KIND[k].needs as [ResourceId, AccessLevel])));
   const set = (kind: NoticeKind, channel: 'bell' | 'email', on: boolean) => {
     const undo = saveNoticePrefs({ ...noticePrefs, [kind]: { ...noticePrefs[kind], [channel]: on } });
-    toast(`${NOTICE_KIND_LABEL[kind]}: ${on ? 'เปิด' : 'ปิด'}${channel === 'bell' ? 'ในกระดิ่ง' : 'ทางเมล'}แล้ว`, undo);
+    toast(`${NOTICE_KIND_LABEL[kind]}: ${channel === 'bell' ? 'bell' : 'email'} ${on ? 'on' : 'off'}`, undo);
   };
   return (
     <Block
       id="notices"
-      title="การแจ้งเตือน"
+      title="Notifications"
       lead={
         <>
-          คุณได้รับเฉพาะเรื่องของลูกค้าที่คุณเห็น และไม่ได้รับเรื่องที่คุณทำเอง เมลส่งไปที่ <span className="font-mono">{account.email}</span>
+          You only get notifications about customers you can see, never about what you did yourself. Email goes to <span className="font-mono">{account.email}</span>.
         </>
       }
     >
       {kinds.length === 0 ? (
-        <p className="rounded-lg border px-3 py-2.5 text-[13px] leading-5 text-ink-2">บทบาทของคุณดูได้อย่างเดียว จึงไม่มีเรื่องที่ต้องลงมือ และไม่มีการแจ้งเตือนส่งถึงคุณ</p>
+        <p className="rounded-lg border px-3 py-2.5 text-[13px] leading-5 text-ink-2">Your role is view only, so nothing needs your action and no notifications are sent to you.</p>
       ) : (
         <table className="w-full border-separate border-spacing-0 text-[13px] leading-5" data-notice-prefs>
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th className="border-b py-1.5 text-left font-medium">เรื่อง</th>
-              <th className="w-20 border-b py-1.5 text-center font-medium">กระดิ่ง</th>
-              <th className="w-20 border-b py-1.5 text-center font-medium">เมล</th>
+              <th className="border-b py-1.5 text-left font-medium">Event</th>
+              <th className="w-20 border-b py-1.5 text-center font-medium">Bell</th>
+              <th className="w-20 border-b py-1.5 text-center font-medium">Email</th>
             </tr>
           </thead>
           <tbody>
@@ -172,7 +172,7 @@ function Notices() {
                 {(['bell', 'email'] as const).map((ch) => (
                   <td key={ch} className="border-b py-2.5 text-center align-middle">
                     <span className="inline-grid min-h-6 place-items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-                      <Switch checked={noticePrefs[k][ch]} onCheckedChange={(on) => set(k, ch, on)} aria-label={`${NOTICE_KIND_LABEL[k]} ${ch === 'bell' ? 'ในกระดิ่ง' : 'ทางเมล'}`} data-channel={ch} />
+                      <Switch checked={noticePrefs[k][ch]} onCheckedChange={(on) => set(k, ch, on)} aria-label={`${NOTICE_KIND_LABEL[k]} ${ch === 'bell' ? 'in the bell' : 'by email'}`} data-channel={ch} />
                     </span>
                   </td>
                 ))}
@@ -182,10 +182,10 @@ function Notices() {
         </table>
       )}
       <p className={cn(NOTE, 'mt-3')}>
-        การส่งเข้าช่อง Microsoft Teams และกล่องเมลของทีม ตั้งรวมทั้งทีมที่ Admin Console ไม่ได้ตั้งรายคน{' '}
+        Microsoft Teams channels and team mailboxes are set for the whole team in Admin Console, not per person.{' '}
         {can('admin', 'view') && (
           <a className={LINK} href="#/admin">
-            เปิด Admin Console
+            Open Admin Console
           </a>
         )}
       </p>
@@ -196,14 +196,14 @@ function Notices() {
 /* IM2 has no password form of its own: the same Keycloak sign-in serves every system of the SOC. */
 function SignIn() {
   return (
-    <Block id="sign-in" title="รหัสผ่านและอุปกรณ์" lead="รหัสผ่าน การยืนยันสองขั้น และอุปกรณ์ที่เข้าสู่ระบบอยู่ จัดการที่หน้าบัญชีของ Keycloak ซึ่งใช้เข้าสู่ระบบ IM2">
+    <Block id="sign-in" title="Password and devices" lead="Manage your password, 2FA and signed-in devices on the account page of Keycloak, which you use to sign in to IM2.">
       <Button asChild variant="outline" className={TOUCH}>
         <a href={KEYCLOAK_ACCOUNT_URL} target="_blank" rel="noreferrer">
-          เปิดหน้าบัญชีของ Keycloak
+          Open Keycloak account page
           <ExternalLink />
         </a>
       </Button>
-      <p className={cn(NOTE, 'mt-2')}>มือถือที่ใช้รับรหัส 2FA หาย ขอให้ผู้ดูแลบัญชีและสิทธิ์รีเซ็ต 2FA แล้วตั้งใหม่ตอนเข้าสู่ระบบครั้งถัดไป</p>
+      <p className={cn(NOTE, 'mt-2')}>Lost the phone you use for 2FA? Ask a Users &amp; roles admin to reset your 2FA, then set it up again at your next sign-in.</p>
     </Block>
   );
 }

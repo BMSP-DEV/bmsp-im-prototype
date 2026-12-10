@@ -39,6 +39,7 @@ import {
   lettersOff,
   navigate,
   pausedTotal,
+  plural,
   STATUS_LABEL,
   STATUS_ORDER,
   useMemory,
@@ -89,9 +90,9 @@ export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
   const inc = incidents.find((i) => i.id === id && seesCustomer(i.customerId));
   if (!inc) {
     return (
-      <EmptyState title="ไม่พบเคสนี้">
+      <EmptyState title="Incident not found">
         <Button variant="link" size="inline" asChild>
-          <a href="#/work">กลับไปหน้างาน</a>
+          <a href="#/work">Back to queue</a>
         </Button>
       </EmptyState>
     );
@@ -130,21 +131,21 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 
   /* The detail frame holds what the case is; the activity frame beside it holds what is happening on it. */
   type TabDef = { id: Tab; label: ReactNode; count?: number };
-  const activityTabs: TabDef[] = [...(isSoc ? [{ id: 'timeline' as const, label: 'Timeline', count: timelineCount }] : []), { id: 'chat', label: 'สนทนา', count: chatCount }];
+  const activityTabs: TabDef[] = [...(isSoc ? [{ id: 'timeline' as const, label: 'Timeline', count: timelineCount }] : []), { id: 'chat', label: 'Conversation', count: chatCount }];
   const detailTabs: TabDef[] = [
-    { id: 'overview', label: 'ตัวบ่งชี้' },
+    { id: 'overview', label: 'Indicators' },
     {
       id: 'data',
       label: (
         <>
-          ข้อมูลเคส
-          {missingFields > 0 && <span className="text-warn"> · ขาด {missingFields}</span>}
+          Incident details
+          {missingFields > 0 && <span className="text-warn"> · {missingFields} missing</span>}
         </>
       ),
     },
     ...(merged ? activityTabs : []),
-    { id: 'people', label: 'ผู้เกี่ยวข้อง' },
-    { id: 'log', label: 'Log ดิบ' },
+    { id: 'people', label: 'Entities' },
+    { id: 'log', label: 'Raw log' },
   ];
   const tab = detailTabs.some((t) => t.id === storedTab) ? storedTab : 'overview';
   const sideTab = activityTabs.some((t) => t.id === storedSide) ? storedSide : activityTabs[0].id;
@@ -156,8 +157,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   };
 
   const assignMe = () => {
-    updateIncident(inc.id, (x) => ({ ...x, assignee: me.name, status: x.status === 'new' ? 'investigating' : x.status }), 'รับงาน');
-    notify('รับงานแล้ว');
+    updateIncident(inc.id, (x) => ({ ...x, assignee: me.name, status: x.status === 'new' ? 'investigating' : x.status }), 'Assigned to self');
+    notify('Assigned to you');
   };
 
   const sync = () => {
@@ -171,26 +172,26 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
           groups: x.groups.map((g) => ({ ...g, items: g.items.map((f) => (f.value === null && x.syncable[f.key] ? { ...f, value: x.syncable[f.key] } : f)) })),
           syncable: {},
         }),
-        count ? `Sync ข้อมูล ได้เพิ่ม ${count} field` : 'Sync ข้อมูล ไม่มีข้อมูลเพิ่ม',
+        count ? `Synced data: ${plural(count, 'field')} added` : 'Synced data: nothing new',
       );
       setSyncing(false);
-      toast(count ? `Sync แล้ว ได้ข้อมูลเพิ่ม ${count} field` : 'Sync แล้ว ข้อมูลครบอยู่แล้ว');
+      toast(count ? `Synced · ${plural(count, 'field')} added` : 'Synced · all fields were already filled');
     }, 900);
   };
 
-  const generatePdf = (log = 'สร้าง PDF และเข้ารหัสด้วยมือ') => {
+  const generatePdf = (log = 'Generated and encrypted PDF by hand') => {
     setPdfBusy(true);
     window.setTimeout(() => {
       updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), log);
       setPdfBusy(false);
-      toast('สร้าง PDF และเข้ารหัสแล้ว');
+      toast('PDF generated and encrypted');
     }, 700);
   };
 
   const applySop = () => {
     const sop = SOPS[inc.kind];
-    updateIncident(inc.id, (x) => ({ ...x, sopApplied: true }), `เติมผลวิเคราะห์จาก ${sop.id}`);
-    notify(`เติมผลวิเคราะห์จาก ${sop.id} แล้ว`);
+    updateIncident(inc.id, (x) => ({ ...x, sopApplied: true }), `Filled in analysis from ${sop.id}`);
+    notify(`Filled in analysis from ${sop.id}`);
   };
 
   const goTo = (target: Status) => {
@@ -200,32 +201,32 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       return;
     }
     if (target === 'sent' && !inc.sentAt) {
-      if (closed) toast('ต้อง Re-Open ก่อนส่งเคส');
+      if (closed) toast('Reopen the incident before sending it.');
       else setSheet({ kind: 'send' });
       return;
     }
     if (target === 'waiting' && !inc.sentAt) {
-      toast('ต้องส่งเคสให้ลูกค้าก่อน');
+      toast('Send the incident to the customer first.');
       return;
     }
     const back = STATUS_ORDER.indexOf(target) < STATUS_ORDER.indexOf(inc.status);
     const label = STATUS_LABEL[target];
     const pausing = target === 'waiting';
     const resuming = inc.status === 'waiting';
-    const slaNote = pausing ? ' และหยุดนับ SLA' : resuming ? ' และนับ SLA ต่อ' : '';
+    const slaNote = pausing ? '; SLA paused' : resuming ? '; SLA resumed' : '';
     const at = Date.now();
     updateIncident(
       inc.id,
       (x) => {
         const next = { ...withStatus(x, target, at), closedAt: closed ? null : x.closedAt, reopened: closed ? x.reopened + 1 : x.reopened };
         if (!closed || !x.closedAt) return next;
-        /* Re-Open carries on from the moment the case was closed, so the closed period never counts. */
+        /* Reopen carries on from the moment the case was closed, so the closed period never counts. */
         const gap = at - x.closedAt;
         return x.sentAt ? { ...next, pausedMs: next.pausedMs + gap } : { ...next, mttdPausedMs: next.mttdPausedMs + gap };
       },
-      (closed ? `Re-Open กลับไปที่ ${label} นับ SLA ต่อจากตอนปิด` : back ? `ถอยสถานะจาก ${STATUS_LABEL[inc.status]} เป็น ${label}` : `เปลี่ยนสถานะเป็น ${label}`) + slaNote,
+      (closed ? `Reopened to ${label}; SLA continues from when it was closed` : back ? `Moved status back from ${STATUS_LABEL[inc.status]} to ${label}` : `Changed status to ${label}`) + slaNote,
     );
-    notify(closed ? `Re-Open แล้ว สถานะ ${label}` : pausing ? 'หยุดนับ SLA ระหว่างรอลูกค้าตอบ' : resuming ? `สถานะ ${label} นับ SLA ต่อ` : `สถานะ ${label}`);
+    notify(closed ? `Reopened · ${label}` : pausing ? 'SLA paused while waiting for the customer' : resuming ? `${label} · SLA resumed` : `Status: ${label}`);
   };
 
   /* A mail the system already prepared is the send: checking it replaces writing a new one. */
@@ -235,13 +236,13 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const canSend = canEdit && !!inc.assignee && preSend && (!held || canDeliver);
   const canClaim = canEdit && !inc.assignee && !closed;
   const primary = closed
-    ? canManage && { label: 'Re-Open', icon: RotateCcw, run: () => goTo('investigating') }
+    ? canManage && { label: 'Reopen', icon: RotateCcw, run: () => goTo('investigating') }
     : !inc.assignee
-      ? canClaim && { label: 'รับงาน', icon: UserCheck, run: assignMe }
+      ? canClaim && { label: 'Assign to me', icon: UserCheck, run: assignMe }
       : preSend
-        ? canSend && { label: held ? 'ตรวจและส่ง' : 'ส่งให้ลูกค้า', icon: Send, run: openSend }
-        : canEdit && { label: 'ปิดเคส', icon: Check, run: () => setSheet({ kind: 'close' }) };
-  /* Steps on the status line change status, and from a closed case they Re-Open it. */
+        ? canSend && { label: held ? 'Review and send' : 'Send to customer', icon: Send, run: openSend }
+        : canEdit && { label: 'Close incident', icon: Check, run: () => setSheet({ kind: 'close' }) };
+  /* Steps on the status line change status, and from a closed case they reopen it. */
   const canStep = closed ? canManage : canEdit;
   const canPdf = canEdit;
   const canResend = canEdit && inc.sentAt !== null && !closed;
@@ -261,7 +262,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       case 'log':
         return (
           <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
-            <p className={SUB}>Parse โดย {inc.parsedBy === 'SOAR' ? 'SOAR' : 'ตัวระบบ IM2'}</p>
+            <p className={SUB}>Parsed by {inc.parsedBy === 'SOAR' ? 'SOAR' : 'IM2'}</p>
             <pre className="max-h-[min(60vh,520px)] overflow-auto rounded-lg border bg-surface-2 p-4 font-mono text-[13px] leading-5" tabIndex={0}>
               {inc.rawLog}
             </pre>
@@ -272,7 +273,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 
   const exportCase = () => {
     const count = downloadCsv(`${inc.id}.csv`, [flattenIncident(inc, customer)]);
-    toast(`ส่งออก ${inc.id} ครบ ${count} field`);
+    toast(`Exported ${inc.id} with all ${plural(count, 'field')}`);
   };
 
   const shortcuts = useRef({ assign: assignMe, send: openSend, canAssign: false, canSend: false });
@@ -299,35 +300,35 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             {/* The PDF flow failing blocks sending, so it shows where the analyst already looks, with its fix. */}
             {/* When a mail already failed on the PDF, the mail banner below says it once, with the same fix. */}
             {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && !canPdf && (
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-bad-wash px-2 text-xs font-medium text-bad" title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
+              <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-bad-wash px-2 text-xs font-medium text-bad" title={`PDF flow failed: no template is linked for ${inc.logSource}`}>
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                PDF ล้มเหลว
+                PDF failed
               </span>
             )}
             {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && canPdf && (
-              <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={() => generatePdf()} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
+              <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={() => generatePdf()} disabled={pdfBusy} aria-busy={pdfBusy} title={`PDF flow failed: no template is linked for ${inc.logSource}`}>
                 {pdfBusy ? <Loader2 size={12} strokeWidth={2} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
-                {pdfBusy ? 'กำลังสร้าง PDF' : 'PDF ล้มเหลว · สร้างใหม่'}
+                {pdfBusy ? 'Generating PDF' : 'PDF failed · Regenerate'}
               </Button>
             )}
           </span>
         </div>
         <div className="case-tools">
           {canEdit && (
-            <Button variant="outline" title="Sync ข้อมูลจากต้นทาง" onClick={sync} disabled={syncing} aria-busy={syncing}>
+            <Button variant="outline" title="Sync data from source" onClick={sync} disabled={syncing} aria-busy={syncing}>
               {syncing ? <Loader2 {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} className="text-muted-foreground" />}
               <span className="tool-label">Sync</span>
             </Button>
           )}
           {canIsolate && (
-            <Button variant="outline" title="Isolate ส่งค่าเข้า IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
+            <Button variant="outline" title="Isolate: send values to IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
               <ShieldOff {...ICON} className="text-muted-foreground" />
               <span className="tool-label">Isolate</span>
             </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" aria-label="คำสั่งเพิ่มเติม">
+              <Button variant="outline" size="icon" aria-label="More actions">
                 <MoreHorizontal {...ICON} />
               </Button>
             </DropdownMenuTrigger>
@@ -335,18 +336,18 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
               {canPdf && (
                 <DropdownMenuItem onSelect={() => generatePdf()}>
                   <FileLock2 className="text-muted-foreground" />
-                  สร้าง PDF และเข้ารหัส
+                  Generate encrypted PDF
                 </DropdownMenuItem>
               )}
               {canResend && (
                 <DropdownMenuItem onSelect={() => setSheet({ kind: 'send' })}>
                   <Send className="text-muted-foreground" />
-                  ส่งซ้ำให้ลูกค้า
+                  Resend to customer
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={exportCase}>
                 <Download className="text-muted-foreground" />
-                Export เคสนี้
+                Export incident
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -371,21 +372,21 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         <span className="case-meta text-ink-2">
           <span className="font-mono">{inc.id}</span>
           <span>{inc.logSource}</span>
-          {inc.assignee ? <Person name={inc.assignee} /> : <span className="text-muted-foreground">ยังไม่มีผู้รับ</span>}
-          {inc.reopened > 0 && <span>Re-Open {inc.reopened} ครั้ง</span>}
+          {inc.assignee ? <Person name={inc.assignee} /> : <span className="text-muted-foreground">Unassigned</span>}
+          {inc.reopened > 0 && <span>Reopened {plural(inc.reopened, 'time')}</span>}
         </span>
       </div>
 
       <StatusFlow status={inc.status} onPick={goTo} readOnly={!canStep} />
-      {mail && <MailBanner attempt={mail} inc={inc} customer={customer} now={now} pdfBusy={pdfBusy} canPdf={canPdf} canDeliver={canDeliver} onMakePdf={() => generatePdf('สร้าง PDF ใหม่')} onReview={() => setSheet({ kind: 'review', id: mail.id })} />}
+      {mail && <MailBanner attempt={mail} inc={inc} customer={customer} now={now} pdfBusy={pdfBusy} canPdf={canPdf} canDeliver={canDeliver} onMakePdf={() => generatePdf('Regenerated PDF')} onReview={() => setSheet({ kind: 'review', id: mail.id })} />}
 
-      {mode === 'page' && <h2 className="visually-hidden">รายละเอียดเคส</h2>}
+      {mode === 'page' && <h2 className="visually-hidden">Incident details</h2>}
       <div className="case-grid">
         <SummaryCard inc={inc} customer={customer} now={now} canAct={canEdit} onApplySop={applySop} />
         <SlaCard inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={canEdit} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
 
 
-        <Card variant="pane" role="region" aria-label="รายละเอียดเคส" className="case-tabs gap-0 py-0">
+        <Card variant="pane" role="region" aria-label="Incident details" className="case-tabs gap-0 py-0">
           <Tabs panelId={`case-tab-${inc.id}`} listClassName={TAB_STRIP} tabs={detailTabs} value={tab} onChange={setTab} />
           <div className="case-tab-body" id={`case-tab-${inc.id}`} role="tabpanel" aria-labelledby={`case-tab-${inc.id}-tab-${tab}`}>
             {panel(tab)}
@@ -393,7 +394,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         </Card>
 
         {!merged && (
-          <Card variant="pane" role="region" aria-label="ความเคลื่อนไหวของเคส" className="case-tabs case-side gap-0 py-0">
+          <Card variant="pane" role="region" aria-label="Incident activity" className="case-tabs case-side gap-0 py-0">
             <Tabs panelId={`case-side-${inc.id}`} listClassName={TAB_STRIP} tabs={activityTabs} value={sideTab} onChange={setSideTab} />
             <div className="case-tab-body" id={`case-side-${inc.id}`} role="tabpanel" aria-labelledby={`case-side-${inc.id}-tab-${sideTab}`}>
               {panel(sideTab)}
@@ -427,9 +428,9 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
           onConfirm={(items) => {
             addIocs(
               items.map((item) => ({ ...item, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: Date.now() })),
-              `Isolate ส่ง ${items.map((i) => i.value.slice(0, 18)).join(', ')} เข้า IoC`,
+              `Isolate: sent ${items.map((i) => i.value.slice(0, 18)).join(', ')} to IoC`,
             );
-            toast(`ส่งเข้า IoC แล้ว ${items.length} รายการ`);
+            toast(`Sent ${plural(items.length, 'value')} to IoC`);
             closeSheet();
           }}
         />
@@ -441,10 +442,10 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 function StatusFlow({ status, onPick, readOnly }: { status: Status; onPick: (s: Status) => void; readOnly: boolean }) {
   const current = STATUS_ORDER.indexOf(status);
   return (
-    <ol className="flow" aria-label="สถานะของเคส">
+    <ol className="flow" aria-label="Incident status">
       {STATUS_ORDER.map((step, i) => (
         <li key={step} className={i < current ? 'is-past' : i === current ? 'is-current' : ''}>
-          <button disabled={readOnly} aria-current={i === current ? 'step' : undefined} title={i < current && !readOnly ? `ถอยกลับไป ${STATUS_LABEL[step]}` : undefined} onClick={() => onPick(step)}>
+          <button disabled={readOnly} aria-current={i === current ? 'step' : undefined} title={i < current && !readOnly ? `Move back to ${STATUS_LABEL[step]}` : undefined} onClick={() => onPick(step)}>
             {i < current && <Check {...ICON_SM} />}
             {STATUS_LABEL[step]}
           </button>
@@ -463,12 +464,12 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
   const all = inc.groups.flatMap((g) => g.items);
   const value = (key: string) => all.find((f) => f.key === key)?.value ?? '-';
   /* What happened, then what to do about it. Thai has no full stop, so the two get a line each. */
-  const finding = aiDown ? (role === 'soc' ? 'ยังไม่มีผลวิเคราะห์สำหรับเคสนี้' : 'SOC กำลังวิเคราะห์เคสนี้') : sop.analysis;
-  const advice = aiDown ? (canAct ? `ใช้ ${sop.id} ${sop.name} แทนได้` : '') : sop.recommendation;
-  const source = aiDown ? 'AI ไม่ตอบสนอง' : inc.sopApplied ? `เติมจาก ${sop.id}` : `AI · สรุปเมื่อ ${fmtDetected(inc.detectedAt + 60000, now)}`;
+  const finding = aiDown ? (role === 'soc' ? 'No analysis for this incident yet.' : 'The SOC is analyzing this incident.') : sop.analysis;
+  const advice = aiDown ? (canAct ? `You can use ${sop.id} ${sop.name} instead.` : '') : sop.recommendation;
+  const source = aiDown ? 'AI did not respond' : inc.sopApplied ? `Filled from ${sop.id}` : `AI · summarized at ${fmtDetected(inc.detectedAt + 60000, now)}`;
 
   return (
-    <section className="summary" aria-label="สรุปเคส">
+    <section className="summary" aria-label="Incident summary">
       <HeroAmbient>
         <EventWave id={inc.id} />
       </HeroAmbient>
@@ -482,7 +483,7 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
           </p>
           {advice && (
             <p className="summary-next" title={advice}>
-              {!aiDown && <b>คำแนะนำ</b>}
+              {!aiDown && <b>Recommendation</b>}
               {advice}
             </p>
           )}
@@ -495,21 +496,21 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
             onClick={onApplySop}
           >
             <FileText {...ICON_SM} />
-            เติมจาก SOP
+            Fill from SOP
           </Button>
         )}
         <dl className="summary-stats">
           <div>
             <dd>{value('event_count')}</dd>
-            <dt>event</dt>
+            <dt>{Number(value('event_count')) === 1 ? 'event' : 'events'}</dt>
           </div>
           <div>
             <dd>{value('risk_score')}</dd>
-            <dt>Risk score</dt>
+            <dt>risk score</dt>
           </div>
           <div>
             <dd>{all.filter((f) => f.ioc && f.value).length}</dd>
-            <dt>ตัวบ่งชี้</dt>
+            <dt>{all.filter((f) => f.ioc && f.value).length === 1 ? 'indicator' : 'indicators'}</dt>
           </div>
         </dl>
       </div>
@@ -548,7 +549,7 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
           <b>{name}</b> <span className="text-xs text-muted-foreground">{span}</span>
         </span>
         <span className="seg-fig">
-          {seg.state !== 'idle' && <small>ใช้ไป</small>}
+          {seg.state !== 'idle' && <small>elapsed</small>}
           {seg.state === 'idle' ? '--:--' : fmtClock(seg.elapsed)}
         </span>
       </div>
@@ -567,24 +568,24 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
         {seg.paused && (
           <span className="inline-flex items-center gap-1">
             <Pause size={12} strokeWidth={1.75} />
-            หยุดนับ รอลูกค้าตอบ
+            Paused · waiting for customer
           </span>
         )}
-        {seg.state === 'running' && !over && <span className="seg-remaining">เหลือ {fmtClock(seg.remaining)}</span>}
+        {seg.state === 'running' && !over && <span className="seg-remaining">{fmtClock(seg.remaining)} left</span>}
         {seg.state !== 'idle' && over && (
           <span className="inline-flex items-center gap-1 text-bad">
             <AlertTriangle size={12} strokeWidth={1.75} />
-            เกินเป้า {fmtClock(seg.remaining)}
+            Over target {fmtClock(seg.remaining)}
           </span>
         )}
         {seg.state === 'done' && !over && (
           <span className="inline-flex items-center gap-1 text-ok">
             <Check size={12} strokeWidth={1.75} />
-            ทันเวลา
+            On time
           </span>
         )}
-        <span className="text-muted-foreground">เป้า {fmtMinutes(targetMin)}</span>
-        {excluded > 0 && <span className="text-muted-foreground">ไม่นับไปแล้ว {fmtClock(excluded)}</span>}
+        <span className="text-muted-foreground">Target {fmtMinutes(targetMin)}</span>
+        {excluded > 0 && <span className="text-muted-foreground">Excluded {fmtClock(excluded)}</span>}
       </div>
     </div>
   );
@@ -599,20 +600,20 @@ function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { 
   const mttr = segmentOf(inc.sentAt, inc.closedAt, t.mttr * 60000, now, inc.pausedMs, inc.pausedAt);
   const stamp = (ts: number | null, empty: string) => (ts ? fmtTime(ts, true) : empty);
   return (
-    <Card variant="pane" role="region" aria-label="เวลา SLA" className="case-sla">
+    <Card variant="pane" role="region" aria-label="SLA time" className="case-sla">
       <CardHeader>
-        <CardTitle aria-level={3}>เวลา SLA</CardTitle>
+        <CardTitle aria-level={3}>SLA time</CardTitle>
         {canAct && (inc.status === 'sent' || inc.status === 'waiting') && (
           <CardAction>
             {inc.status === 'sent' ? (
               <Button variant="outline" size="sm" onClick={onWait}>
                 <Pause {...ICON_SM} className="text-muted-foreground" />
-                รอลูกค้าตอบ
+                Wait for customer
               </Button>
             ) : (
               <Button variant="outline" size="sm" onClick={onResume}>
                 <Play {...ICON_SM} className="text-muted-foreground" />
-                นับ SLA ต่อ
+                Resume SLA
               </Button>
             )}
           </CardAction>
@@ -620,8 +621,8 @@ function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { 
       </CardHeader>
       <CardContent className="flex flex-1 flex-col">
       <div className="segs">
-        <Segment name="MTTD" span="Detect ถึงส่งเมล" seg={mttd} targetMin={t.mttd} excluded={inc.mttdPausedMs} />
-        <Segment name="MTTR" span="ส่งเมลถึงปิดเคส" seg={mttr} targetMin={t.mttr} idleText="เริ่มนับเมื่อส่งเมล" excluded={pausedTotal(inc, now)} />
+        <Segment name="MTTD" span="Detect to email" seg={mttd} targetMin={t.mttd} excluded={inc.mttdPausedMs} />
+        <Segment name="MTTR" span="Email to close" seg={mttr} targetMin={t.mttr} idleText="Starts when the email is sent" excluded={pausedTotal(inc, now)} />
       </div>
       <dl className="stamps">
         <div>
@@ -629,12 +630,12 @@ function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { 
           <dd className="mono">{stamp(inc.detectedAt, '')}</dd>
         </div>
         <div>
-          <dt>ส่งเมล</dt>
-          <dd className={cn('mono', !inc.sentAt && mailState && STAMP_TONE[mailState])}>{stamp(inc.sentAt, mailState ? SEND_STATE_LABEL[mailState] : 'ยังไม่ส่ง')}</dd>
+          <dt>Emailed</dt>
+          <dd className={cn('mono', !inc.sentAt && mailState && STAMP_TONE[mailState])}>{stamp(inc.sentAt, mailState ? SEND_STATE_LABEL[mailState] : 'Not sent')}</dd>
         </div>
         <div>
-          <dt>ปิดเคส</dt>
-          <dd className="mono">{stamp(inc.closedAt, 'ยังไม่ปิด')}</dd>
+          <dt>Closed</dt>
+          <dd className="mono">{stamp(inc.closedAt, 'Not closed')}</dd>
         </div>
       </dl>
       </CardContent>
@@ -647,17 +648,17 @@ function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { 
 function Responders({ inc, customer }: { inc: Incident; customer: Customer }) {
   const targets = customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId);
   return (
-    <Card role="region" aria-label="ผู้เกี่ยวข้อง" variant="pane">
+    <Card role="region" aria-label="Entities" variant="pane">
       <CardHeader>
-        <CardTitle aria-level={3}>ผู้เกี่ยวข้อง</CardTitle>
+        <CardTitle aria-level={3}>Entities</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <ItemGroup className="gap-2.5">
-          <PersonRow actor={inc.assignee ?? 'ระบบ'} name={inc.assignee ?? 'ยังไม่มีผู้รับ'} detail="ผู้รับผิดชอบเคส" />
-          <PersonRow actor="ระบบ" name={inc.parsedBy === 'SOAR' ? 'SOAR' : 'IM2'} detail={`Parse log จาก ${inc.logSource}`} />
+          <PersonRow actor={inc.assignee ?? 'System'} name={inc.assignee ?? 'Unassigned'} detail="Owner" />
+          <PersonRow actor="System" name={inc.parsedBy === 'SOAR' ? 'SOAR' : 'IM2'} detail={`Parses logs from ${inc.logSource}`} />
         </ItemGroup>
         <div className="flex flex-col gap-2">
-          <h4 className="text-xs leading-[18px] font-medium text-muted-foreground">ผู้รับเมลเมื่อส่งเคส · {targets.length} หน่วยงาน</h4>
+          <h4 className="text-xs leading-[18px] font-medium text-muted-foreground">Email recipients when sent · {plural(targets.length, 'department')}</h4>
           <ItemGroup className="gap-2.5">
             {targets.flatMap((d) =>
               d.contacts.map((c) => (
@@ -714,27 +715,27 @@ function Indicators({
   const indicators = inc.groups.flatMap((g) => g.items).filter((f) => f.ioc);
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value);
-    toast('คัดลอกแล้ว');
+    toast('Copied');
   };
 
   const stateOf = (f: FieldItem) => {
-    if (f.value === null) return <Pill tone="amber">ไม่มีข้อมูล</Pill>;
-    return iocValues.includes(f.value) ? <Pill tone="accent">อยู่ใน IoC</Pill> : <Pill tone="gray">เฝ้าดู</Pill>;
+    if (f.value === null) return <Pill tone="amber">No data</Pill>;
+    return iocValues.includes(f.value) ? <Pill tone="accent">In IoC</Pill> : <Pill tone="gray">Watching</Pill>;
   };
 
   return (
-    <Card role="region" aria-label="ตัวบ่งชี้" variant="pane" className="gap-0 pb-0">
+    <Card role="region" aria-label="Indicators" variant="pane" className="gap-0 pb-0">
       <CardHeader className="pb-2.5">
-        <CardTitle aria-level={3}>ตัวบ่งชี้</CardTitle>
-        <CardAction className={SUB}>{indicators.length} รายการ</CardAction>
+        <CardTitle aria-level={3}>Indicators</CardTitle>
+        <CardAction className={SUB}>{plural(indicators.length, 'item')}</CardAction>
       </CardHeader>
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>รายการ</TableHead>
-            <TableHead className="w-full">ค่า</TableHead>
-            <TableHead>สถานะ</TableHead>
-            <TableHead aria-label="คำสั่ง" />
+            <TableHead>Item</TableHead>
+            <TableHead className="w-full">Value</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead aria-label="Actions" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -752,7 +753,7 @@ function Indicators({
                   {value !== null && (
                     /* The copy button keeps its column whether or not Isolate is there beside it. */
                     <span className={cn('inline-grid items-center justify-items-end gap-1 align-middle', canAct ? 'grid-cols-[auto_68px]' : 'grid-cols-[auto]')}>
-                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`คัดลอก ${f.label}`} onClick={() => copy(value)}>
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Copy ${f.label}`} onClick={() => copy(value)}>
                         <Copy {...ICON_SM} />
                       </Button>
                       {canAct && !inIoc && (
@@ -778,23 +779,23 @@ function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boo
   const all = inc.groups.flatMap((g) => g.items);
   const missing = all.filter((f) => f.value === null).length;
   return (
-    <Card role="region" aria-label="ข้อมูลเคส" variant="pane">
+    <Card role="region" aria-label="Incident details" variant="pane">
       <CardHeader>
-        <CardTitle aria-level={3}>ข้อมูลเคส</CardTitle>
+        <CardTitle aria-level={3}>Incident details</CardTitle>
         <CardAction>
           {missing > 0 ? (
             <>
               <span className="text-warn">
-                ขาด {missing} จาก {all.length} field
+                {missing} of {all.length} fields missing
               </span>
               {canAct && (
                 <Button variant="link" size="inline" onClick={onSync} disabled={syncing}>
-                  Sync ข้อมูล
+                  Sync data
                 </Button>
               )}
             </>
           ) : (
-            <span className={SUB}>ครบ {all.length} field</span>
+            <span className={SUB}>All {all.length} fields filled</span>
           )}
         </CardAction>
       </CardHeader>
@@ -806,7 +807,7 @@ function CaseData({ inc, canAct, syncing, onSync }: { inc: Incident; canAct: boo
             {group.items.map((f) => (
               <div className="field" key={f.key}>
                 <dt>{f.label}</dt>
-                <dd className={f.value === 'ไม่เกี่ยวข้อง' ? 'muted' : f.value !== null && (f.ioc || CODE_FIELDS.has(f.key)) ? 'mono' : ''}>{f.value === null ? <span className="text-warn">ไม่มีข้อมูล</span> : f.value}</dd>
+                <dd className={f.value === 'Not applicable' ? 'muted' : f.value !== null && (f.ioc || CODE_FIELDS.has(f.key)) ? 'mono' : ''}>{f.value === null ? <span className="text-warn">No data</span> : f.value}</dd>
               </div>
             ))}
           </dl>
@@ -830,26 +831,26 @@ interface TimelineItem {
 }
 
 function activityPill(text: string): TimelineItem['pill'] {
-  if (text.startsWith('ส่ง PDF')) return { tone: 'accent', label: 'ส่งแล้ว' };
-  if (text.startsWith('ปิดเคส')) return { tone: 'green', label: 'ปิดเคส' };
-  if (text.startsWith('Re-Open')) return { tone: 'blue', label: 'Re-Open' };
-  if (text.startsWith('AI ไม่ตอบสนอง')) return { tone: 'amber', label: 'ต้องดู' };
+  if (text.startsWith('Sent PDF')) return { tone: 'accent', label: 'Sent' };
+  if (text.startsWith('Closed incident')) return { tone: 'green', label: 'Closed' };
+  if (text.startsWith('Reopened')) return { tone: 'blue', label: 'Reopened' };
+  if (text.startsWith('AI did not respond')) return { tone: 'amber', label: 'Review' };
   if (text.startsWith('Isolate')) return { tone: 'accent', label: 'IoC' };
-  if (text.includes('หยุดนับ')) return { tone: 'amber', label: 'หยุดนับ' };
+  if (text.includes('SLA paused')) return { tone: 'amber', label: 'Paused' };
   return null;
 }
 
 function timelineOf(inc: Incident): TimelineItem[] {
   /* A posted comment appears once, as the comment, not again as its log entry. */
-  const isCommentLog = (text: string) => /^(ตอบลูกค้า|บันทึกภายใน SOC|ลูกค้าตอบ)/.test(text);
+  const isCommentLog = (text: string) => /^(Replied to customer|SOC internal note|Customer replied)/.test(text);
   const activity = inc.activity.filter((a) => !isCommentLog(a.text)).map<TimelineItem>((a) => ({ id: a.id, at: a.at, actor: a.actor, title: a.text, meta: a.actor, pill: activityPill(a.text), attachments: [] }));
   const comments = inc.comments.map<TimelineItem>((c) => ({
     id: c.id,
     at: c.at,
     actor: c.author,
     title: c.text,
-    meta: `${c.author} · ${c.internal ? 'บันทึกภายใน SOC' : c.side === 'customer' ? 'ลูกค้า' : 'ตอบลูกค้า'}`,
-    pill: c.side === 'customer' ? { tone: 'blue', label: 'ลูกค้าตอบ' } : null,
+    meta: `${c.author} · ${c.internal ? 'SOC internal note' : c.side === 'customer' ? 'Customer' : 'Replied to customer'}`,
+    pill: c.side === 'customer' ? { tone: 'blue', label: 'Customer replied' } : null,
     attachments: c.attachments,
   }));
   return [...activity, ...comments].sort((a, b) => a.at - b.at);
@@ -870,7 +871,7 @@ function ActivityFrame({ inc, label, count, children }: { inc: Incident; label: 
       <div className="activity-list" ref={listRef} role="log" aria-label={label} tabIndex={0}>
         {children}
       </div>
-      {can('cases', 'edit') ? <Composer inc={inc} /> : <p className="composer text-[13px] leading-5 text-muted-foreground">บทบาทของคุณอ่านเคสได้อย่างเดียว</p>}
+      {can('cases', 'edit') ? <Composer inc={inc} /> : <p className="composer text-[13px] leading-5 text-muted-foreground">Your role can only view this incident.</p>}
     </div>
   );
 }
@@ -891,7 +892,7 @@ function Timeline({ inc }: { inc: Incident }) {
               </p>
               <p className={SUB}>
                 {item.meta}
-                {item.attachments.length > 0 && ` · แนบ ${item.attachments.map((a) => a.name).join(', ')}`}
+                {item.attachments.length > 0 && ` · Attached ${item.attachments.map((a) => a.name).join(', ')}`}
               </p>
             </div>
           </li>
@@ -922,7 +923,7 @@ function Composer({ inc }: { inc: Incident }) {
 
   const submit = () => {
     if (!text.trim() && !files.length) return;
-    const fileNote = files.length ? ` แนบ ${files.map((f) => f.name).join(', ')}` : '';
+    const fileNote = files.length ? `, attached ${files.map((f) => f.name).join(', ')}` : '';
     /* The customer answering ends the wait, otherwise the clock could stay paused forever. */
     const resumes = !isSoc && inc.status === 'waiting';
     updateIncident(
@@ -931,7 +932,7 @@ function Composer({ inc }: { inc: Incident }) {
         ...(resumes ? withStatus(x, 'sent') : x),
         comments: [...x.comments, { id: `${x.id}-c${x.comments.length}-${Date.now()}`, author: me.name, side: isSoc ? 'soc' : 'customer', internal, at: Date.now(), text: text.trim(), attachments: files }],
       }),
-      (internal ? 'บันทึกภายใน SOC' : isSoc ? 'ตอบลูกค้า' : 'ลูกค้าตอบ') + fileNote + (resumes ? ' และนับ SLA ต่อ' : ''),
+      (internal ? 'SOC internal note' : isSoc ? 'Replied to customer' : 'Customer replied') + fileNote + (resumes ? '; SLA resumed' : ''),
     );
     setText('');
     setFiles([]);
@@ -957,23 +958,23 @@ function Composer({ inc }: { inc: Incident }) {
             spacing={1}
             value={mode}
             onValueChange={(v) => v && setMode(v as 'reply' | 'internal')}
-            aria-label="ประเภทข้อความ"
+            aria-label="Message type"
             className="flex-none rounded-full bg-surface-2 p-0.5"
           >
             <ToggleGroupItem value="reply" className={MODE_ITEM}>
-              ตอบลูกค้า
+              Reply
             </ToggleGroupItem>
             <ToggleGroupItem value="internal" className={cn(MODE_ITEM, 'data-[state=on]:text-warn')}>
-              บันทึกภายใน
+              Internal note
             </ToggleGroupItem>
           </ToggleGroup>
           {/* Who will read it, said right where it is typed; a long customer name is cut, not wrapped. */}
           <span className="inline-flex min-w-0 flex-[1_1_auto] items-center justify-end gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
             {internal ? (
-              'ลูกค้าไม่เห็นข้อความนี้'
+              "The customer won't see this."
             ) : (
               <>
-                ถึง
+                To
                 <span className="truncate">{customer.name}</span>
               </>
             )}
@@ -986,7 +987,7 @@ function Composer({ inc }: { inc: Incident }) {
             <Badge variant="outline" key={f.name} className={cn(FILE_CHIP, 'pr-1')}>
               <Paperclip {...ICON_SM} />
               <span className="truncate">{f.name}</span>
-              <button className="inline-flex rounded-sm p-0.5 text-muted-foreground hover:text-foreground" aria-label={`เอา ${f.name} ออก`} onClick={() => setFiles(files.filter((x) => x.name !== f.name))}>
+              <button className="inline-flex rounded-sm p-0.5 text-muted-foreground hover:text-foreground" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x.name !== f.name))}>
                 <X size={12} strokeWidth={1.75} />
               </button>
             </Badge>
@@ -1002,19 +1003,19 @@ function Composer({ inc }: { inc: Incident }) {
         )}
       >
         <InputGroupAddon align="inline-start" className="py-0 pl-0 has-[>button]:ml-0">
-          <InputGroupButton size="icon-sm" className="size-9 rounded-full text-ink-2" aria-label="แนบไฟล์" title="แนบไฟล์ CSV, Excel, ภาพ" onClick={() => fileRef.current?.click()}>
+          <InputGroupButton size="icon-sm" className="size-9 rounded-full text-ink-2" aria-label="Attach file" title="Attach CSV, Excel or image files" onClick={() => fileRef.current?.click()}>
             <Paperclip {...ICON} />
           </InputGroupButton>
         </InputGroupAddon>
         <label className="visually-hidden" htmlFor={`composer-${inc.id}`}>
-          ข้อความ
+          Message
         </label>
         <InputGroupTextarea
           ref={boxRef}
           id={`composer-${inc.id}`}
           className="max-h-[124px] min-h-9 overflow-y-auto px-1.5 py-2 leading-5"
           rows={1}
-          placeholder={internal ? 'บันทึกที่เห็นเฉพาะทีม SOC' : isSoc ? `ข้อความถึง ${customer.name}` : 'ข้อความถึงทีม SOC'}
+          placeholder={internal ? 'Note only the SOC team can see' : isSoc ? `Message to ${customer.name}` : 'Message to the SOC team'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -1034,7 +1035,7 @@ function Composer({ inc }: { inc: Incident }) {
               'size-9 rounded-full transition-transform active:scale-[0.94] disabled:bg-raised disabled:text-muted-foreground disabled:opacity-100',
               internal ? 'bg-warn text-[#1d1606] hover:bg-warn/90' : 'bg-brand text-[var(--accent-ink)] hover:bg-brand/90',
             )}
-            aria-label={internal ? 'บันทึก' : 'ส่งข้อความ'}
+            aria-label={internal ? 'Save note' : 'Send message'}
             title="Enter"
             disabled={!canSend}
             onClick={submit}
@@ -1055,7 +1056,7 @@ function Composer({ inc }: { inc: Incident }) {
           e.target.value = '';
         }}
       />
-      <p className="composer-hint">Enter เพื่อส่ง · Shift + Enter ขึ้นบรรทัดใหม่</p>
+      <p className="composer-hint">Enter to send · Shift + Enter for a new line</p>
     </div>
   );
 }
@@ -1069,9 +1070,9 @@ function Conversation({ inc }: { inc: Incident }) {
   const { role, toast } = useStore();
   const list = role === 'soc' ? inc.comments : inc.comments.filter((c) => !c.internal);
   return (
-    <ActivityFrame inc={inc} label="สนทนา" count={list.length}>
+    <ActivityFrame inc={inc} label="Conversation" count={list.length}>
       {list.length === 0 ? (
-        <EmptyState title="ยังไม่มีข้อความในเคสนี้" className="px-4 py-8" />
+        <EmptyState title="No messages yet" className="px-4 py-8" />
       ) : (
         <div className="flex flex-col gap-2 pt-2">
           {list.map((c) => (
@@ -1089,14 +1090,14 @@ function Conversation({ inc }: { inc: Incident }) {
                 <ItemHeader className="justify-start gap-2 text-[13px] leading-5">
                   <ActorMark actor={c.author} />
                   <span className="font-medium">{c.author}</span>
-                  <span className={SUB}>{c.internal ? 'ภายใน SOC' : c.side === 'customer' ? 'ลูกค้า' : 'SOC'}</span>
+                  <span className={SUB}>{c.internal ? 'SOC internal' : c.side === 'customer' ? 'Customer' : 'SOC'}</span>
                   <span className="ml-auto font-mono text-xs text-muted-foreground">{fmtTime(c.at)}</span>
                 </ItemHeader>
                 {/* Line breaks typed with Shift + Enter stay as written. */}
                 {c.text && <p className="mt-1.5 basis-full whitespace-pre-line">{c.text}</p>}
                 {c.attachments.map((a) => (
                   <Badge asChild variant="outline" key={a.name} className={cn(FILE_CHIP, 'mt-2 hover:bg-surface-2')}>
-                    <button type="button" onClick={() => toast(`ดาวน์โหลด ${a.name} และบันทึกลงประวัติ`)}>
+                    <button type="button" onClick={() => toast(`Downloaded ${a.name} and logged it`)}>
                       <Paperclip {...ICON_SM} />
                       <span className="truncate">{a.name}</span>
                       <span className="text-muted-foreground">{a.size}</span>
@@ -1120,7 +1121,7 @@ const BAD_ALERT = 'border-transparent bg-bad-wash text-foreground [&>svg]:text-b
 
 /* Why a mail did not go (or would not), the server's own words, and where to fix it. */
 function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: SendCause; detail?: string; lead: string; tone: 'bad' | 'warn'; smtpId: string; customerId: string }) {
-  const fix = cause === 'smtp-auth' ? { href: `#/senders/${smtpId}`, label: 'เปิดหน้าผู้ส่งเมล' } : cause === 'no-recipient' ? { href: `#/customers/${customerId}`, label: 'เปิดหน้าลูกค้า' } : null;
+  const fix = cause === 'smtp-auth' ? { href: `#/senders/${smtpId}`, label: 'Open Mail senders' } : cause === 'no-recipient' ? { href: `#/customers/${customerId}`, label: 'Open customer' } : null;
   return (
     <Alert variant={tone === 'warn' ? 'warning' : 'default'} className={tone === 'bad' ? BAD_ALERT : undefined}>
       <AlertTriangle />
@@ -1198,7 +1199,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
       setSending(false);
       if (!attempt) return;
       if (attempt.state === 'sent') {
-        toast(`ส่งเคสถึง ${picked.length} หน่วยงานแล้ว`);
+        toast(`Sent to ${plural(picked.length, 'department')}`);
         onClose();
       } else setFailed(attempt);
     }, 600);
@@ -1206,7 +1207,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
 
   return (
     <Sheet
-      title="ส่งเคสให้ลูกค้า"
+      title="Send to customer"
       onClose={onClose}
       width={600}
       dirty={edited}
@@ -1214,13 +1215,13 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         <>
           <Button size="lg" disabled={!hasTo || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
             {sending ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
-            ส่งถึง {picked.length} หน่วยงาน
+            Send to {plural(picked.length, 'department')}
           </Button>
           <Button variant="outline" size="lg" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
-          {/* A mail needs someone on its ถึง line; say so beside the button that will not press. */}
-          {!hasTo && <span className={cn(SUB, 'min-w-0 flex-1 self-center')}>เลือกหน่วยงานในบรรทัดถึงอย่างน้อยหนึ่งหน่วยงาน</span>}
+          {/* A mail needs someone on its To line; say so beside the button that will not press. */}
+          {!hasTo && <span className={cn(SUB, 'min-w-0 flex-1 self-center')}>Pick at least one department on the To line.</span>}
         </>
       }
     >
@@ -1228,14 +1229,14 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
       {(failed?.cause || senderDown) && (
         <div ref={failedRef} className="flex flex-col">
           {failed?.cause ? (
-            <CauseAlert cause={failed.cause} detail={failed.detail} lead="ส่งไม่สำเร็จ ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
+            <CauseAlert cause={failed.cause} detail={failed.detail} lead="Failed to send ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
           ) : (
-            <CauseAlert cause="smtp-auth" detail={`${smtp.name}: ${senderDown}`} lead="ส่งตอนนี้จะไม่สำเร็จ ·" tone="warn" smtpId={smtp.id} customerId={customer.id} />
+            <CauseAlert cause="smtp-auth" detail={`${smtp.name}: ${senderDown}`} lead="Sending now will fail ·" tone="warn" smtpId={smtp.id} customerId={customer.id} />
           )}
         </div>
       )}
       <div className="flex flex-col gap-4">
-        <Field label="หน่วยงานที่รับ">
+        <Field label="Recipient departments">
           <Choices>
             {customer.departments.map((d) => (
               <Choice
@@ -1257,9 +1258,9 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         </Field>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <TemplatePick label="Template รายงาน" kind="report" value={reportId} auto={autoReport} onChange={setReportId} />
+          <TemplatePick label="Report template" kind="report" value={reportId} auto={autoReport} onChange={setReportId} />
           <TemplatePick
-            label="Template เมล"
+            label="Email template"
             kind="email"
             value={mailId}
             auto={autoMail}
@@ -1271,14 +1272,14 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         </div>
         {can('templates', 'manage') && (
           <p className={SUB}>
-            ระบบเลือกตามกติกาที่หน้า Template ถ้าลูกค้านี้ต้องใช้ตัวอื่นเป็นประจำ{' '}
+            Picked by the rules on the Templates page. If this customer always needs a different one,{' '}
             <Button variant="link" size="inline" asChild>
-              <a href="#/templates">ตั้งกติกาที่หน้า Template</a>
+              <a href="#/templates">set a rule there</a>
             </Button>
           </p>
         )}
 
-        <Field label="ไฟล์แนบ">
+        <Field label="Attachment">
           {pdfReady ? (
             <Item variant="outline" size="sm" className="flex-nowrap gap-2 rounded-lg border-line-2 bg-card px-3 py-2.5">
               <ItemMedia>
@@ -1286,24 +1287,24 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
               </ItemMedia>
               <ItemContent className="flex-row flex-wrap items-baseline gap-x-2 gap-y-0">
                 <span className="font-mono text-[13px]">{inc.id}.pdf</span>
-                <span className={SUB}>{customer.encryption.enabled ? `เข้ารหัส AES-256 ตามกติกา ${rule?.label}` : 'ลูกค้านี้ไม่ได้กำหนดการเข้ารหัส'}</span>
+                <span className={SUB}>{customer.encryption.enabled ? `AES-256 encrypted by rule ${rule?.label}` : 'No encryption set for this customer'}</span>
               </ItemContent>
             </Item>
           ) : (
             <Alert variant="warning">
               <AlertTriangle />
               <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                <span>Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template</span>
+                <span>PDF flow failed: no template is linked.</span>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
                     manual.current = true;
                     setPdfReady(true);
-                    updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), `สร้าง PDF และเข้ารหัสด้วยมือ ใช้ ${report.name}`);
+                    updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), `Generated and encrypted PDF by hand using ${report.name}`);
                   }}
                 >
-                  สร้าง PDF และเข้ารหัส
+                  Generate encrypted PDF
                 </Button>
               </AlertDescription>
             </Alert>
@@ -1315,25 +1316,25 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         <FieldRoot aria-labelledby={`mail-${inc.id}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <FieldTitle className="text-[13px] leading-5 text-ink-2" id={`mail-${inc.id}`}>
-              ตัวอย่างเมล
+              Email preview
             </FieldTitle>
-            {edited && <Pill tone="amber">แก้เฉพาะครั้งนี้</Pill>}
+            {edited && <Pill tone="amber">Edited for this send</Pill>}
             {edited && (
               <Button variant="link" size="inline" onClick={backToTemplate}>
-                คืนตาม template
+                Revert to template
               </Button>
             )}
             <Button variant="outline" size="sm" className="ml-auto" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : (setCustom(text), setEditing(true)))}>
               {editing ? <Check {...ICON_SM} /> : <Pencil {...ICON_SM} className="text-muted-foreground" />}
-              {editing ? 'เสร็จ' : 'แก้ไข'}
+              {editing ? 'Done' : 'Edit'}
             </Button>
           </div>
           <article className={`paper mailmsg ${editing ? 'is-editing' : ''}`} aria-labelledby={`mail-${inc.id}`}>
             <dl className="mailmsg-head">
               <div>
-                <dt>จาก</dt>
+                <dt>From</dt>
                 <dd>
-                  {smtp.fromName} <span className="muted">{smtp.mode === 'behalf' ? `${smtp.from} ในนามของ ${smtp.behalfOf}` : smtp.from}</span>
+                  {smtp.fromName} <span className="muted">{smtp.mode === 'behalf' ? `${smtp.from} on behalf of ${smtp.behalfOf}` : smtp.from}</span>
                 </dd>
               </div>
               {lines
@@ -1351,27 +1352,27 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
                           ))}
                         </span>
                       ) : (
-                        <span className="text-bad">ไม่มีผู้รับในบรรทัดถึง</span>
+                        <span className="text-bad">No recipients on the To line</span>
                       )}
                     </dd>
                   </div>
                 ))}
               <div>
-                <dt>เรื่อง</dt>
-                <dd>{editing ? <Input aria-label="หัวเรื่องเมล" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
+                <dt>Subject</dt>
+                <dd>{editing ? <Input aria-label="Email subject" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
               </div>
             </dl>
             <div className="mailmsg-body">
-              {editing ? <Textarea aria-label="ข้อความเปิด" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} /> : text.opening && <p className="mail-text">{text.opening}</p>}
-              {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className={SUB}>รายละเอียดอยู่ใน PDF ที่แนบ</p>}
-              {editing ? <Textarea aria-label="ข้อความปิดท้าย" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} /> : text.closing && <p className="mail-text">{text.closing}</p>}
+              {editing ? <Textarea aria-label="Opening" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} /> : text.opening && <p className="mail-text">{text.opening}</p>}
+              {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className={SUB}>Details are in the attached PDF.</p>}
+              {editing ? <Textarea aria-label="Closing" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} /> : text.closing && <p className="mail-text">{text.closing}</p>}
             </div>
             {pdfReady && (
               <div className="mailmsg-attach">
                 <span className="mailmsg-file">
                   <FileLock2 {...ICON_SM} />
                   <span className="mono">{inc.id}.pdf</span>
-                  <span className="muted">{customer.encryption.enabled ? 'PDF เข้ารหัส' : 'PDF'}</span>
+                  <span className="muted">{customer.encryption.enabled ? 'Encrypted PDF' : 'PDF'}</span>
                 </span>
               </div>
             )}
@@ -1432,27 +1433,27 @@ function MailBanner({
           ? !recipientsFor(customer, attempt.recipients.map((r) => r.departmentId)).some((r) => r.line === 'to' && r.emails.length)
           : false);
   const fixed: Partial<Record<SendCause, string>> = {
-    'smtp-auth': `ผู้ส่งเมล ${sender.name} ใช้ได้แล้ว ส่งใหม่ได้`,
-    'pdf-failed': 'สร้าง PDF ใหม่แล้ว ส่งใหม่ได้',
-    'no-recipient': 'มีผู้รับในบรรทัดถึงแล้ว ส่งใหม่ได้',
+    'smtp-auth': `Mail sender ${sender.name} works now. You can resend.`,
+    'pdf-failed': 'PDF regenerated. You can resend.',
+    'no-recipient': 'The To line has recipients now. You can resend.',
   };
 
   const retry = () => {
     setAsk(null);
     const next = retrySend(attempt.id);
-    if (next.state === 'sent') toast(`ส่งเมลใหม่ถึง ${next.recipients.length} หน่วยงานแล้ว`);
+    if (next.state === 'sent') toast(`Resent email to ${plural(next.recipients.length, 'department')}`);
   };
 
-  const title = state === 'held' ? 'เมลแจ้งลูกค้ารอตรวจก่อนส่ง' : state === 'failed' ? `ส่งเมลไม่สำเร็จ · ${cause ? SEND_CAUSE_LABEL[cause] : ''}` : 'ไม่รู้ว่าลูกค้าได้รับหรือไม่';
+  const title = state === 'held' ? 'Customer email awaiting review' : state === 'failed' ? `Failed to send email · ${cause ? SEND_CAUSE_LABEL[cause] : ''}` : 'Unknown whether the customer received it';
 
   return (
-    <section role="status" aria-label="เมลแจ้งลูกค้า" className={cn('mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2.5', tone.wash)}>
+    <section role="status" aria-label="Customer email" className={cn('mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2.5', tone.wash)}>
       <tone.Icon {...ICON} className={cn('mt-0.5 flex-none self-start', tone.icon)} aria-hidden="true" />
       <div className="flex min-w-0 flex-[1_1_320px] flex-col text-[13px] leading-5">
         <p className="text-sm font-medium">{title}</p>
         {state === 'held' ? (
           <p className="text-ink-2">
-            ระบบเตรียมไว้เมื่อ <span className="font-mono">{when}</span> · รอมา {fmtAge(now - attempt.at)} ระหว่างนี้ MTTD ยังนับต่อ
+            Prepared by the system at <span className="font-mono">{when}</span> · waiting {fmtAge(now - attempt.at)}. MTTD keeps running meanwhile.
           </p>
         ) : (
           <>
@@ -1462,7 +1463,7 @@ function MailBanner({
               </p>
             )}
             <p className="text-ink-2">
-              {attempt.retryOf ? 'ส่งใหม่' : 'ส่ง'}เมื่อ <span className="font-mono">{when}</span>
+              {attempt.retryOf ? 'Resent' : 'Sent'} at <span className="font-mono">{when}</span>
               {/* The fix is a step this person would take with buttons they may not have. */}
               {canDeliver && <> · {state === 'failed' && cause && !blocked ? fixed[cause] : cause ? SEND_CAUSE_FIX[cause] : ''}</>}
             </p>
@@ -1472,91 +1473,91 @@ function MailBanner({
       <div className="flex flex-wrap items-center gap-2">
         {state === 'held' && (
           <Button variant="outline" size="sm" onClick={onReview}>
-            {canDeliver ? 'ดูและส่ง' : 'ดูเมล'}
+            {canDeliver ? 'Review and send' : 'View email'}
           </Button>
         )}
         {state === 'failed' && blocked && cause === 'smtp-auth' && can('senders', 'manage') && (
           <Button variant="outline" size="sm" asChild>
-            <a href={`#/senders/${sender.id}`}>แก้ผู้ส่งเมล</a>
+            <a href={`#/senders/${sender.id}`}>Fix mail sender</a>
           </Button>
         )}
         {state === 'failed' && blocked && cause === 'no-recipient' && can('customers', 'edit') && (
           <Button variant="outline" size="sm" asChild>
-            <a href={`#/customers/${customer.id}`}>แก้ผู้รับ</a>
+            <a href={`#/customers/${customer.id}`}>Fix recipients</a>
           </Button>
         )}
         {state === 'failed' && blocked && cause === 'pdf-failed' && canPdf && (
           <Button variant="outline" size="sm" onClick={onMakePdf} disabled={pdfBusy} aria-busy={pdfBusy}>
             {pdfBusy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <FileLock2 {...ICON_SM} className="text-muted-foreground" />}
-            {pdfBusy ? 'กำลังสร้าง PDF' : 'สร้าง PDF ใหม่'}
+            {pdfBusy ? 'Generating PDF' : 'Regenerate PDF'}
           </Button>
         )}
         {state === 'unknown' && canDeliver && (
           <Button variant="outline" size="sm" onClick={() => setAsk('confirm')}>
-            ยืนยันว่าได้รับ
+            Confirm received
           </Button>
         )}
         {state !== 'held' && canDeliver && (
-          <Button variant="outline" size="sm" disabled={blocked} title={blocked ? 'แก้สาเหตุก่อน ส่งตอนนี้จะไม่สำเร็จแบบเดิม' : undefined} onClick={state === 'unknown' ? () => setAsk('resend') : retry}>
+          <Button variant="outline" size="sm" disabled={blocked} title={blocked ? 'Fix the cause first. Sending now fails the same way.' : undefined} onClick={state === 'unknown' ? () => setAsk('resend') : retry}>
             <RefreshCw {...ICON_SM} className="text-muted-foreground" />
-            ส่งใหม่
+            Resend
           </Button>
         )}
         {can('deliveries') && (
           <Button variant="link" size="inline" asChild>
-            <a href="#/deliveries">ดูในประวัติการส่ง</a>
+            <a href="#/deliveries">View in Outbox</a>
           </Button>
         )}
       </div>
 
       {ask === 'confirm' && (
         <Modal
-          title="ยืนยันว่าลูกค้าได้รับเมล"
-          subtitle={`${attempt.id} ส่งเมื่อ ${when} เคสจะเป็นส่งลูกค้าแล้ว และ MTTD หยุดที่เวลาส่ง`}
+          title="Confirm the customer received the email"
+          subtitle={`${attempt.id} sent at ${when}. The incident becomes Sent to customer and MTTD stops at the send time.`}
           onClose={() => setAsk(null)}
           dirty={Boolean(note.trim())}
           footer={
             <>
               <Button variant="outline" onClick={() => setAsk(null)}>
-                ยกเลิก
+                Cancel
               </Button>
               <Button
                 onClick={() => {
                   const undo = confirmDelivered(attempt.id, note.trim());
                   setAsk(null);
-                  toast('บันทึกว่าลูกค้าได้รับเมลแล้ว', undo);
+                  toast('Marked as received', undo);
                 }}
               >
-                ยืนยันว่าได้รับ
+                Confirm received
               </Button>
             </>
           }
         >
           <TenantStrip customer={customer} />
-          <Field label="ยืนยันจากอะไร" hint="ไม่บังคับ เช่น โทรถามผู้รับ หรือผู้รับตอบเมลมาแล้ว">
+          <Field label="Confirmed by" hint="Optional. e.g. called the recipient, or they replied to the email.">
             <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
           </Field>
         </Modal>
       )}
       {ask === 'resend' && (
         <Modal
-          title="ส่งเมลนี้อีกครั้ง"
-          subtitle="ยังไม่รู้ว่าลูกค้าได้รับฉบับแรกหรือไม่ ถ้าได้รับแล้ว ลูกค้าจะได้เมลเดียวกันสองฉบับ"
+          title="Resend this email"
+          subtitle="It's not known whether the customer got the first one. If they did, they'll get the same email twice."
           onClose={() => setAsk(null)}
           footer={
             <>
               <Button variant="outline" onClick={() => setAsk(null)}>
-                ยกเลิก
+                Cancel
               </Button>
               <Button onClick={retry}>
                 <Send {...ICON} />
-                ส่งอีกครั้ง
+                Resend
               </Button>
             </>
           }
         >
           <TenantStrip customer={customer} />
-          <p className="text-ink-2">ถามผู้รับก่อนว่าได้รับหรือไม่ ถ้าได้รับแล้วให้กดยืนยันว่าได้รับแทน</p>
+          <p className="text-ink-2">Ask the recipient first. If they got it, use Confirm received instead.</p>
         </Modal>
       )}
     </section>
@@ -1579,44 +1580,44 @@ function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string
   const approve = () => {
     const next = approveSend(id);
     if (next.state === 'sent') {
-      toast(`ส่งเมลถึง ${next.recipients.length} หน่วยงานแล้ว`);
+      toast(`Sent email to ${plural(next.recipients.length, 'department')}`);
       onClose();
     } else setFailed(next);
   };
   const reject = () => {
     const undo = rejectSend(id, note.trim());
-    toast('ไม่ส่งเมลนี้แล้ว เคสยังต้องส่งให้ลูกค้าเอง', undo);
+    toast('Email not sent. The incident still needs to go to the customer.', undo);
     onClose();
   };
 
   return (
     <Sheet
-      title={canAct ? 'ตรวจเมลก่อนส่ง' : 'เมลที่รอตรวจ'}
+      title={canAct ? 'Review email before sending' : 'Email awaiting review'}
       width={600}
       onClose={onClose}
       dirty={rejecting && Boolean(note.trim())}
       footer={
         failed || attempt.state !== 'held' || !canAct ? (
           <Button variant="outline" size="lg" onClick={onClose}>
-            ปิด
+            Close
           </Button>
         ) : rejecting ? (
           <>
             <Button size="lg" onClick={reject}>
-              ไม่ส่งเมลนี้
+              Don't send this email
             </Button>
             <Button variant="outline" size="lg" onClick={() => setRejecting(false)}>
-              กลับ
+              Back
             </Button>
           </>
         ) : (
           <>
             <Button size="lg" onClick={approve}>
               <Send {...ICON} />
-              ส่ง
+              Send
             </Button>
             <Button variant="outline" size="lg" onClick={() => setRejecting(true)}>
-              ไม่ส่ง
+              Don't send
             </Button>
           </>
         )
@@ -1624,15 +1625,15 @@ function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string
     >
       <TenantStrip customer={customer} />
       <p className={SUB}>
-        <span className="font-mono">{attempt.id}</span> · ระบบเตรียมไว้เมื่อ <span className="font-mono">{fmtDetected(attempt.at, now)}</span> · รอมา {fmtAge(now - attempt.at)} ระหว่างนี้ MTTD ยังนับต่อ
+        <span className="font-mono">{attempt.id}</span> · Prepared by the system at <span className="font-mono">{fmtDetected(attempt.at, now)}</span> · waiting {fmtAge(now - attempt.at)}. MTTD keeps running meanwhile.
       </p>
       {failed?.cause ? (
-        <CauseAlert cause={failed.cause} detail={failed.detail} lead="ส่งไม่สำเร็จ ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
+        <CauseAlert cause={failed.cause} detail={failed.detail} lead="Failed to send ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
       ) : (
-        predicted?.cause && <CauseAlert cause={predicted.cause} detail={predicted.detail} lead="ส่งตอนนี้จะไม่สำเร็จ ·" tone="warn" smtpId={sender.id} customerId={customer.id} />
+        predicted?.cause && <CauseAlert cause={predicted.cause} detail={predicted.detail} lead="Sending now will fail ·" tone="warn" smtpId={sender.id} customerId={customer.id} />
       )}
       {rejecting && (
-        <Field label="เหตุผลที่ไม่ส่ง" hint="ไม่บังคับ บันทึกไว้ในประวัติการส่งและ Timeline ของเคส">
+        <Field label="Reason for not sending" hint="Optional. Saved in the Outbox and the incident timeline.">
           <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
         </Field>
       )}
@@ -1651,9 +1652,9 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
       hint={
         changed ? (
           <>
-            เปลี่ยนเฉพาะครั้งนี้ ระบบเลือกไว้ {auto.template.name}{' '}
+            Changed for this send. The rules picked {auto.template.name}.{' '}
             <Button variant="link" size="inline" onClick={() => onChange(auto.template.id)}>
-              ใช้ตามกติกา
+              Use rule choice
             </Button>
           </>
         ) : (
@@ -1667,7 +1668,7 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
           .map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
-              {t.id === auto.template.id ? ' (ตามกติกา)' : ''}
+              {t.id === auto.template.id ? ' (by rule)' : ''}
             </option>
           ))}
       </NativeSelect>
@@ -1694,37 +1695,37 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
   const missing = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null).length;
 
   const warning = !inc.sentAt
-    ? 'เคสนี้ยังไม่เคยส่งให้ลูกค้า ปิดตอนนี้จะไม่มีค่า MTTD และลูกค้าจะไม่ได้รับรายงาน'
+    ? 'This incident was never sent to the customer. Closing now leaves no MTTD and the customer gets no report.'
     : inc.status === 'waiting'
-      ? 'ลูกค้ายังไม่ตอบ การปิดเคสจะหยุดรอทันที ลูกค้ายังตอบกลับในเคสได้'
+      ? "The customer hasn't replied. Closing ends the wait now; the customer can still reply on the incident."
       : missing > 0
-        ? `ข้อมูลยังขาด ${missing} field รายงานจะแสดงว่าไม่มีข้อมูล`
+        ? `${plural(missing, 'field')} still missing. The report will show them as No data.`
         : null;
 
   const confirm = () => {
     const before = inc;
     const now = Date.now();
-    const parts = [`ปิดเคส ผล ${outcome}`, closeOnSiem ? `ปิดบน Securonix ด้วย Token ของ ${me.name}` : '', pushIoc ? `ส่ง ${notInIoc.length} ค่าเข้า IoC` : ''].filter(Boolean);
+    const parts = [`Closed incident: ${outcome}`, closeOnSiem ? `closed on Securonix with ${me.name}'s token` : '', pushIoc ? `sent ${plural(notInIoc.length, 'value')} to IoC` : ''].filter(Boolean);
     updateIncident(
       inc.id,
       (x) => ({
         ...withStatus(x, 'closed', now),
         closedAt: now,
-        comments: tellCustomer && summary.trim() ? [...x.comments, { id: `${x.id}-c${x.comments.length}-${now}`, author: me.name, side: 'soc' as const, internal: false, at: now, text: `สรุปการปิดเคส: ${summary.trim()}`, attachments: [] }] : x.comments,
+        comments: tellCustomer && summary.trim() ? [...x.comments, { id: `${x.id}-c${x.comments.length}-${now}`, author: me.name, side: 'soc' as const, internal: false, at: now, text: `Closing summary: ${summary.trim()}`, attachments: [] }] : x.comments,
       }),
-      parts.join(' และ'),
+      parts.join(', '),
     );
     if (pushIoc) addIocs(notInIoc.map((f) => ({ type: f.ioc as IocType, value: f.value as string, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: now })));
     /* Values already written to IoC cannot be pulled back by the toast, so no undo then. */
-    toast('ปิดเคสแล้ว', pushIoc ? undefined : () => updateIncident(inc.id, () => before));
+    toast('Incident closed', pushIoc ? undefined : () => updateIncident(inc.id, () => before));
     onResolved();
   };
 
   return (
     <Modal
       dirty={summary.trim() !== initialSummary.trim()}
-      title={`ปิดเคส ${inc.id}`}
-      subtitle={drafted ? `ร่างสรุปจาก ${inc.sopApplied ? sop.id : 'AI'} แก้ไขได้ก่อนปิดเคส` : 'ยังไม่มีผลวิเคราะห์ กรอกสรุปการปิดเคส'}
+      title={`Close incident ${inc.id}`}
+      subtitle={drafted ? `Summary drafted by ${inc.sopApplied ? sop.id : 'AI'}. Edit it before closing.` : 'No analysis yet. Write the closing summary.'}
       icon={
         <IconTile tone="accent">
           <CheckCircle2 {...ICON} />
@@ -1734,42 +1735,42 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
       footer={
         <>
           <Button variant="ghost" size="lg" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
           <Button size="lg" onClick={confirm}>
-            ปิดเคสและบันทึกสรุป
+            Close and save summary
           </Button>
         </>
       }
     >
       <TenantStrip customer={customerOf(inc.customerId)} />
-      <Field label="เกิดอะไรขึ้น">
+      <Field label="What happened">
         <Textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
       </Field>
-      <Field label="ผลสรุป">
+      <Field label="Outcome">
         <NativeSelect wrapperClassName="w-full" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
           <option>True Positive</option>
           <option>False Positive</option>
           <option>Benign</option>
         </NativeSelect>
       </Field>
-      <Field label="สิ่งที่ทำต่อ">
+      <Field label="Also">
         <Choices>
           <Choice
             checked={closeOnSiem}
             disabled={!tokenWorks}
             onToggle={() => setCloseOnSiem(!closeOnSiem)}
-            title="ปิดเคสบน Securonix ด้วย"
+            title="Close on Securonix too"
             detail={
               tokenWorks ? (
-                `ใช้ Token ของ ${me.name}${token === 'expiring' && myToken ? ` (หมดอายุ ${fmtDate(myToken.expiresAt)})` : ''} และบันทึกชื่อผู้ใช้บน IM2`
+                `Uses ${me.name}'s Securonix token${token === 'expiring' && myToken ? ` (expires ${fmtDate(myToken.expiresAt)})` : ''} and records the IM2 user`
               ) : (
-                <span className="text-warn">Token Securonix ของคุณ{token === 'expired' ? 'หมดอายุแล้ว' : 'ยังไม่ได้ตั้ง'} ปิดบน IM2 ได้ตามปกติ ส่วนบน Securonix ต้องปิดเองจนกว่าจะตั้ง Token ที่บัญชีของฉัน</span>
+                <span className="text-warn">Your Securonix token {token === 'expired' ? 'has expired' : "isn't set"}. You can still close in IM2; close it on Securonix yourself until you set a token in My account.</span>
               )
             }
           />
-          <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="แจ้งสรุปให้ลูกค้าในสนทนา" detail="ใช้ข้อความจากช่อง เกิดอะไรขึ้น" />
-          {canIoc && notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="ส่งตัวบ่งชี้เข้า IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
+          <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="Post the summary to the customer in Conversation" detail="Uses the text from What happened" />
+          {canIoc && notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="Send indicators to IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
         </Choices>
       </Field>
       {warning && (
@@ -1813,16 +1814,16 @@ function IsolateSheet({
             onClick={() => onConfirm(available.filter((f) => picked.includes(f.value as string)).map((f) => ({ type: f.ioc as IocType, value: f.value as string })))}
           >
             <ShieldOff {...ICON} />
-            ส่งเข้า IoC {picked.length || ''}
+            Send to IoC {picked.length || ''}
           </Button>
           <Button variant="outline" size="lg" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
         </>
       }
     >
       <TenantStrip customer={customer} />
-      <p className="text-ink-2">ค่าที่เลือกจะถูกส่งไปเก็บใน IoC ของลูกค้ารายนี้ และบันทึกลงประวัติเคส</p>
+      <p className="text-ink-2">The selected values go to this customer's IoC list and are logged in the incident history.</p>
       <Choices>
         {candidates.map((f) => {
           const value = f.value as string;
@@ -1838,7 +1839,7 @@ function IsolateSheet({
                   {f.label}{' '}
                   <span className={SUB}>
                     {f.ioc}
-                    {done ? ' · อยู่ใน IoC แล้ว' : ''}
+                    {done ? ' · already in IoC' : ''}
                   </span>
                 </>
               }

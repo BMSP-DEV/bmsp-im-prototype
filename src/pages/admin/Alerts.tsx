@@ -5,13 +5,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { channelsFor, NOTIFY_CHANNEL_KIND_LABEL, NOTIFY_EVENTS, notifyEventOf, type NotifyChannel, type NotifyEventId, type NotifyRoute, type NotifyRouteInput } from '../../admin';
-import { fmtDate, fmtTime, SEVERITY_LABEL, SEVERITY_ORDER, useNow } from '../../lib';
+import { fmtDate, fmtTime, plural, SEVERITY_LABEL, SEVERITY_ORDER, useNow } from '../../lib';
 import { useStore } from '../../store';
 import type { Customer, Severity } from '../../types';
 import { EmptyState, Field, ICON, ICON_SM, MultiMenu, Pill, Segmented, Sheet, Toggle } from '../../ui';
 import { ago, Banner, Breaks, Fact, fmtWhen, hrefOf, LINK, NOTE, Part, SCROLL, SecretForm, SecretInput, useAdmin, useGo } from './shared';
 
-const sevText = (s: Severity) => `ระดับ${SEVERITY_LABEL[s]}${s === 'critical' ? 'เท่านั้น' : 'ขึ้นไป'}`;
+const sevText = (s: Severity) => `${SEVERITY_LABEL[s]}${s === 'critical' ? ' only' : ' and above'}`;
 
 function useRouteWords() {
   const { customerOf } = useStore();
@@ -21,7 +21,7 @@ function useRouteWords() {
 
 /* A channel's state as the table heads it: only a failed last post and a switched-off channel get a word of their own;
    a working channel just says what it is. */
-const channelProblem = (ch: NotifyChannel) => (!ch.enabled ? { tone: 'gray' as const, text: 'ปิดอยู่' } : ch.lastPost && !ch.lastPost.ok ? { tone: 'red' as const, text: 'ส่งไม่สำเร็จ' } : null);
+const channelProblem = (ch: NotifyChannel) => (!ch.enabled ? { tone: 'gray' as const, text: 'Off' } : ch.lastPost && !ch.lastPost.ok ? { tone: 'red' as const, text: 'Failed to send' } : null);
 
 /* Every route for one event into one channel: a table cell. The plain one (every customer, every level) is the switch. */
 type Draft = NotifyRouteInput & { key: string };
@@ -31,7 +31,7 @@ const isPlain = (r: Pick<NotifyRoute, 'customers' | 'minSeverity'>) => r.custome
 /* Switches are 18px tall; on touch an invisible ring makes each one a 44px target without changing the grid. */
 const HIT = "pointer-coarse:[&_[role=switch]]:relative pointer-coarse:[&_[role=switch]]:after:absolute pointer-coarse:[&_[role=switch]]:after:-inset-x-2 pointer-coarse:[&_[role=switch]]:after:-inset-y-3.5 pointer-coarse:[&_[role=switch]]:after:content-['']";
 
-/* แจ้งทีม: every event down the side, every channel across. A cell's switch sends that event into that channel for every
+/* Team alerts: every event down the side, every channel across. A cell's switch sends that event into that channel for every
    customer and saves at once; under it sit the narrower conditions. A cell opens beside the table with the card the
    channel will show. A channel's own settings (webhook, test, rename) open from its column head in a sheet. */
 export function AlertsTab({ route }: { route: string[] }) {
@@ -65,7 +65,7 @@ export function AlertsTab({ route }: { route: string[] }) {
     const done = store.saveNotifyRoutes(next);
     if (done.ok) {
       setProblem(null);
-      store.toast(`${notifyEventOf(e).label} → ${c.name}: ${on ? 'ส่ง' : 'ไม่ส่ง'}ทุกลูกค้า`, done.undo);
+      store.toast(`${notifyEventOf(e).label} → ${c.name}: ${on ? 'on' : 'off'} for all customers`, done.undo);
     } else setProblem(done.text);
   };
 
@@ -74,13 +74,13 @@ export function AlertsTab({ route }: { route: string[] }) {
       <section className="flex min-h-0 flex-col border-r max-md:border-r-0 max-md:in-[.has-case]:hidden" aria-labelledby="admin-alerts">
         <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 max-md:px-3">
           <h2 id="admin-alerts" className="py-1 text-sm leading-[22px] font-medium">
-            เรื่องไหนแจ้งเข้าช่องไหน
+            Which alerts go to which channel
           </h2>
-          <p className={cn(NOTE, 'min-w-0 flex-[1_1_280px]')}>สวิตช์คือส่งทุกลูกค้า ใต้สวิตช์คือเงื่อนไขเฉพาะลูกค้าหรือระดับ แจ้งทั้งทีม ไม่ใช่กระดิ่งของแต่ละคน</p>
+          <p className={cn(NOTE, 'min-w-0 flex-[1_1_280px]')}>A switch sends for all customers; rules for specific customers or severities sit under it. These alert the whole team, not each person's bell.</p>
           {canManage && (
             <Button variant="outline" size="sm" className="ml-auto pointer-coarse:min-h-11" onClick={() => move('/alerts/channel/new')} data-action>
               <Plus />
-              เพิ่มช่อง
+              Add channel
             </Button>
           )}
         </header>
@@ -93,7 +93,7 @@ export function AlertsTab({ route }: { route: string[] }) {
           <table className="w-max min-w-full border-separate border-spacing-0 text-[13px] leading-5" data-matrix>
             <thead>
               <tr>
-                <th className="sticky top-0 left-0 z-[3] w-[220px] border-b bg-surface px-4 py-2 text-left align-bottom text-xs font-medium text-muted-foreground max-md:w-[160px] max-md:px-3">เรื่อง</th>
+                <th className="sticky top-0 left-0 z-[3] w-[220px] border-b bg-surface px-4 py-2 text-left align-bottom text-xs font-medium text-muted-foreground max-md:w-[160px] max-md:px-3">Alert</th>
                 {channels.map((c) => {
                   const p = channelProblem(c);
                   return (
@@ -125,7 +125,7 @@ export function AlertsTab({ route }: { route: string[] }) {
                   <tr key={e.id} data-event={e.id}>
                     <th scope="row" className={cn('sticky left-0 z-[1] border-b bg-surface px-4 py-2 text-left align-top font-normal max-md:px-3', ev === e.id && 'bg-surface-2')}>
                       <span className="font-medium">{e.label}</span>
-                      {!reaches ? <span className="block text-xs leading-[18px] text-warn">ไม่ถึงช่องไหนเลย</span> : e.bySeverity && <span className="block text-xs leading-[18px] text-muted-foreground">เลือกระดับได้</span>}
+                      {!reaches ? <span className="block text-xs leading-[18px] text-warn">Reaches no channel</span> : e.bySeverity && <span className="block text-xs leading-[18px] text-muted-foreground">Severity can be set</span>}
                     </th>
                     {channels.map((c) => {
                       const cell = cellOf(routes, e.id, c.id);
@@ -136,7 +136,7 @@ export function AlertsTab({ route }: { route: string[] }) {
                         <td key={c.id} className={cn('relative border-b border-l px-3 py-2 align-top', on ? 'bg-surface-2 outline-2 -outline-offset-2 outline-foreground' : 'hover:bg-surface-2')} data-cell={`${e.id}/${c.id}`}>
                           <button type="button" className="absolute inset-0 z-0 outline-none focus-visible:bg-surface-2" aria-label={`${e.label} → ${c.name}`} aria-current={on ? 'true' : undefined} onClick={() => move(`/alerts/${e.id}/${c.id}`)} />
                           <span className={cn('relative z-[1] inline-flex', HIT)}>
-                            <Toggle checked={!!plain?.enabled} disabled={!canManage || !c.enabled} label={`ส่ง${e.label}เข้า ${c.name} ทุกลูกค้า`} onChange={(v) => flip(e.id, c, v)} />
+                            <Toggle checked={!!plain?.enabled} disabled={!canManage || !c.enabled} label={`Send ${e.label} to ${c.name} for all customers`} onChange={(v) => flip(e.id, c, v)} />
                           </span>
                           {narrower.length > 0 && (
                             <ul className="pointer-events-none relative z-[1] mt-1 flex flex-col gap-0.5">
@@ -158,7 +158,7 @@ export function AlertsTab({ route }: { route: string[] }) {
         </div>
       </section>
 
-      <section className="flex min-h-0 flex-col overflow-auto max-md:hidden max-md:in-[.has-case]:flex" aria-label="เงื่อนไขและตัวอย่างการ์ด">
+      <section className="flex min-h-0 flex-col overflow-auto max-md:hidden max-md:in-[.has-case]:flex" aria-label="Rules and card preview">
         {ev && cellChannel ? (
           <CellEditor
             key={`${ev}/${cellChannel.id}`}
@@ -176,7 +176,7 @@ export function AlertsTab({ route }: { route: string[] }) {
             onBack={() => move('/alerts')}
           />
         ) : (
-          <EmptyState title="เลือกช่องในตาราง">ดูการ์ดที่ทีมจะได้ และตั้งว่าส่งเมื่อไร</EmptyState>
+          <EmptyState title="Choose a cell in the table">See the card the team gets and set when it is sent.</EmptyState>
         )}
       </section>
 
@@ -248,7 +248,7 @@ function CellEditor({
       <header className="flex flex-none flex-wrap items-start gap-x-3 gap-y-2 border-b px-4 py-3 max-md:px-3">
         <Button variant="ghost" size="sm" className="-ml-2 hidden text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={onBack}>
           <ArrowLeft {...ICON} />
-          กลับไปตาราง
+          Back to table
         </Button>
         <div className="min-w-0 flex-[1_1_100%]">
           <p className="text-[13px] leading-5 text-ink-2">{NOTIFY_CHANNEL_KIND_LABEL[channel.kind]}</p>
@@ -258,9 +258,9 @@ function CellEditor({
         </div>
         {(failing || !channel.enabled) && (
           <p className={cn('flex-[1_1_100%] text-[13px] leading-5', failing ? 'text-bad' : 'text-ink-2')}>
-            {failing ? `${channel.name} ส่งครั้งล่าสุดไม่สำเร็จ เรื่องนี้ยังไม่ถึงทีมทางช่องนี้ ` : `${channel.name} ปิดอยู่ เงื่อนไขด้านล่างจะไม่ส่งจนกว่าจะเปิด `}
+            {failing ? `${channel.name}: last post failed. This alert is not reaching the team through this channel. ` : `${channel.name} is off. The rules below send nothing until it is on. `}
             <a className={LINK} href={hrefOf(base, `/alerts/channel/${channel.id}${failing && channel.kind === 'teams' ? '/webhook' : ''}`)}>
-              {failing ? 'แก้ที่ช่อง' : 'ไปที่ช่อง'}
+              {failing ? 'Fix the channel' : 'Go to channel'}
             </a>
           </p>
         )}
@@ -268,29 +268,29 @@ function CellEditor({
 
       <section className="flex flex-col gap-2 border-b p-4 max-md:px-3" aria-labelledby="cell-when">
         <h3 id="cell-when" className="text-sm leading-[22px] font-medium">
-          ส่งเมื่อ
+          Send when
         </h3>
-        {draft.length === 0 && <p className={NOTE}>ยังไม่ส่งเรื่องนี้เข้าช่องนี้</p>}
+        {draft.length === 0 && <p className={NOTE}>This alert does not go to this channel yet.</p>}
         {draft.map((d) => (
           <RouteRow key={d.key} d={d} bySeverity={def.bySeverity} onChange={(p) => set(d.key, p)} onRemove={() => setDraft((list) => list.filter((x) => x.key !== d.key))} />
         ))}
         {canManage && (
           <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={() => setDraft((list) => [...list, { key: `new-${Date.now()}`, event, channelId: channel.id, customers: [], minSeverity: null, enabled: true }])} data-action data-add-route>
             <Plus {...ICON_SM} />
-            เพิ่มเงื่อนไข
+            Add rule
           </Button>
         )}
         {leaving !== null && dirty ? (
           <div className="mt-1 flex flex-wrap items-center gap-2 border-t pt-3" role="alert">
-            <p className="min-w-0 flex-[1_1_180px] text-[13px] leading-5 font-medium">เงื่อนไขที่แก้ยังไม่บันทึก</p>
+            <p className="min-w-0 flex-[1_1_180px] text-[13px] leading-5 font-medium">Rule changes are not saved</p>
             <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onStay} autoFocus>
-              แก้ต่อ
+              Keep editing
             </Button>
             <Button variant="outline" size="sm" className="border-bad text-bad hover:text-bad dark:border-bad pointer-coarse:min-h-11" onClick={onLeave}>
-              ทิ้งที่แก้
+              Discard changes
             </Button>
             <Button size="sm" className="pointer-coarse:min-h-11" onClick={save} data-action>
-              บันทึกแล้วไปต่อ
+              Save and continue
             </Button>
           </div>
         ) : (
@@ -298,7 +298,7 @@ function CellEditor({
           (dirty || error) && (
             <div className="mt-1 flex flex-wrap items-center gap-2 border-t pt-3">
               <p className={cn('min-w-0 flex-[1_1_160px] text-[13px] leading-5', error ? 'text-bad' : 'text-ink-2')} aria-live="polite">
-                {error ?? 'ยังไม่บันทึก'}
+                {error ?? 'Unsaved'}
               </p>
               <Button
                 variant="ghost"
@@ -309,10 +309,10 @@ function CellEditor({
                   setError(null);
                 }}
               >
-                ยกเลิก
+                Cancel
               </Button>
               <Button size="sm" className="pointer-coarse:min-h-11" onClick={save} data-action data-save-routes>
-                บันทึก
+                Save
               </Button>
             </div>
           )
@@ -322,10 +322,10 @@ function CellEditor({
       <section className="flex flex-col gap-3 p-4 max-md:px-3" aria-labelledby="cell-sample">
         <div className="flex flex-wrap items-center gap-2">
           <h3 id="cell-sample" className="mr-auto text-sm leading-[22px] font-medium">
-            ตัวอย่าง{channel.kind === 'teams' ? 'การ์ด' : 'เมล'}
+            {channel.kind === 'teams' ? 'Card' : 'Email'} preview
           </h3>
           <label className="sr-only" htmlFor="sample-customer">
-            ลูกค้าในตัวอย่าง
+            Preview customer
           </label>
           <NativeSelect id="sample-customer" size="sm" className="pointer-coarse:min-h-11" value={sampleCustomer} onChange={(e) => setSampleCustomer(e.target.value)}>
             {store.customers.map((c) => (
@@ -337,7 +337,7 @@ function CellEditor({
           {def.bySeverity && (
             <>
               <label className="sr-only" htmlFor="sample-sev">
-                ระดับในตัวอย่าง
+                Preview severity
               </label>
               <NativeSelect id="sample-sev" size="sm" className="pointer-coarse:min-h-11" value={sampleSev} onChange={(e) => setSampleSev(e.target.value as Severity)}>
                 {SEVERITY_ORDER.map((s) => (
@@ -353,24 +353,24 @@ function CellEditor({
         <p className="text-[13px] leading-5" data-reaches>
           {reaches.length ? (
             <>
-              เรื่องนี้ของ{customer?.name ?? 'ลูกค้านี้'}
-              {def.bySeverity ? `ระดับ${SEVERITY_LABEL[sampleSev]}` : ''} ไปที่{' '}
+              This alert for {customer?.name ?? 'this customer'}
+              {def.bySeverity ? ` at ${SEVERITY_LABEL[sampleSev]}` : ''} goes to{' '}
               {reaches.map((c, i) => (
                 <span key={c.id}>
                   {i > 0 && ', '}
                   <span className={cn(c.id === channel.id && 'font-medium')}>{c.name}</span>
                 </span>
               ))}
-              {!reaches.some((c) => c.id === channel.id) && <span className="text-ink-2"> ไม่เข้า {channel.name}</span>}
+              {!reaches.some((c) => c.id === channel.id) && <span className="text-ink-2"> but not {channel.name}</span>}
             </>
           ) : (
             <span className="text-warn">
-              เรื่องนี้ของ{customer?.name ?? 'ลูกค้านี้'}
-              {def.bySeverity ? `ระดับ${SEVERITY_LABEL[sampleSev]}` : ''} ไม่ถึงทีมทางไหนเลย
+              This alert for {customer?.name ?? 'this customer'}
+              {def.bySeverity ? ` at ${SEVERITY_LABEL[sampleSev]}` : ''} reaches no channel
             </span>
           )}
         </p>
-        {dirty && <p className={NOTE}>ตัวอย่างใช้เงื่อนไขที่แก้อยู่ ยังไม่ได้บันทึก</p>}
+        {dirty && <p className={NOTE}>The preview uses your unsaved rule changes.</p>}
       </section>
     </div>
   );
@@ -384,27 +384,27 @@ function RouteRow({ d, bySeverity, onChange, onRemove }: { d: Draft; bySeverity:
     <div className={cn('flex flex-col gap-2 rounded-lg border p-3', !d.enabled && 'border-dashed')} data-route={d.id ?? 'new'}>
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
-          label="ลูกค้า"
+          label="Customers"
           disabled={ro}
           value={d.customers === 'all' ? 'all' : 'some'}
           onChange={(v) => onChange({ customers: v === 'all' ? 'all' : [] })}
           options={[
-            { id: 'all', label: 'ทุกลูกค้า' },
-            { id: 'some', label: 'เลือกลูกค้า' },
+            { id: 'all', label: 'All customers' },
+            { id: 'some', label: 'Specific customers' },
           ]}
         />
         {d.customers !== 'all' &&
           (ro ? (
             <span className="text-[13px] leading-5">{d.customers.map((id) => store.customerOf(id)?.name ?? id).join(', ')}</span>
           ) : (
-            <MultiMenu label="เลือกลูกค้า" named options={store.customers.map((c) => ({ value: c.id, label: c.name }))} selected={d.customers} onChange={(v) => onChange({ customers: v })} />
+            <MultiMenu label="Choose customers" named options={store.customers.map((c) => ({ value: c.id, label: c.name }))} selected={d.customers} onChange={(v) => onChange({ customers: v })} />
           ))}
         <span className="ml-auto flex items-center gap-2">
           <span className={HIT}>
-            <Toggle checked={d.enabled} disabled={ro} label="เปิดเงื่อนไขนี้" onChange={(v) => onChange({ enabled: v })} />
+            <Toggle checked={d.enabled} disabled={ro} label="Turn on this rule" onChange={(v) => onChange({ enabled: v })} />
           </span>
           {canManage && (
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label="ลบเงื่อนไขนี้" onClick={onRemove} data-action>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label="Delete this rule" onClick={onRemove} data-action>
               <Trash2 {...ICON_SM} />
             </Button>
           )}
@@ -413,10 +413,10 @@ function RouteRow({ d, bySeverity, onChange, onRemove }: { d: Draft; bySeverity:
       {bySeverity && (
         <div className="flex items-center gap-2">
           <label className="text-[13px] leading-5 text-ink-2" htmlFor={`sev-${d.key}`}>
-            ระดับ
+            Severity
           </label>
           <NativeSelect id={`sev-${d.key}`} size="sm" disabled={ro} className="pointer-coarse:min-h-11" value={d.minSeverity ?? ''} onChange={(e) => onChange({ minSeverity: (e.target.value || null) as Severity | null })}>
-            <NativeSelectOption value="">ทุกระดับ</NativeSelectOption>
+            <NativeSelectOption value="">All severities</NativeSelectOption>
             {(['critical', 'high', 'medium'] as Severity[]).map((s) => (
               <NativeSelectOption key={s} value={s}>
                 {sevText(s)}
@@ -425,7 +425,7 @@ function RouteRow({ d, bySeverity, onChange, onRemove }: { d: Draft; bySeverity:
           </NativeSelect>
         </div>
       )}
-      {d.customers !== 'all' && d.customers.length === 0 && <p className="text-xs leading-[18px] text-bad">เลือกลูกค้าอย่างน้อย 1 ราย หรือเลือกทุกลูกค้า</p>}
+      {d.customers !== 'all' && d.customers.length === 0 && <p className="text-xs leading-[18px] text-bad">Choose at least one customer, or choose All customers.</p>}
     </div>
   );
 }
@@ -434,44 +434,44 @@ function RouteRow({ d, bySeverity, onChange, onRemove }: { d: Draft; bySeverity:
 function sampleOf(line: string, customer: Customer | undefined, severity: Severity, now: number): string {
   const t = fmtTime(now - 4 * 60_000);
   const values: Record<string, string> = {
-    เลขเคส: 'INC-26-04912',
-    ลูกค้า: customer?.name ?? '',
-    ระดับ: SEVERITY_LABEL[severity],
-    ชื่อเคส: 'Brute force เข้าบัญชีผู้ดูแล VPN',
-    ผู้ถาม: 'สมชาย ก. (ลูกค้า)',
-    'ข้อความ 100 ตัวอักษรแรก': 'รบกวนยืนยันว่า IP 203.0.113.24 ถูกบล็อกที่ไฟร์วอลล์แล้วหรือยังครับ ทางเราเห็นยังมีการเชื่อมต่อ…',
-    ผลที่ลูกค้าเลือก: 'ไม่ใช่ภัยจริง',
-    ความเห็น: 'เป็นการทดสอบระบบของทีม IT',
-    เวลาที่แจ้ง: t,
-    แจ้งโดย: 'สมชาย ก.',
-    เหตุที่ระบบพักเมลไว้: 'ผู้รับใหม่ ยังไม่เคยส่งถึง',
-    'เคสรวม: ช่วงเวลาและจำนวน event': '09:10–09:40 · 38 event',
+    'Incident no.': 'INC-26-04912',
+    Customer: customer?.name ?? '',
+    Severity: SEVERITY_LABEL[severity],
+    Title: 'Brute force เข้าบัญชีผู้ดูแล VPN',
+    'Asked by': 'สมชาย ก. (customer)',
+    'First 100 characters': 'รบกวนยืนยันว่า IP 203.0.113.24 ถูกบล็อกที่ไฟร์วอลล์แล้วหรือยังครับ ทางเราเห็นยังมีการเชื่อมต่อ…',
+    'Customer verdict': 'False positive',
+    Comment: 'เป็นการทดสอบระบบของทีม IT',
+    'Requested at': t,
+    'Requested by': 'สมชาย ก.',
+    'Why it was held': 'New recipient, never sent to before',
+    'Aggregated incident: time span and events': '09:10–09:40 · 38 events',
     Policy: 'Multiple failed logins followed by success',
-    เวลาที่ตรวจพบ: t,
-    ผู้รับงาน: 'ธนพล ร.',
-    เวลาที่เหลือ: 'MTTR เหลือ 42 นาที',
-    ผู้ส่งเมล: 'SOC Mail (Microsoft 365)',
-    สาเหตุ: '550 5.1.1 ไม่มีผู้รับนี้',
-    'Log Source': 'FortiGate-HQ',
+    Detected: t,
+    Assignee: 'ธนพล ร.',
+    'Time left': 'MTTR: 42 min left',
+    'Mail sender': 'SOC Mail (Microsoft 365)',
+    Cause: '550 5.1.1 Recipient not found',
+    'Log source': 'FortiGate-HQ',
     'Resource group': 'rg-fw-hq',
-    ส่งล่าสุด: fmtTime(now - 75 * 60_000),
-    เกณฑ์หยุดส่ง: '60 นาที',
-    ช่องทาง: 'Cyware ส่งเข้ามา',
-    ค้างตั้งแต่: t,
-    ข้อผิดพลาด: '401 Unauthorized',
-    'alert ที่รอ': '14',
-    แผนรายงาน: 'Security Report รายเดือน',
-    งวด: 'พ.ย. 69',
-    กำหนดส่ง: fmtDate(now - 86_400_000),
-    สิ่งที่ยังค้าง: 'ส่วน WAF ยังไม่มีข้อมูล',
-    ระบบ: 'AlienVault',
-    ล้มตั้งแต่: t,
-    'ส่วนของ IM2 ที่ได้รับผล': 'Violations (Alarms)',
-    ระบบหรือคีย์: 'Securonix Usage',
-    ชนิดกุญแจ: 'Token',
-    หมดอายุ: fmtDate(now + 9 * 86_400_000),
-    ผู้ตั้งล่าสุด: 'นิดา ส.',
-    'ส่วนของ IM2 ที่จะได้รับผล': 'รายงาน (EPS และ GB), Log Source',
+    'Last sent': fmtTime(now - 75 * 60_000),
+    'Silence threshold': '60 min',
+    Pipeline: 'Cyware webhook',
+    'Stuck since': t,
+    Error: '401 Unauthorized',
+    'Alerts waiting': '14',
+    'Report plan': 'Security Report รายเดือน',
+    Period: 'Nov 2026',
+    Due: fmtDate(now - 86_400_000),
+    'Still missing': 'WAF section has no data yet',
+    System: 'AlienVault',
+    'Down since': t,
+    'IM2 areas affected': 'Violations (Alarms)',
+    'System or key': 'Securonix Usage',
+    'Key type': 'Token',
+    Expires: fmtDate(now + 9 * 86_400_000),
+    'Last set by': 'นิดา ส.',
+    'IM2 areas that will be affected': 'Reports (EPS and GB), Log sources',
   };
   return values[line] ?? '-';
 }
@@ -493,7 +493,7 @@ function TeamsCard({ event, customer, severity, channel }: { event: NotifyEventI
       head={
         <>
           <span className="grid size-5 place-items-center rounded bg-brand font-mono text-[10px] font-semibold text-[var(--accent-ink)]">IM</span>
-          IM2 · {channel ?? 'การ์ด Teams'}
+          IM2 · {channel ?? 'Teams card'}
         </>
       }
     >
@@ -502,12 +502,12 @@ function TeamsCard({ event, customer, severity, channel }: { event: NotifyEventI
         {def.shows.map((line) => (
           <div key={line} className="contents">
             <dt className="text-muted-foreground">{line}</dt>
-            <dd className={cn('min-w-0 break-words', ['เลขเคส', 'เวลาที่แจ้ง', 'เวลาที่ตรวจพบ', 'ค้างตั้งแต่', 'ล้มตั้งแต่', 'ส่งล่าสุด'].includes(line) && 'font-mono')}>{sampleOf(line, customer, severity, now)}</dd>
+            <dd className={cn('min-w-0 break-words', ['Incident no.', 'Requested at', 'Detected', 'Stuck since', 'Down since', 'Last sent'].includes(line) && 'font-mono')}>{sampleOf(line, customer, severity, now)}</dd>
           </div>
         ))}
       </dl>
       <span className="mt-1 inline-flex h-8 items-center justify-self-start rounded-md border border-line-2 px-3 text-[13px] font-medium">{def.button}</span>
-      <p className="font-mono text-xs leading-[18px] text-muted-foreground">เปิด {def.opens.replace('<เลขเคส>', 'INC-26-04912')}</p>
+      <p className="font-mono text-xs leading-[18px] text-muted-foreground">Opens {def.opens.replace('<incident-no>', 'INC-26-04912')}</p>
     </CardFrame>
   );
 }
@@ -520,7 +520,7 @@ function MailCard({ event, customer, severity, to }: { event: NotifyEventId; cus
       head={
         <>
           <Mail className="size-3.5" aria-hidden="true" />
-          เมลถึง <span className="font-mono">{to.address}</span>
+          Email to <span className="font-mono">{to.address}</span>
         </>
       }
     >
@@ -552,7 +552,7 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
   const events = [...new Set(routes.filter((r) => r.enabled).map((r) => r.event))];
   const failed = ch.enabled && !!ch.lastPost && !ch.lastPost.ok;
   const replaced = failed && ch.setAt > (ch.lastPost?.at ?? 0);
-  const testWord = ch.kind === 'teams' ? 'ส่งการ์ดทดสอบ' : 'ส่งเมลทดสอบ';
+  const testWord = ch.kind === 'teams' ? 'Send test card' : 'Send test email';
 
   const test = () => {
     const done = testNotifyChannel(ch.id);
@@ -581,7 +581,7 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
   };
   const openWebhook = () => setWebhookOpen(true);
 
-  const primary = !canManage || webhookOpen ? null : !ch.enabled ? { label: 'เปิดช่อง', icon: Power, run: () => setEnabled(true) } : failed && ch.kind === 'teams' && !replaced ? { label: 'ใส่ webhook ใหม่', icon: Send, run: openWebhook } : { label: testWord, icon: RotateCw, run: test };
+  const primary = !canManage || webhookOpen ? null : !ch.enabled ? { label: 'Turn on channel', icon: Power, run: () => setEnabled(true) } : failed && ch.kind === 'teams' && !replaced ? { label: 'Enter new webhook', icon: Send, run: openWebhook } : { label: testWord, icon: RotateCw, run: test };
   const primaryButton = primary && (
     <Button onClick={primary.run} className="pointer-coarse:min-h-11" data-action data-primary>
       <primary.icon {...ICON_SM} />
@@ -594,21 +594,21 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
     <Sheet title={ch.name} onClose={() => go('/alerts')} width={560} dirty={webhookDirty || (renaming && (name !== ch.name || (ch.kind === 'mailbox' && address !== ch.address)))}>
       <div className="grid gap-3 pt-3" data-sheet="channel">
         {!ch.enabled ? (
-          <Banner tone="gray" title="ปิดอยู่" action={primaryButton}>
-            {routes.length > 0 ? `${routes.length} เส้นทางไม่ส่งเข้าช่องนี้จนกว่าจะเปิด` : 'ยังไม่มีเส้นทางส่งเข้าช่องนี้'}
+          <Banner tone="gray" title="Off" action={primaryButton}>
+            {routes.length > 0 ? `Nothing is sent on ${plural(routes.length, 'route')} until the channel is on.` : 'No routes lead to this channel yet.'}
           </Banner>
         ) : failed && ch.lastPost ? (
-          <Banner tone="red" title={replaced ? 'ตั้ง webhook ใหม่แล้ว ยังรอผลทดสอบ' : `ส่งครั้งล่าสุดไม่สำเร็จ ${fmtWhen(ch.lastPost.at, now)}`} action={primaryButton}>
+          <Banner tone="red" title={replaced ? 'New webhook set, waiting for a test result' : `Last post failed ${fmtWhen(ch.lastPost.at, now)}`} action={primaryButton}>
             <p className="font-mono">{ch.lastPost.text}</p>
             <p>
-              <Breaks items={eventLinks} lead="เรื่องที่ไม่ถึงทีม:" />
+              <Breaks items={eventLinks} lead="Alerts not reaching the team:" />
             </p>
-            <p className="mt-0.5">IM2 ลองส่งซ้ำอยู่ในคิวแจ้งเตือน จนกว่าจะส่งได้</p>
+            <p className="mt-0.5">IM2 keeps retrying from the notify queue until a post goes through.</p>
           </Banner>
         ) : (
           primaryButton && (
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[13px] leading-5 text-ink-2">{ch.lastPost ? `ส่งสำเร็จล่าสุด ${ago(ch.lastPost.at, now)}` : 'ยังไม่เคยส่ง'}</span>
+              <span className="text-[13px] leading-5 text-ink-2">{ch.lastPost ? `Last sent ${ago(ch.lastPost.at, now)}` : 'Never sent'}</span>
               <span className="ml-auto">{primaryButton}</span>
             </div>
           )
@@ -621,13 +621,13 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
       </div>
 
       <Part
-        title="ช่อง"
+        title="Channel"
         aside={
           canManage &&
           !renaming && (
             <Button variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={() => setRenaming(true)} data-action>
               <Pencil />
-              แก้
+              Edit
             </Button>
           )
         }
@@ -641,57 +641,57 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
               rename();
             }}
           >
-            <Field label="ชื่อช่อง">
+            <Field label="Channel name">
               <Input value={name} autoFocus className="pointer-coarse:min-h-11" onChange={(e) => setName(e.target.value)} />
             </Field>
             {ch.kind === 'mailbox' && (
-              <Field label="อีเมล">
+              <Field label="Email">
                 <Input value={address} type="email" className="font-mono pointer-coarse:min-h-11" onChange={(e) => setAddress(e.target.value)} />
               </Field>
             )}
             <div className="flex gap-2">
               <Button type="submit" variant="outline" className="pointer-coarse:min-h-11" data-action>
-                บันทึก
+                Save
               </Button>
               <Button type="button" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setRenaming(false)}>
-                ยกเลิก
+                Cancel
               </Button>
             </div>
           </form>
         ) : (
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2 max-sm:grid-cols-1">
-            <Fact label="ชนิด">{NOTIFY_CHANNEL_KIND_LABEL[ch.kind]}</Fact>
+            <Fact label="Kind">{NOTIFY_CHANNEL_KIND_LABEL[ch.kind]}</Fact>
             {ch.kind === 'mailbox' ? (
-              <Fact label="อีเมล" mono>
+              <Fact label="Email" mono>
                 {ch.address}
               </Fact>
             ) : (
               <Fact label="webhook">
-                ตั้งเมื่อ <span className="font-mono">{fmtWhen(ch.setAt, now)}</span> โดย {ch.setBy}
+                Set <span className="font-mono">{fmtWhen(ch.setAt, now)}</span> by {ch.setBy}
               </Fact>
             )}
-            <Fact label="ส่งล่าสุด">{ch.lastPost ? <span className={cn(!ch.lastPost.ok && 'text-bad')}>{fmtWhen(ch.lastPost.at, now)} · {ch.lastPost.ok ? 'สำเร็จ' : 'ไม่สำเร็จ'}</span> : 'ยังไม่เคยส่ง'}</Fact>
+            <Fact label="Last post">{ch.lastPost ? <span className={cn(!ch.lastPost.ok && 'text-bad')}>{fmtWhen(ch.lastPost.at, now)} · {ch.lastPost.ok ? 'Sent' : 'Failed'}</span> : 'Never sent'}</Fact>
             <div className="min-w-0">
-              <dt className={NOTE}>เปิดใช้</dt>
+              <dt className={NOTE}>Enabled</dt>
               <dd className="flex items-center gap-2 pt-0.5 pointer-coarse:min-h-11">
-                <Toggle checked={ch.enabled} onChange={setEnabled} label="เปิดใช้ช่องนี้" disabled={!canManage} />
-                <span className="text-[13px] leading-5">{ch.enabled ? 'เปิด' : 'ปิด'}</span>
+                <Toggle checked={ch.enabled} onChange={setEnabled} label="Turn on this channel" disabled={!canManage} />
+                <span className="text-[13px] leading-5">{ch.enabled ? 'On' : 'Off'}</span>
               </dd>
             </div>
           </dl>
         )}
-        {ch.kind === 'mailbox' && <p className={cn(NOTE, 'mt-2')}>กล่องนี้ได้รับคำตอบและคำขอปิดเคสของลูกค้าทางเมลด้วย (B9.3)</p>}
+        {ch.kind === 'mailbox' && <p className={cn(NOTE, 'mt-2')}>This mailbox also gets customer replies and close requests sent by email (B9.3).</p>}
       </Part>
 
       {ch.kind === 'teams' && canManage && (
         <Part title="webhook">
-          <p className={cn(NOTE, 'mb-2')}>ลิงก์ webhook เป็นความลับ บันทึกแล้วไม่แสดงอีก สร้างใหม่ได้ใน Teams ที่ช่องนั้น › Connectors › Incoming Webhook</p>
+          <p className={cn(NOTE, 'mb-2')}>The webhook link is a secret and is never shown again once saved. Create a new one in Teams on that channel › Connectors › Incoming Webhook.</p>
           {webhookOpen ? (
             <SecretForm
               id={`webhook-${ch.id}`}
-              label="ลิงก์ webhook"
+              label="Webhook link"
               expiry="none"
-              submit="บันทึก webhook"
+              submit="Save webhook"
               onDirty={onDirty}
               onCancel={() => setWebhookOpen(false)}
               onSubmit={(value) => {
@@ -704,18 +704,18 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
               }}
             />
           ) : (
-            primary?.label !== 'ใส่ webhook ใหม่' && (
+            primary?.label !== 'Enter new webhook' && (
               <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={openWebhook} data-action>
-                ใส่ webhook ใหม่
+                Enter new webhook
               </Button>
             )
           )}
         </Part>
       )}
 
-      <Part title="เรื่องที่ส่งเข้าช่องนี้" aside={`${routes.length} เส้นทาง`}>
+      <Part title="Alerts sent to this channel" aside={plural(routes.length, 'route')}>
         {routes.length === 0 ? (
-          <p className="text-[13px] leading-5 text-ink-2">ยังไม่มี เปิดได้ที่สวิตช์ในตาราง</p>
+          <p className="text-[13px] leading-5 text-ink-2">None yet. Turn them on with the switches in the table.</p>
         ) : (
           <ul className="grid rounded-lg border">
             {routes.map((r) => (
@@ -724,7 +724,7 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
                   {notifyEventOf(r.event).label}
                 </a>
                 {words(r) && <span className="text-ink-2">· {words(r)}</span>}
-                {!r.enabled && <span>· ปิด</span>}
+                {!r.enabled && <span>· off</span>}
               </li>
             ))}
           </ul>
@@ -732,7 +732,7 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
       </Part>
 
       {canManage && primary?.label !== testWord && ch.enabled && (
-        <Part title="ทดสอบ">
+        <Part title="Test">
           <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={test} data-action>
             <RotateCw />
             {testWord}
@@ -741,13 +741,13 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
       )}
 
       {canManage && (
-        <Part title="ลบช่อง">
+        <Part title="Delete channel">
           {routes.length > 0 ? (
-            <p className="text-[13px] leading-5 text-ink-2">ลบได้เมื่อไม่มีเส้นทางส่งเข้าช่องนี้ ตอนนี้มี {routes.length} เส้นทาง ย้ายหรือลบที่เรื่องนั้นก่อน</p>
+            <p className="text-[13px] leading-5 text-ink-2">A channel can be deleted only when no routes lead to it. It has {plural(routes.length, 'route')} now; move or delete them first.</p>
           ) : (
             <Button variant="outline" size="sm" className="border-bad text-bad hover:text-bad dark:border-bad pointer-coarse:min-h-11" onClick={remove} data-action>
               <Trash2 />
-              ลบช่องนี้
+              Delete this channel
             </Button>
           )}
         </Part>
@@ -755,7 +755,7 @@ function ChannelSheet({ ch, focus }: { ch: NotifyChannel; focus?: string }) {
 
       <p className="-mx-5 px-5 pt-1 text-xs leading-[18px]">
         <a className={LINK} href={hrefOf(base, `/log/${ch.id}`)}>
-          ดูบันทึกการเปลี่ยนของ {ch.name}
+          View change log for {ch.name}
         </a>
       </p>
     </Sheet>
@@ -779,7 +779,7 @@ function NewChannelSheet() {
   };
   return (
     <Sheet
-      title="เพิ่มช่องแจ้งทีม"
+      title="Add alert channel"
       onClose={() => go('/alerts')}
       dirty={dirty}
       footer={
@@ -791,10 +791,10 @@ function NewChannelSheet() {
           )}
           <span className="ml-auto flex gap-2">
             <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={() => go('/alerts')}>
-              ยกเลิก
+              Cancel
             </Button>
             <Button onClick={save} className="pointer-coarse:min-h-11" data-action>
-              เพิ่มช่อง
+              Add channel
             </Button>
           </span>
         </div>
@@ -808,30 +808,30 @@ function NewChannelSheet() {
           save();
         }}
       >
-        <Field label="ชนิด">
+        <Field label="Kind">
           <Segmented
-            label="ชนิดของช่อง"
+            label="Channel kind"
             value={kind}
             onChange={setKind}
             options={[
               { id: 'teams', label: 'Microsoft Teams' },
-              { id: 'mailbox', label: 'กล่องเมลทีม' },
+              { id: 'mailbox', label: 'Team mailbox' },
             ]}
           />
         </Field>
-        <Field label="ชื่อช่อง" hint="ชื่อที่ทีมเห็นในรายการ เช่น ชื่อช่องใน Teams">
+        <Field label="Channel name" hint="The name the team sees in the list, e.g. the channel name in Teams">
           <Input value={name} autoFocus className="pointer-coarse:min-h-11" onChange={(e) => setName(e.target.value)} />
         </Field>
         {kind === 'teams' ? (
           <div className="grid gap-1.5">
             <label htmlFor="new-webhook" className="text-[13px] leading-5 font-medium text-ink-2">
-              ลิงก์ webhook
+              Webhook link
             </label>
             <SecretInput id="new-webhook" value={webhook} onChange={setWebhook} />
-            <p className={NOTE}>สร้างใน Teams ที่ช่องนั้น › Connectors › Incoming Webhook บันทึกแล้วไม่แสดงอีก</p>
+            <p className={NOTE}>Create it in Teams on that channel › Connectors › Incoming Webhook. Once saved, it is never shown again.</p>
           </div>
         ) : (
-          <Field label="อีเมล">
+          <Field label="Email">
             <Input value={address} type="email" className="font-mono pointer-coarse:min-h-11" onChange={(e) => setAddress(e.target.value)} />
           </Field>
         )}

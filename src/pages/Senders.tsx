@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertTriangle, Check, KeyRound, PlugZap, Plus, RotateCw, Send, Trash2, X } from 'lucide-react';
-import { fmtAge, fmtDate, fmtDateTime, fmtTime, navigate, useNow } from '../lib';
+import { fmtAge, fmtDate, fmtDateTime, fmtTime, navigate, plural, useNow } from '../lib';
 import { defaultSmtp, needsAction, SEND_CAUSE_LABEL, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
@@ -50,8 +50,9 @@ interface Outcome {
 
 const fieldsOf = (cfg: SmtpConfig) => Object.fromEntries(FIELD_KEYS.map((k) => [k, cfg[k]])) as Fields;
 const freshDraft = (cfg: SmtpConfig, isNew: boolean): Draft => ({ fields: fieldsOf(cfg), secret: isNew ? '' : null, months: 24, touched: [], tried: false });
-/* Padded, because Thai runs words together but an English term inside it needs its spaces; HTML folds any extra. */
-const secretName = (kind: SmtpConfig['kind']) => (kind === 'o365' ? ' client secret ' : 'รหัสผ่าน');
+/* What the secret is called mid-sentence, and at the start of one. */
+const secretName = (kind: SmtpConfig['kind']) => (kind === 'o365' ? 'client secret' : 'password');
+const secretTitle = (kind: SmtpConfig['kind']) => (kind === 'o365' ? 'Client secret' : 'Password');
 
 function addMonths(ts: number, months: number) {
   const d = new Date(ts);
@@ -89,49 +90,49 @@ function healthOf(cfg: SmtpConfig, now: number): { tone: Tone; text: string; tit
   const problem = smtpProblem(cfg, now);
   if (problem) return { tone: 'red', text: problem };
   if (cfg.secretExpiresAt !== null && cfg.secretExpiresAt - now < SOON) {
-    return { tone: 'amber', text: `${secretName(cfg.kind)} หมดอายุในอีก ${fmtAge(cfg.secretExpiresAt - now)}`, title: fmtDateTime(cfg.secretExpiresAt) };
+    return { tone: 'amber', text: `${secretTitle(cfg.kind)} expires in ${fmtAge(cfg.secretExpiresAt - now)}`, title: fmtDateTime(cfg.secretExpiresAt) };
   }
-  if (!cfg.lastTest) return { tone: 'gray', text: 'ยังไม่ได้ทดสอบ' };
-  const ago = now - cfg.lastTest.at < 60_000 ? 'เมื่อสักครู่' : `${fmtAge(now - cfg.lastTest.at)}ที่แล้ว`;
-  return { tone: cfg.lastTest.ok ? 'green' : 'red', text: `ทดสอบ${cfg.lastTest.ok ? 'ผ่าน' : 'ไม่ผ่าน'} ${ago}`, title: fmtDateTime(cfg.lastTest.at) };
+  if (!cfg.lastTest) return { tone: 'gray', text: 'Not tested yet' };
+  const ago = now - cfg.lastTest.at < 60_000 ? 'just now' : `${fmtAge(now - cfg.lastTest.at)} ago`;
+  return { tone: cfg.lastTest.ok ? 'green' : 'red', text: `Test ${cfg.lastTest.ok ? 'passed' : 'failed'} ${ago}`, title: fmtDateTime(cfg.lastTest.at) };
 }
 
 /* The store's test, for settings that are not saved yet: same answers, nothing recorded. */
 function simulateTest(cfg: SmtpConfig, now: number) {
   if (smtpProblem(cfg, now)) {
-    return { ok: false, text: cfg.kind === 'o365' ? 'Microsoft 365 ไม่ให้ token: client secret หมดอายุ (AADSTS7000222)' : '535 5.7.8 Authentication credentials invalid' };
+    return { ok: false, text: cfg.kind === 'o365' ? 'Microsoft 365 refused a token: client secret expired (AADSTS7000222)' : '535 5.7.8 Authentication credentials invalid' };
   }
-  return { ok: true, text: cfg.kind === 'o365' ? `ได้ token และเปิดกล่องเมล ${cfg.from} ได้` : `เชื่อมต่อ ${cfg.host}:${cfg.port} และยืนยันตัวตนผ่าน` };
+  return { ok: true, text: cfg.kind === 'o365' ? `Got a token and opened mailbox ${cfg.from}` : `Connected to ${cfg.host}:${cfg.port} and signed in` };
 }
 
 function errorsOf(d: Draft, base: SmtpConfig, isNew: boolean, smtps: SmtpConfig[]) {
   const f = d.fields;
   const e: Partial<Record<ErrorKey, string>> = {};
   const name = f.name.trim();
-  if (!name) e.name = 'ตั้งชื่อผู้ส่ง';
-  else if (smtps.some((s) => s.id !== base.id && s.name.trim() === name)) e.name = 'ชื่อนี้มีอยู่แล้ว';
+  if (!name) e.name = 'Enter a sender name.';
+  else if (smtps.some((s) => s.id !== base.id && s.name.trim() === name)) e.name = 'Another sender already has this name.';
   if (f.kind === 'smtp') {
-    if (!f.host.trim()) e.host = 'ใส่ host ของเซิร์ฟเวอร์เมล';
-    if (!Number.isInteger(f.port) || f.port < 1 || f.port > 65535) e.port = 'port ต้องอยู่ระหว่าง 1 ถึง 65535';
-    if (!f.username.trim()) e.username = 'ใส่ชื่อผู้ใช้';
+    if (!f.host.trim()) e.host = 'Enter the mail server host.';
+    if (!Number.isInteger(f.port) || f.port < 1 || f.port > 65535) e.port = 'Port must be between 1 and 65535.';
+    if (!f.username.trim()) e.username = 'Enter a username.';
   } else {
     for (const [key, label] of [
       ['tenantId', 'Tenant ID'],
       ['clientId', 'Client ID'],
     ] as const) {
       const value = f[key].trim();
-      if (!GUID.test(value)) e[key] = value ? `${label} ต้องเป็น GUID 36 ตัวอักษร เช่น 0a7d3b91-2c64-4f1e-8b5d-c93e6f20a714` : `ใส่ ${label}`;
+      if (!GUID.test(value)) e[key] = value ? `${label} must be a 36-character GUID, e.g. 0a7d3b91-2c64-4f1e-8b5d-c93e6f20a714.` : `Enter the ${label}.`;
     }
   }
   const from = f.from.trim();
-  if (!EMAIL.test(from)) e.from = from ? 'อีเมลไม่ถูกรูปแบบ' : f.kind === 'o365' ? 'ใส่กล่องเมลที่ใช้ส่ง' : 'ใส่อีเมลผู้ส่ง';
+  if (!EMAIL.test(from)) e.from = from ? 'Enter a valid email address.' : f.kind === 'o365' ? 'Enter the mailbox to send from.' : 'Enter the sender email.';
   const behalf = f.behalfOf.trim();
-  if (f.mode === 'behalf' && !EMAIL.test(behalf)) e.behalfOf = behalf ? 'อีเมลไม่ถูกรูปแบบ' : 'ใส่อีเมลที่จะส่งในนามของ';
+  if (f.mode === 'behalf' && !EMAIL.test(behalf)) e.behalfOf = behalf ? 'Enter a valid email address.' : 'Enter the email to send on behalf of.';
   /* A new sender, or one that changed kind, has no secret that fits it yet. */
   const needSecret = isNew || f.kind !== base.kind;
   if ((needSecret || d.secret !== null) && !d.secret) {
     const what = secretName(f.kind);
-    e.secret = isNew ? `ใส่${what}` : needSecret ? `เปลี่ยนประเภทแล้ว ต้องใส่${what}ใหม่` : `ใส่${what}ใหม่ หรือกด ไม่เปลี่ยน`;
+    e.secret = isNew ? `Enter the ${what}.` : needSecret ? `Type changed. Enter a new ${what}.` : `Enter a new ${what}, or select Keep current ${what}.`;
   }
   return e;
 }
@@ -245,13 +246,13 @@ export function SendersPage({ senderId }: { senderId?: string }) {
     setLocalTest(null);
     if (creating) {
       setBlank(blankConfig());
-      toast(`เพิ่ม ${next.name} แล้ว`, () => {
+      toast(`Added ${next.name}`, () => {
         removeSmtp(next.id);
         if (next.isDefault) saveSmtp(formerDefault);
       });
       navigate(`/senders/${next.id}`);
     } else {
-      toast(draft.secret ? `บันทึก ${next.name} พร้อม${secretName(next.kind)}ใหม่แล้ว` : `บันทึก ${next.name} แล้ว`, () => {
+      toast(draft.secret ? `Saved ${next.name} with a new ${secretName(next.kind)}` : `Saved ${next.name}`, () => {
         saveSmtp(before);
         /* Taking back "use as Default" hands the mark back to the one that had it. */
         if (next.isDefault && !before.isDefault) saveSmtp(formerDefault);
@@ -286,7 +287,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
     const gone = base;
     removeSmtp(gone.id);
     navigate('/senders');
-    toast(`ลบ ${gone.name} แล้ว`, () => {
+    toast(`Deleted ${gone.name}`, () => {
       saveSmtp(gone);
       navigate(`/senders/${gone.id}`);
     });
@@ -309,7 +310,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
   const sendTestMail = () => {
     const to = mailTo.trim();
     if (!EMAIL.test(to)) {
-      setMailToError(to ? 'อีเมลไม่ถูกรูปแบบ' : 'ใส่อีเมลที่จะรับเมลทดสอบ');
+      setMailToError(to ? 'Enter a valid email address.' : 'Enter an email to receive the test.');
       window.setTimeout(() => document.getElementById('sender-mail-to')?.focus(), 0);
       return;
     }
@@ -322,8 +323,8 @@ export function SendersPage({ senderId }: { senderId?: string }) {
       at,
       ok: !broken,
       text: broken
-        ? `ส่งไม่ออก: ${effective.kind === 'o365' ? `AADSTS7000222: The provided client secret keys for app '${effective.name}' are expired.` : '535 5.7.8 Authentication credentials invalid'}`
-        : `ส่งถึง ${to} แล้ว ดูในกล่องเมลว่าผู้ส่งขึ้นเป็น ${f.fromName.trim() || shownFrom}`,
+        ? `Not sent: ${effective.kind === 'o365' ? `AADSTS7000222: The provided client secret keys for app '${effective.name}' are expired.` : '535 5.7.8 Authentication credentials invalid'}`
+        : `Sent to ${to}. Check that the inbox shows the sender as ${f.fromName.trim() || shownFrom}.`,
     });
   };
 
@@ -331,38 +332,38 @@ export function SendersPage({ senderId }: { senderId?: string }) {
     const results = stuck.map((s) => retrySend(s.id));
     const sent = results.filter((r) => r.state === 'sent').length;
     setRetried({ key, at: Date.now(), ok: sent === results.length, text: '', sent, total: results.length });
-    toast(sent === results.length ? `ส่งใหม่แล้ว ${sent} เมล` : `ส่งใหม่ได้ ${sent} จาก ${results.length} เมล ที่เหลือยังไม่สำเร็จ`);
+    toast(sent === results.length ? `Resent ${plural(sent, 'email')}` : `Resent ${sent} of ${plural(results.length, 'email')}. The rest still failed.`);
   };
 
   const test = localTest?.key === key && (!base.lastTest || localTest.at > base.lastTest.at) ? { ...localTest, unsaved: true } : base.lastTest ? { ...base.lastTest, unsaved: false } : null;
   const ordered = [...smtps].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
   const kindLabel = SMTP_KIND_LABEL[f.kind];
-  const secretLabel = f.kind === 'o365' ? 'Client secret' : 'รหัสผ่าน';
+  const secretLabel = secretTitle(f.kind);
 
   const fromField = (
-    <Field label={f.kind === 'o365' ? 'กล่องเมลที่ใช้ส่ง' : 'อีเมลผู้ส่ง'} hint={hint('from', f.kind === 'o365' ? 'กล่องเมลใน Microsoft 365 ที่แอปส่งเมลออกไป' : undefined)}>
+    <Field label={f.kind === 'o365' ? 'Mailbox to send from' : 'Sender email'} hint={hint('from', f.kind === 'o365' ? 'The Microsoft 365 mailbox the app sends from' : undefined)}>
       <Input className="font-mono" type="email" value={f.from} aria-invalid={!!shown('from')} onChange={(e) => setFields({ from: e.target.value })} onBlur={() => touch('from')} />
     </Field>
   );
 
   return (
     <>
-      <PageBar title="ผู้ส่งเมล" meta={<span className="font-mono text-sm text-muted-foreground">{smtps.length}</span>}>
+      <PageBar title="Mail senders" meta={<span className="font-mono text-sm text-muted-foreground">{smtps.length}</span>}>
         {canManage && (
           <Button variant="outline" size="sm" onClick={startNew} disabled={creating}>
             <Plus {...ICON_SM} className="text-muted-foreground" />
-            เพิ่มผู้ส่ง
+            Add sender
           </Button>
         )}
       </PageBar>
       <div className="split">
-        <aside className="split-list border-r max-md:border-r-0 max-md:border-b" aria-label="รายการผู้ส่งเมล">
+        <aside className="split-list border-r max-md:border-r-0 max-md:border-b" aria-label="Mail senders">
           <nav className="split-nav flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-4 max-md:flex-row max-md:overflow-x-auto max-md:p-3">
             {creating && (
               <Item asChild size="sm" variant="outline" className="picked flex-none flex-col items-stretch gap-0.5 rounded-lg border-picked bg-picked p-3 max-md:w-[248px]">
                 <a href={`#/senders/${NEW}`} aria-current="true">
-                  <span className="truncate">{f.name.trim() || 'ผู้ส่งใหม่'}</span>
-                  <span className={NOTE}>{kindLabel} · ยังไม่บันทึก</span>
+                  <span className="truncate">{f.name.trim() || 'New sender'}</span>
+                  <span className={NOTE}>{kindLabel} · Unsaved</span>
                 </a>
               </Item>
             )}
@@ -380,36 +381,36 @@ export function SendersPage({ senderId }: { senderId?: string }) {
           </nav>
         </aside>
 
-        <section className="split-detail sender-detail" aria-label={creating ? 'ผู้ส่งใหม่' : base.name}>
+        <section className="split-detail sender-detail" aria-label={creating ? 'New sender' : base.name}>
           <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b p-4 max-md:px-3 max-md:py-3">
             <div className="flex min-w-[12rem] flex-1 flex-col">
-              <h2 className="text-[22px] leading-[30px] font-normal [overflow-wrap:anywhere]">{creating ? f.name.trim() || 'ผู้ส่งใหม่' : base.name}</h2>
+              <h2 className="text-[22px] leading-[30px] font-normal [overflow-wrap:anywhere]">{creating ? f.name.trim() || 'New sender' : base.name}</h2>
               <span className={NOTE}>
                 {creating ? (
-                  'ยังไม่บันทึก ใส่ข้อมูลแล้วกดเพิ่มผู้ส่ง'
+                  'Unsaved. Fill in the details, then select Add sender.'
                 ) : (
                   <>
                     {SMTP_KIND_LABEL[base.kind]}
-                    {base.isDefault && ' · ค่าเริ่มต้น'} · แก้ล่าสุด <span className="font-mono">{fmtDateTime(base.updatedAt)}</span> โดย {base.updatedBy}
+                    {base.isDefault && ' · Default'} · Last edited <span className="font-mono">{fmtDateTime(base.updatedAt)}</span> by {base.updatedBy}
                   </>
                 )}
               </span>
             </div>
             {creating || changed ? (
               <div className="flex flex-wrap items-center gap-2">
-                {changed && <Pill tone="amber">ยังไม่บันทึก</Pill>}
+                {changed && <Pill tone="amber">Unsaved</Pill>}
                 <Button type="submit" form="sender-form">
                   <Check {...ICON_SM} />
-                  {creating ? 'เพิ่มผู้ส่ง' : 'บันทึก'}
+                  {creating ? 'Add sender' : 'Save'}
                 </Button>
                 <Button variant="outline" onClick={cancel}>
-                  ยกเลิก
+                  Cancel
                 </Button>
               </div>
             ) : (
               canManage &&
               !base.isDefault && (
-                <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`ลบ ${base.name}`} title="ลบผู้ส่งนี้" onClick={remove}>
+                <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Delete ${base.name}`} title="Delete this sender" onClick={remove}>
                   <Trash2 {...ICON_SM} />
                 </Button>
               )
@@ -421,10 +422,10 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               {pending && (
                 <Alert variant="warning" className="flex flex-wrap items-center gap-x-3 gap-y-2 [&>svg]:translate-y-0">
                   <AlertTriangle />
-                  <AlertTitle className="flex-1">มีการแก้ที่ยังไม่บันทึก</AlertTitle>
+                  <AlertTitle className="flex-1">You have unsaved changes</AlertTitle>
                   <div className="flex flex-wrap gap-1.5">
                     <Button size="sm" onClick={() => save(pending.run)}>
-                      บันทึกแล้วไปต่อ
+                      Save and continue
                     </Button>
                     <Button
                       variant="outline"
@@ -437,10 +438,10 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                         run();
                       }}
                     >
-                      ทิ้งการแก้ไข
+                      Discard changes
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setPending(null)}>
-                      แก้ต่อ
+                      Keep editing
                     </Button>
                   </div>
                 </Alert>
@@ -450,7 +451,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 <Alert variant="warning" className="pr-10">
                   <AlertTriangle />
                   <AlertTitle>
-                    ลบ {base.name} ไม่ได้ ลูกค้า {users.length} รายยังส่งผ่านผู้ส่งนี้
+                    Can't delete {base.name}. It still sends for {plural(users.length, 'customer')}.
                   </AlertTitle>
                   <AlertDescription>
                     <span>
@@ -463,9 +464,9 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                         </span>
                       ))}
                     </span>
-                    <span>เปลี่ยนผู้ส่งของลูกค้าเหล่านี้ที่หน้าลูกค้าก่อน แล้วจึงลบ</span>
+                    <span>Move these customers to another sender in Customers first, then delete.</span>
                   </AlertDescription>
-                  <Button variant="ghost" size="icon-sm" className="absolute top-1.5 right-1.5 text-muted-foreground" aria-label="ปิด" onClick={() => setBlocked(false)}>
+                  <Button variant="ghost" size="icon-sm" className="absolute top-1.5 right-1.5 text-muted-foreground" aria-label="Close" onClick={() => setBlocked(false)}>
                     <X {...ICON_SM} />
                   </Button>
                 </Alert>
@@ -475,23 +476,23 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 <Alert className="flex flex-wrap items-center gap-x-3 gap-y-2 border-transparent bg-bad-wash text-foreground [&>svg]:translate-y-0 [&>svg]:text-bad">
                   <AlertTriangle />
                   <div className="min-w-[14rem] flex-1">
-                    <AlertTitle>ส่งเมลผ่านผู้ส่งนี้ไม่ได้: {problem}</AlertTitle>
+                    <AlertTitle>Can't send through this sender: {problem}</AlertTitle>
                     <AlertDescription className="text-ink-2">
-                      {users.length > 0 && `ลูกค้า ${users.length} รายส่งไม่ได้`}
-                      {stuck.length > 0 && ` · ค้าง ${stuck.length} เมล`}
+                      {users.length > 0 && `Not sending for ${plural(users.length, 'customer')}`}
+                      {stuck.length > 0 && ` · ${plural(stuck.length, 'email')} stuck`}
                       {canManage &&
                         (base.kind === 'o365'
-                          ? ' · สร้าง client secret ใหม่ใน Azure (App registrations › Certificates & secrets) แล้วใส่ที่นี่'
-                          : ' · ขอรหัสผ่านใหม่จากผู้ดูแลเซิร์ฟเวอร์เมล แล้วใส่ที่นี่')}
+                          ? ' · Create a new client secret in Azure (App registrations › Certificates & secrets) and enter it here.'
+                          : ' · Get a new password from the mail server admin and enter it here.')}
                     </AlertDescription>
                   </div>
                   {secretOpen ? (
-                    <span className={NOTE}>บันทึกแล้วจึงส่งเมลที่ค้างใหม่ได้</span>
+                    <span className={NOTE}>Save first, then resend the stuck emails.</span>
                   ) : (
                     canManage && (
                       <Button size="sm" onClick={changeSecret}>
                         <KeyRound {...ICON_SM} />
-                        ใส่ {secretName(base.kind)} ใหม่
+                        Enter new {secretName(base.kind)}
                       </Button>
                     )
                   )}
@@ -500,13 +501,13 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 <Alert variant="info" className="flex flex-wrap items-center gap-x-3 gap-y-2 [&>svg]:translate-y-0">
                   <RotateCw />
                   <div className="min-w-[14rem] flex-1">
-                    <AlertTitle>ผู้ส่งนี้ใช้ได้แล้ว ยังค้าง {stuck.length} เมลที่ส่งไม่สำเร็จ</AlertTitle>
-                    <AlertDescription>{!canRetry ? 'เมลเดิมยังเก็บไว้ในประวัติการส่ง' : changed ? 'บันทึกการแก้ก่อน แล้วจึงส่งใหม่' : 'ส่งใหม่ด้วยผู้รับและข้อมูลเคสตอนนี้ เมลเดิมยังเก็บไว้ในประวัติการส่ง'}</AlertDescription>
+                    <AlertTitle>This sender works again. Failed emails still stuck: {stuck.length}</AlertTitle>
+                    <AlertDescription>{!canRetry ? 'The original emails stay in the Outbox.' : changed ? 'Save your changes first, then resend.' : 'Resends with the current recipients and incident details. The original emails stay in the Outbox.'}</AlertDescription>
                   </div>
                   {!changed && canRetry && (
                     <Button onClick={retryAll}>
                       <Send {...ICON_SM} />
-                      ส่งใหม่ {stuck.length} เมลที่ค้าง
+                      Resend {plural(stuck.length, 'stuck email')}
                     </Button>
                   )}
                 </Alert>
@@ -517,16 +518,16 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     <AlertTriangle />
                     <div className="min-w-[14rem] flex-1">
                       <AlertTitle>
-                        {secretName(base.kind)} หมดอายุในอีก {fmtAge(base.secretExpiresAt - now)} (<span className="font-mono">{fmtDateTime(base.secretExpiresAt)}</span>)
+                        {secretTitle(base.kind)} expires in {fmtAge(base.secretExpiresAt - now)} (<span className="font-mono">{fmtDateTime(base.secretExpiresAt)}</span>)
                       </AlertTitle>
                       <AlertDescription>
-                        {users.length > 0 ? `หลังจากนั้นลูกค้า ${users.length} รายจะส่งเมลไม่ได้${canManage ? ' ใส่ secret ใหม่ไว้ก่อน' : ''}` : canManage ? 'ใส่ secret ใหม่ไว้ก่อนหมดอายุ' : 'ยังไม่มีลูกค้าใช้ผู้ส่งนี้'}
+                        {users.length > 0 ? `After that, email to ${plural(users.length, 'customer')} stops.${canManage ? ' Enter a new secret before then.' : ''}` : canManage ? 'Enter a new secret before it expires.' : 'No customers use this sender yet.'}
                       </AlertDescription>
                     </div>
                     {!secretOpen && canManage && (
                       <Button variant="outline" size="sm" onClick={changeSecret}>
                         <KeyRound {...ICON_SM} />
-                        ใส่{secretName(base.kind)}ใหม่
+                        Enter new {secretName(base.kind)}
                       </Button>
                     )}
                   </Alert>
@@ -549,13 +550,13 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               {/* Read-only below manage: every value stays readable in its control. */}
               <fieldset disabled={!canManage} className="contents">
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                  <Field label="ชื่อผู้ส่ง" hint={hint('name', 'ชื่อที่ทีมเห็นในรายการและหน้าลูกค้า ลูกค้าไม่เห็น')}>
+                  <Field label="Sender name" hint={hint('name', 'Your team sees this in lists and in Customers. Customers do not see it.')}>
                     <Input value={f.name} aria-invalid={!!shown('name')} autoFocus={creating} onChange={(e) => setFields({ name: e.target.value })} onBlur={() => touch('name')} />
                   </Field>
-                  <Field label="ประเภท" hint={!creating && f.kind !== base.kind ? `เปลี่ยนประเภทแล้ว ต้องใส่${secretName(f.kind)}ใหม่ด้านล่าง` : undefined}>
+                  <Field label="Type" hint={!creating && f.kind !== base.kind ? `Type changed. Enter a new ${secretName(f.kind)} below.` : undefined}>
                     <Segmented
                       disabled={!canManage}
-                      label="ประเภทผู้ส่ง"
+                      label="Sender type"
                       value={f.kind}
                       onChange={(kind) => setFields({ kind })}
                       options={[
@@ -568,14 +569,14 @@ export function SendersPage({ senderId }: { senderId?: string }) {
 
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
                   <div>
-                    <h3 className={H3}>การเชื่อมต่อ</h3>
+                    <h3 className={H3}>Connection</h3>
                     <p className={NOTE}>
                       {f.kind === 'o365' ? (
                         <>
-                          ส่งผ่าน Microsoft Graph ด้วยแอปใน Azure ที่ได้สิทธิ์ <span className="font-mono">Mail.Send</span> แบบ Application และผู้ดูแลกดยินยอมแล้ว
+                          Sends through Microsoft Graph with an Azure app that has the Application permission <span className="font-mono">Mail.Send</span> and admin consent.
                         </>
                       ) : (
-                        'เซิร์ฟเวอร์เมลที่รับเมลจาก IM2 ไปส่งต่อ'
+                        'The mail server that relays email from IM2.'
                       )}
                     </p>
                   </div>
@@ -598,10 +599,10 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                           />
                         </Field>
                       </div>
-                      <Field label="การเข้ารหัส" hint={canManage ? 'เลือกแล้ว port จะเปลี่ยนตาม แก้ port เองได้ถ้าเซิร์ฟเวอร์ใช้ค่าอื่น' : undefined}>
+                      <Field label="Encryption" hint={canManage ? 'Choosing one sets the port. Edit the port if your server uses another.' : undefined}>
                         <Segmented
                           disabled={!canManage}
-                          label="การเข้ารหัสการเชื่อมต่อ"
+                          label="Connection encryption"
                           value={f.security}
                           onChange={(security) => setFields({ security, port: security === 'ssl' ? 465 : 587 })}
                           options={[
@@ -610,7 +611,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                           ]}
                         />
                       </Field>
-                      <Field label="ชื่อผู้ใช้" hint={hint('username')}>
+                      <Field label="Username" hint={hint('username')}>
                         <Input className="font-mono" autoComplete="off" value={f.username} aria-invalid={!!shown('username')} onChange={(e) => setFields({ username: e.target.value })} onBlur={() => touch('username')} />
                       </Field>
                     </>
@@ -628,8 +629,8 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                   {secretOpen ? (
                     <div className="flex flex-col gap-3">
                       <Field
-                        label={creating || needSecret ? secretLabel : `${secretLabel} ใหม่`}
-                        hint={hint('secret', f.kind === 'o365' ? 'ใช้ค่าในช่อง Value ไม่ใช่ Secret ID · บันทึกแล้วจะไม่แสดงอีก' : 'บันทึกแล้วจะไม่แสดงอีก')}
+                        label={creating || needSecret ? secretLabel : `New ${secretName(f.kind)}`}
+                        hint={hint('secret', f.kind === 'o365' ? 'Use the Value field, not the Secret ID. Not shown again after saving.' : 'Not shown again after saving.')}
                       >
                         <Input
                           id="sender-secret"
@@ -643,11 +644,11 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                         />
                       </Field>
                       {f.kind === 'o365' && (
-                        <Field label="หมดอายุหลังจากนี้" hint={<>วันที่ <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span> ตั้งให้ตรงกับที่เลือกใน Azure</>}>
+                        <Field label="Expires after" hint={<>On <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span>. Match what you chose in Azure.</>}>
                           <NativeSelect wrapperClassName="w-full max-w-[14rem]" value={draft.months} onChange={(e) => setDraft({ months: Number(e.target.value) })}>
                             {MONTHS.map((m) => (
                               <option key={m} value={m}>
-                                {m} เดือน
+                                {m} months
                               </option>
                             ))}
                           </NativeSelect>
@@ -655,7 +656,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                       )}
                       {!needSecret && (
                         <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setDraft({ secret: null, touched: draft.touched.filter((k) => k !== 'secret') })}>
-                          ไม่เปลี่ยน ใช้ {secretName(f.kind)} เดิม
+                          Keep current {secretName(f.kind)}
                         </Button>
                       )}
                     </div>
@@ -668,38 +669,38 @@ export function SendersPage({ senderId }: { senderId?: string }) {
 
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
                   <div>
-                    <h3 className={H3}>ผู้ส่งที่ลูกค้าเห็น</h3>
-                    <p className={NOTE}>ลายเซ็นท้ายเมลไม่ได้ตั้งที่นี่ อยู่ในข้อความปิดท้ายของ <a className={LINK} href="#/templates">template เมล</a></p>
+                    <h3 className={H3}>Sender customers see</h3>
+                    <p className={NOTE}>The email signature is not set here. It is in the closing text of the <a className={LINK} href="#/templates">email template</a>.</p>
                   </div>
                   <div className={f.kind === 'smtp' ? 'form-2' : undefined}>
-                    <Field label="ชื่อที่แสดง" hint={f.kind === 'smtp' ? undefined : 'เว้นว่างได้ ลูกค้าจะเห็นแค่อีเมล'}>
+                    <Field label="Display name" hint={f.kind === 'smtp' ? undefined : 'Optional. If blank, customers see only the email address.'}>
                       <Input value={f.fromName} onChange={(e) => setFields({ fromName: e.target.value })} />
                     </Field>
                     {f.kind === 'smtp' && fromField}
                   </div>
-                  <Field label="วิธีส่ง">
+                  <Field label="Sending method">
                     <Segmented
                       disabled={!canManage}
-                      label="วิธีส่ง"
+                      label="Sending method"
                       value={f.mode}
                       onChange={(mode) => setFields({ mode })}
                       options={[
-                        { id: 'direct', label: 'ส่งตรง' },
-                        { id: 'behalf', label: 'ส่งในนามของ' },
+                        { id: 'direct', label: 'Direct' },
+                        { id: 'behalf', label: 'On behalf of' },
                       ]}
                     />
                   </Field>
                   {f.mode === 'behalf' && (
                     <Field
-                      label="ส่งในนามของ"
+                      label="On behalf of"
                       hint={hint(
                         'behalfOf',
                         f.kind === 'o365' ? (
                           <>
-                            แอปต้องได้สิทธิ์ <span className="font-mono">Mail.Send.Shared</span> และกล่องเมลที่ใช้ส่งต้องได้สิทธิ์ Send on behalf ของอีเมลนี้
+                            The app needs <span className="font-mono">Mail.Send.Shared</span>, and the sending mailbox needs Send on behalf rights for this address.
                           </>
                         ) : (
-                          'เซิร์ฟเวอร์เมลต้องยอมให้ผู้ใช้นี้ส่งในนามของอีเมลนี้'
+                          'The mail server must let this user send on behalf of this address.'
                         ),
                       )}
                     >
@@ -707,7 +708,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     </Field>
                   )}
                   <div className="text-[13px] leading-5">
-                    <span className="text-muted-foreground">ลูกค้าเห็นผู้ส่งเป็น </span>
+                    <span className="text-muted-foreground">Customers see the sender as </span>
                     <SeenAs fields={f} />
                   </div>
                 </div>
@@ -715,23 +716,23 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 <div className="p-4 max-md:px-3">
                   {base.isDefault ? (
                     <div>
-                      <h3 className={H3}>ค่าเริ่มต้น</h3>
-                      <p className={NOTE}>ลูกค้าที่ไม่ได้เลือกผู้ส่งจะส่งผ่านตัวนี้{canManage && ' ถ้าจะเปลี่ยนค่าเริ่มต้น ให้เปิดที่ผู้ส่งตัวอื่น'}</p>
+                      <h3 className={H3}>Default</h3>
+                      <p className={NOTE}>Customers with no sender chosen send through this one.{canManage && ' To change the default, open another sender.'}</p>
                     </div>
                   ) : (
                     <div className="flex items-center gap-4">
                       <div className="min-w-0 flex-1">
-                        <h3 className={H3}>ใช้เป็นค่าเริ่มต้น</h3>
+                        <h3 className={H3}>Use as default</h3>
                         {canManage && (
                           <p className={NOTE}>
                             {(() => {
                               const fallback = customers.filter((c) => c.smtpId === null).length;
-                              return `ลูกค้าที่ไม่ได้เลือกผู้ส่ง${fallback ? ` (${fallback} ราย)` : ''} จะย้ายมาส่งผ่านตัวนี้แทน ${defaultSmtp(smtps).name}`;
+                              return `Customers with no sender chosen${fallback ? ` (${fallback})` : ''} will send through this one instead of ${defaultSmtp(smtps).name}.`;
                             })()}
                           </p>
                         )}
                       </div>
-                      <Toggle checked={f.isDefault} label="ใช้เป็นค่าเริ่มต้น" onChange={(isDefault) => setFields({ isDefault })} disabled={!canManage} />
+                      <Toggle checked={f.isDefault} label="Use as default" onChange={(isDefault) => setFields({ isDefault })} disabled={!canManage} />
                     </div>
                   )}
                 </div>
@@ -740,12 +741,12 @@ export function SendersPage({ senderId }: { senderId?: string }) {
 
             <div className="flex flex-col max-xl:border-t xl:min-h-0 xl:overflow-auto">
               {(stuck.length > 0 || (retried && retried.key === key)) && (
-                <section className="flex flex-col gap-2 border-b p-4 max-md:px-3" aria-label="เมลที่ค้าง">
+                <section className="flex flex-col gap-2 border-b p-4 max-md:px-3" aria-label="Stuck emails">
                   <div>
                     <h3 className={H3}>
-                      เมลที่ค้าง <span className="font-mono text-muted-foreground">{stuck.length}</span>
+                      Stuck emails <span className="font-mono text-muted-foreground">{stuck.length}</span>
                     </h3>
-                    <p className={NOTE}>{stuck.length ? `ส่งผ่านผู้ส่งนี้ไม่สำเร็จเพราะ${SEND_CAUSE_LABEL['smtp-auth']} และยังไม่มีใครส่งใหม่` : 'ไม่มีเมลค้างที่ผู้ส่งนี้แล้ว'}</p>
+                    <p className={NOTE}>{stuck.length ? `Failed through this sender (${SEND_CAUSE_LABEL['smtp-auth']}). Nobody has resent them yet.` : 'No stuck emails on this sender now.'}</p>
                   </div>
                   {stuck.length > 0 && (
                     <ul className="flex flex-col">
@@ -757,34 +758,34 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                   {retried && retried.key === key && (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5" role="status">
                       <Pill tone={retried.ok ? 'green' : 'red'}>
-                        {retried.ok ? `ส่งใหม่แล้ว ${retried.sent} เมล` : `ส่งใหม่ได้ ${retried.sent} จาก ${retried.total} เมล`}
+                        {retried.ok ? `Resent ${plural(retried.sent, 'email')}` : `Resent ${retried.sent} of ${plural(retried.total, 'email')}`}
                       </Pill>
                       <span className="font-mono text-xs text-muted-foreground">{fmtTime(retried.at)}</span>
                       <a className={LINK} href="#/deliveries">
-                        ดูในประวัติการส่ง
+                        View in Outbox
                       </a>
                     </div>
                   )}
                 </section>
               )}
 
-              <section className="flex flex-col gap-3 border-b p-4 max-md:px-3" aria-label="ทดสอบ">
-                <h3 className={H3}>ทดสอบ</h3>
+              <section className="flex flex-col gap-3 border-b p-4 max-md:px-3" aria-label="Test">
+                <h3 className={H3}>Test</h3>
                 {canTest && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Button variant="outline" onClick={runTest}>
                       <PlugZap {...ICON_SM} className="text-muted-foreground" />
-                      ทดสอบการเชื่อมต่อ
+                      Test connection
                     </Button>
-                    <span className={NOTE}>{draft.secret ? `ใช้${secretName(f.kind)}ที่เพิ่งใส่ ซึ่งยังไม่บันทึก` : creating ? `ใส่${secretName(f.kind)}ก่อนทดสอบ` : `ใช้${secretName(f.kind)}ที่บันทึกไว้ ไม่ต้องใส่ใหม่`}</span>
+                    <span className={NOTE}>{draft.secret ? `Uses the ${secretName(f.kind)} you just entered, not saved yet.` : creating ? `Enter the ${secretName(f.kind)} before testing.` : `Uses the saved ${secretName(f.kind)}. No need to enter it again.`}</span>
                   </div>
                 )}
-                {test ? <Result ok={test.ok} text={test.text} at={test.at} note={test.unsaved ? 'ทดสอบกับค่าที่ยังไม่บันทึก' : problem && base.secretExpiresAt !== null && test.at < base.secretExpiresAt ? 'ผลนี้มาจากก่อน secret หมดอายุ · ทดสอบล่าสุด' : 'ทดสอบล่าสุด'} /> : <p className={NOTE}>ยังไม่เคยทดสอบ</p>}
+                {test ? <Result ok={test.ok} text={test.text} at={test.at} note={test.unsaved ? 'Tested with unsaved values' : problem && base.secretExpiresAt !== null && test.at < base.secretExpiresAt ? 'From before the secret expired · Last test' : 'Last test'} /> : <p className={NOTE}>Not tested yet.</p>}
 
                 {canTest && (
                   <div className="mt-1 flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <Field label="ส่งเมลทดสอบถึง" hint={mailToError ? <span className="text-bad">{mailToError}</span> : 'ส่งจริงหนึ่งฉบับ เพื่อดูชื่อและอีเมลผู้ส่งที่ผู้รับเห็น'}>
+                      <Field label="Send test email to" hint={mailToError ? <span className="text-bad">{mailToError}</span> : 'Sends one real email, so you can see the sender name and address recipients see.'}>
                         <Input
                           id="sender-mail-to"
                           className="font-mono"
@@ -800,19 +801,19 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     </div>
                     <Button variant="outline" className="mt-6" onClick={sendTestMail}>
                       <Send {...ICON_SM} className="text-muted-foreground" />
-                      ส่งเมลทดสอบ
+                      Send test email
                     </Button>
                   </div>
                 )}
-                {mailResult && mailResult.key === key && <Result ok={mailResult.ok} text={mailResult.text} at={mailResult.at} note="เมลทดสอบ" />}
+                {mailResult && mailResult.key === key && <Result ok={mailResult.ok} text={mailResult.text} at={mailResult.at} note="Test email" />}
               </section>
 
-              <section className="flex flex-col gap-2 p-4 max-md:px-3" aria-label="ใช้กับลูกค้า">
+              <section className="flex flex-col gap-2 p-4 max-md:px-3" aria-label="Used by customers">
                 <div>
                   <h3 className={H3}>
-                    ใช้กับลูกค้า <span className="font-mono text-muted-foreground">{users.length}</span>
+                    Used by customers <span className="font-mono text-muted-foreground">{users.length}</span>
                   </h3>
-                  {can('customers', 'edit') && <p className={NOTE}>เปลี่ยนผู้ส่งของลูกค้าแต่ละรายได้ที่หน้าลูกค้า</p>}
+                  {can('customers', 'edit') && <p className={NOTE}>Change a customer's sender in Customers.</p>}
                 </div>
                 {users.length ? (
                   <ul className="flex flex-col">
@@ -821,12 +822,12 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                         <a className={cn(LINK, 'min-w-0 flex-1')} href={`#/customers/${c.id}`}>
                           {c.name}
                         </a>
-                        {c.smtpId === null && <span className={NOTE}>ใช้ค่าเริ่มต้น</span>}
+                        {c.smtpId === null && <span className={NOTE}>Uses default</span>}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-[13px] leading-5 text-ink-2">{creating ? 'บันทึกแล้วจึงเลือกผู้ส่งนี้ให้ลูกค้าได้ที่หน้าลูกค้า' : 'ยังไม่มีลูกค้าใช้ผู้ส่งนี้'}</p>
+                  <p className="text-[13px] leading-5 text-ink-2">{creating ? 'After saving, you can pick this sender for customers in Customers.' : 'No customers use this sender yet.'}</p>
                 )}
               </section>
             </div>
@@ -849,7 +850,7 @@ function SenderCard({ cfg, active, users, stuck, now, onClick }: { cfg: SmtpConf
       <a href={`#/senders/${cfg.id}`} aria-current={active ? 'true' : undefined} onClick={onClick}>
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate leading-5">{cfg.name}</span>
-          {cfg.isDefault && <Pill tone="gray">ค่าเริ่มต้น</Pill>}
+          {cfg.isDefault && <Pill tone="gray">Default</Pill>}
         </span>
         <span className={cn(NOTE, 'truncate')}>
           {SMTP_KIND_LABEL[cfg.kind]} · <span className="font-mono">{cfg.from}</span>
@@ -859,12 +860,12 @@ function SenderCard({ cfg, active, users, stuck, now, onClick }: { cfg: SmtpConf
           <span className="min-w-0 flex-1">{health.text}</span>
         </span>
         <span className={NOTE}>
-          ลูกค้า <span className="font-mono">{users}</span>
+          Customers <span className="font-mono">{users}</span>
           {stuck > 0 && (
             <>
               {' · '}
               <span className="text-bad">
-                ค้าง <span className="font-mono">{stuck}</span> เมล
+                <span className="font-mono">{stuck}</span> stuck
               </span>
             </>
           )}
@@ -885,18 +886,18 @@ function SecretRow({ cfg, now, label, onChange }: { cfg: SmtpConfig; now: number
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 text-[13px] leading-5">
           <span className="block">
-            ตั้งไว้เมื่อ <span className="font-mono">{fmtDateTime(cfg.secretSetAt)}</span> โดย {cfg.secretSetBy}
+            Set <span className="font-mono">{fmtDateTime(cfg.secretSetAt)}</span> by {cfg.secretSetBy}
           </span>
           {exp !== null && (
             <span className={cn('block', expired ? 'text-bad' : soon ? 'text-warn' : 'text-muted-foreground')}>
-              {expired ? 'หมดอายุแล้วเมื่อ' : 'หมดอายุ'} <span className="font-mono">{fmtDateTime(exp)}</span> ({expired ? `${fmtAge(now - exp)}ที่แล้ว` : `อีก ${fmtAge(exp - now)}`})
+              {expired ? 'Expired' : 'Expires'} <span className="font-mono">{fmtDateTime(exp)}</span> ({expired ? `${fmtAge(now - exp)} ago` : `in ${fmtAge(exp - now)}`})
             </span>
           )}
         </div>
         {onChange && (
           <Button variant="outline" size="sm" onClick={onChange}>
             <KeyRound {...ICON_SM} className="text-muted-foreground" />
-            เปลี่ยน…
+            Change…
           </Button>
         )}
       </div>
@@ -911,7 +912,7 @@ function SeenAs({ fields: f }: { fields: Fields }) {
   if (f.mode === 'behalf') {
     return (
       <>
-        <span className="font-mono">{from}</span> ในนามของ {name} <span className="font-mono">&lt;{f.behalfOf.trim() || '…'}&gt;</span>
+        <span className="font-mono">{from}</span> on behalf of {name} <span className="font-mono">&lt;{f.behalfOf.trim() || '…'}&gt;</span>
       </>
     );
   }
@@ -942,7 +943,7 @@ function StuckRow({ attempt: s, customer, now }: { attempt: SendAttempt; custome
 function Result({ ok, text, at, note }: { ok: boolean; text: string; at: number; note: string }) {
   return (
     <div className="flex items-start gap-2 text-[13px] leading-5" role="status">
-      <Pill tone={ok ? 'green' : 'red'}>{ok ? 'ผ่าน' : 'ไม่ผ่าน'}</Pill>
+      <Pill tone={ok ? 'green' : 'red'}>{ok ? 'Passed' : 'Failed'}</Pill>
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {text}
         <span className={cn(NOTE, 'block')}>

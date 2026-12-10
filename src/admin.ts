@@ -7,7 +7,7 @@
    - a secret close to expiry or a failing connection says so and can tell the team, instead of reports and pulls
      quietly coming out empty. */
 
-import { SEVERITY_ORDER } from './lib';
+import { fmtDate, plural, SEVERITY_ORDER } from './lib';
 import { WAF_LINKS } from './reports';
 import type { Severity } from './types';
 import type { Tone } from './ui';
@@ -37,7 +37,7 @@ function expiry(at: number | null, now: number): 'expired' | 'expiring' | 'ok' {
 
 /* ---------- Connections to outside services ---------- */
 
-/* Not here: a customer's own intake channel (Flow Status, IngestChannel) and the mail senders (ผู้ส่งเมล, SmtpConfig). */
+/* Not here: a customer's own intake channel (Flow Status, IngestChannel) and the mail senders (Mail senders, SmtpConfig). */
 export type ConnectionKind = 'securonix' | 'securonix-usage' | 'alienvault' | 'f5' | 'virustotal' | 'abuseipdb' | 'keycloak';
 
 export interface ConnectionCheck {
@@ -79,11 +79,11 @@ export interface Connection {
 
 export type ConnectionState = 'off' | 'failing' | 'expired' | 'expiring' | 'ok';
 export const CONNECTION_STATE_LABEL: Record<ConnectionState, string> = {
-  off: 'ปิดอยู่',
-  failing: 'เชื่อมต่อไม่ได้',
-  expired: 'กุญแจหมดอายุ',
-  expiring: 'กุญแจใกล้หมดอายุ',
-  ok: 'ปกติ',
+  off: 'Off',
+  failing: 'Cannot connect',
+  expired: 'Key expired',
+  expiring: 'Key expiring soon',
+  ok: 'OK',
 };
 export const CONNECTION_STATE_TONE: Record<ConnectionState, Tone> = { off: 'gray', failing: 'red', expired: 'red', expiring: 'amber', ok: 'green' };
 
@@ -107,13 +107,13 @@ export function failingSince(c: Connection): number | null {
 }
 
 const OK_TEXT: Record<ConnectionKind, (c: Connection) => string> = {
-  securonix: (c) => `เข้าสู่ระบบด้วย ${c.account} ผ่าน อ่าน Violations ได้`,
-  'securonix-usage': () => 'ได้ตัวเลข EPS และ GB ของเมื่อวานครบทุก tenant',
-  alienvault: () => 'ได้ token และอ่าน Alarms ได้',
-  f5: () => 'อ่านเหตุการณ์ WAF ของ 24 ชั่วโมงล่าสุดได้',
-  virustotal: (c) => (c.quota ? `ใช้ได้ วันนี้ใช้โควตาไป ${c.quota.used} จาก ${c.quota.limit} ครั้ง` : 'ใช้ได้'),
-  abuseipdb: () => 'API key ใช้ได้',
-  keycloak: (c) => `ได้ token ของ client ${c.account} และอ่าน realm im2 ได้`,
+  securonix: (c) => `Signed in as ${c.account}; read Violations`,
+  'securonix-usage': () => 'Got yesterday\'s EPS and GB for every tenant',
+  alienvault: () => 'Got a token and read Alarms',
+  f5: () => 'Read WAF events for the last 24 h',
+  virustotal: (c) => (c.quota ? `Working; ${c.quota.used} of ${c.quota.limit} calls used today` : 'Working'),
+  abuseipdb: () => 'API key works',
+  keycloak: (c) => `Got a token for client ${c.account} and read realm im2`,
 };
 const TYPICAL_MS: Record<ConnectionKind, number> = { securonix: 420, 'securonix-usage': 610, alienvault: 380, f5: 540, virustotal: 290, abuseipdb: 260, keycloak: 70 };
 
@@ -121,7 +121,7 @@ const TYPICAL_MS: Record<ConnectionKind, number> = { securonix: 420, 'securonix-
    replaced (see FAULTS); IM2 itself never knows it, it only sees the check. */
 export function simulateCheck(c: Connection, fault: string | null, now: number): ConnectionCheck {
   const ms = Math.round(TYPICAL_MS[c.kind] * (0.8 + Math.random() * 0.5));
-  if (expiry(c.secretExpiresAt, now) === 'expired') return { at: now, ok: false, ms: 140, text: `401 Unauthorized: ${c.secretLabel} หมดอายุ` };
+  if (expiry(c.secretExpiresAt, now) === 'expired') return { at: now, ok: false, ms: 140, text: `401 Unauthorized: ${c.secretLabel} expired` };
   if (fault) return { at: now, ok: false, ms: 120, text: fault };
   return { at: now, ok: true, ms, text: OK_TEXT[c.kind](c) };
 }
@@ -148,20 +148,20 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-securonix',
     kind: 'securonix',
     name: 'Securonix SIEM',
-    purpose: 'อ่าน Violations ของทุกลูกค้า Sync เคสกับ Securonix และปิดเคสบน Securonix',
+    purpose: 'Reads Violations for every customer, syncs incidents with Securonix and closes incidents on Securonix',
     usedBy: [
       { label: 'Violations', href: '#/violations' },
-      { label: 'เคส (Sync และปิดบน Securonix)', href: '#/cases' },
+      { label: 'Incidents (sync and close on Securonix)', href: '#/cases' },
     ],
     customerId: null,
     url: 'https://siem.securonix.example/Snypr',
     account: 'svc-im2',
     disabled: null,
-    secretLabel: 'รหัสผ่านบัญชีบริการ',
+    secretLabel: 'service account password',
     secretSetAt: NOW - 62 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: NOW + 118 * DAY,
-    checks: history('securonix', 'เข้าสู่ระบบด้วย svc-im2 ผ่าน อ่าน Violations ได้', NOW),
+    checks: history('securonix', 'Signed in as svc-im2; read Violations', NOW),
     quota: null,
     updatedAt: NOW - 62 * DAY,
     updatedBy: 'นิดา ส.',
@@ -171,10 +171,10 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-usage',
     kind: 'securonix-usage',
     name: 'Securonix Usage',
-    purpose: 'ดึงปริมาณ log ที่ SIEM รับเข้า (EPS และ GB) รายวันของแต่ละลูกค้า มาใส่รายงานและหน้า Log Source',
+    purpose: 'Pulls the daily log volume the SIEM takes in (EPS and GB) per customer for reports and the Log sources page',
     usedBy: [
-      { label: 'รายงาน (EPS และ GB)', href: '#/reports' },
-      { label: 'Log Source', href: '#/sources' },
+      { label: 'Reports (EPS and GB)', href: '#/reports' },
+      { label: 'Log sources', href: '#/sources' },
     ],
     customerId: null,
     url: 'https://usage.securonix.example/api/v1',
@@ -184,7 +184,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: NOW - 356 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: NOW + 9 * DAY,
-    checks: history('securonix-usage', 'ได้ตัวเลข EPS และ GB ของเมื่อวานครบทุก tenant', NOW),
+    checks: history('securonix-usage', 'Got yesterday\'s EPS and GB for every tenant', NOW),
     quota: null,
     updatedAt: NOW - 356 * DAY,
     updatedBy: 'นิดา ส.',
@@ -194,7 +194,7 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-alienvault',
     kind: 'alienvault',
     name: 'AlienVault',
-    purpose: 'อ่าน Alarms จาก AlienVault มาแสดงในหน้า Violations',
+    purpose: 'Reads Alarms from AlienVault into the Violations page',
     usedBy: [{ label: 'Violations (Alarms)', href: '#/violations' }],
     customerId: null,
     url: 'https://soc.alienvault.example/api/2.0',
@@ -204,7 +204,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: NOW - 200 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: null,
-    checks: history('alienvault', 'ได้ token และอ่าน Alarms ได้', NOW, { since: ALIENVAULT_BROKE, text: '401 Unauthorized' }),
+    checks: history('alienvault', 'Got a token and read Alarms', NOW, { since: ALIENVAULT_BROKE, text: '401 Unauthorized' }),
     quota: null,
     updatedAt: NOW - 200 * DAY,
     updatedBy: 'นิดา ส.',
@@ -213,8 +213,8 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-f5-tlt',
     kind: 'f5',
     name: 'F5 ของทะเลใต้ รีเทล',
-    purpose: 'อ่านเหตุการณ์ WAF จาก F5 ของทะเลใต้ รีเทล มาใส่ส่วน WAF ใน Security Report ของลูกค้ารายนี้',
-    usedBy: [{ label: 'รายงานของทะเลใต้ รีเทล (ส่วน WAF)', href: '#/reports' }],
+    purpose: 'Reads WAF events from ทะเลใต้ รีเทล\'s F5 into the WAF section of this customer\'s Security Report',
+    usedBy: [{ label: 'ทะเลใต้ รีเทล reports (WAF section)', href: '#/reports' }],
     customerId: 'tlt',
     url: 'https://tlt.console.f5xc.example/api',
     account: 'im2-waf-reader',
@@ -223,7 +223,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: F5_EXPIRED - 90 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: F5_EXPIRED,
-    checks: history('f5', 'อ่านเหตุการณ์ WAF ของ 24 ชั่วโมงล่าสุดได้', NOW, { since: F5_EXPIRED, text: '401 Unauthorized: API token expired' }),
+    checks: history('f5', 'Read WAF events for the last 24 h', NOW, { since: F5_EXPIRED, text: '401 Unauthorized: API token expired' }),
     quota: null,
     updatedAt: F5_EXPIRED - 90 * DAY,
     updatedBy: 'นิดา ส.',
@@ -232,9 +232,9 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-virustotal',
     kind: 'virustotal',
     name: 'VirusTotal',
-    purpose: 'ตรวจ Hash และ IP ในเคสและใน IoC กับ VirusTotal',
+    purpose: 'Checks hashes and IPs in incidents and IoC against VirusTotal',
     usedBy: [
-      { label: 'เคส (ตรวจ Hash และ IP)', href: '#/cases' },
+      { label: 'Incidents (hash and IP checks)', href: '#/cases' },
       { label: 'IoC', href: '#/ioc' },
     ],
     customerId: null,
@@ -245,7 +245,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: NOW - 300 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: null,
-    checks: history('virustotal', 'ใช้ได้ วันนี้ใช้โควตาไป 412 จาก 500 ครั้ง', NOW),
+    checks: history('virustotal', 'Working; 412 of 500 calls used today', NOW),
     quota: { used: 412, limit: 500, per: 'day' },
     updatedAt: NOW - 300 * DAY,
     updatedBy: 'นิดา ส.',
@@ -255,9 +255,9 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-abuseipdb',
     kind: 'abuseipdb',
     name: 'AbuseIPDB',
-    purpose: 'ตรวจคะแนนความน่าสงสัยของ IP กับ AbuseIPDB',
+    purpose: 'Checks IP abuse scores against AbuseIPDB',
     usedBy: [
-      { label: 'เคส (ตรวจ IP)', href: '#/cases' },
+      { label: 'Incidents (IP checks)', href: '#/cases' },
       { label: 'IoC', href: '#/ioc' },
     ],
     customerId: null,
@@ -268,7 +268,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: NOW - 300 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: null,
-    checks: history('abuseipdb', 'API key ใช้ได้', ABUSEIPDB_OFF),
+    checks: history('abuseipdb', 'API key works', ABUSEIPDB_OFF),
     quota: { used: 0, limit: 1000, per: 'day' },
     updatedAt: ABUSEIPDB_OFF,
     updatedBy: 'นิดา ส.',
@@ -277,8 +277,8 @@ export const CONNECTIONS: Connection[] = [
     id: 'cx-keycloak',
     kind: 'keycloak',
     name: 'Keycloak',
-    purpose: 'เชิญ ระงับ และให้ออกจากระบบ จากหน้าบัญชีและสิทธิ์ ผ่าน admin API ของ Keycloak',
-    usedBy: [{ label: 'บัญชีและสิทธิ์', href: '#/accounts' }],
+    purpose: 'Invites, suspends and signs out users from Users & roles through the Keycloak admin API',
+    usedBy: [{ label: 'Users & roles', href: '#/accounts' }],
     customerId: null,
     url: 'https://sso.im2.example/admin/realms/im2',
     account: 'im2-admin',
@@ -287,7 +287,7 @@ export const CONNECTIONS: Connection[] = [
     secretSetAt: NOW - 11 * DAY,
     secretSetBy: 'นิดา ส.',
     secretExpiresAt: NOW + 169 * DAY,
-    checks: history('keycloak', 'ได้ token ของ client im2-admin และอ่าน realm im2 ได้', NOW),
+    checks: history('keycloak', 'Got a token for client im2-admin and read realm im2', NOW),
     quota: null,
     updatedAt: NOW - 11 * DAY,
     updatedBy: 'นิดา ส.',
@@ -310,7 +310,7 @@ interface NotifyChannelBase {
 }
 export type NotifyChannel = (NotifyChannelBase & { kind: 'teams' }) | (NotifyChannelBase & { kind: 'mailbox'; address: string });
 export type NotifyChannelKind = NotifyChannel['kind'];
-export const NOTIFY_CHANNEL_KIND_LABEL: Record<NotifyChannelKind, string> = { teams: 'Microsoft Teams', mailbox: 'กล่องเมลทีม' };
+export const NOTIFY_CHANNEL_KIND_LABEL: Record<NotifyChannelKind, string> = { teams: 'Microsoft Teams', mailbox: 'Team mailbox' };
 
 /* Adds when there is no id. A new Teams channel needs its webhook; an existing one keeps its webhook unless a new one
    is given. */
@@ -350,100 +350,100 @@ export interface NotifyEventDef {
 export const NOTIFY_EVENTS: NotifyEventDef[] = [
   {
     id: 'customer-reply',
-    label: 'ลูกค้าตอบหรือถามในเคส',
-    title: 'มีคำถามใหม่จากลูกค้า',
-    shows: ['เลขเคส', 'ลูกค้า', 'ระดับ', 'ชื่อเคส', 'ผู้ถาม', 'ข้อความ 100 ตัวอักษรแรก'],
-    button: 'ดูคำถามและตอบกลับ',
-    opens: '#/case/<เลขเคส>',
+    label: 'Customer reply or question',
+    title: 'New question from customer',
+    shows: ['Incident no.', 'Customer', 'Severity', 'Title', 'Asked by', 'First 100 characters'],
+    button: 'View question and reply',
+    opens: '#/case/<incident-no>',
     defaultChannel: 'nc-routine',
     bySeverity: true,
   },
   {
     id: 'customer-close',
-    label: 'ลูกค้าขอปิดเคส',
-    title: 'ลูกค้าแจ้งให้ปิดเคส',
-    shows: ['เลขเคส', 'ชื่อเคส', 'ลูกค้า', 'ระดับ', 'ผลที่ลูกค้าเลือก', 'ความเห็น', 'เวลาที่แจ้ง', 'แจ้งโดย'],
-    button: 'ดูรายละเอียดเคส',
-    opens: '#/case/<เลขเคส>',
+    label: 'Customer asks to close',
+    title: 'Customer asked to close incident',
+    shows: ['Incident no.', 'Title', 'Customer', 'Severity', 'Customer verdict', 'Comment', 'Requested at', 'Requested by'],
+    button: 'View incident details',
+    opens: '#/case/<incident-no>',
     defaultChannel: 'nc-routine',
     bySeverity: true,
   },
   {
     id: 'mail-held',
-    label: 'เมลรอตรวจก่อนส่ง',
-    title: 'รอตรวจสอบก่อนส่งเมล',
-    shows: ['เลขเคส', 'ลูกค้า', 'ระดับ', 'ชื่อเคส', 'เหตุที่ระบบพักเมลไว้', 'เคสรวม: ช่วงเวลาและจำนวน event'],
-    button: 'ตรวจสอบและยืนยันการส่ง',
+    label: 'Email awaiting review',
+    title: 'Email awaiting review before sending',
+    shows: ['Incident no.', 'Customer', 'Severity', 'Title', 'Why it was held', 'Aggregated incident: time span and events'],
+    button: 'Review and confirm sending',
     opens: '#/deliveries',
     defaultChannel: 'nc-routine',
     bySeverity: true,
   },
   {
     id: 'critical-case',
-    label: 'เคสใหม่ระดับวิกฤต',
-    title: 'เคสใหม่ระดับวิกฤต',
-    shows: ['เลขเคส', 'ลูกค้า', 'ชื่อเคส', 'Policy', 'เวลาที่ตรวจพบ', 'ผู้รับงาน'],
-    button: 'เปิดเคส',
-    opens: '#/case/<เลขเคส>',
+    label: 'New critical incident',
+    title: 'New critical incident',
+    shows: ['Incident no.', 'Customer', 'Title', 'Policy', 'Detected', 'Assignee'],
+    button: 'Open incident',
+    opens: '#/case/<incident-no>',
     defaultChannel: 'nc-urgent',
     bySeverity: false,
   },
   {
     id: 'sla-risk',
-    label: 'เคสใกล้เกิน SLA',
-    title: 'เคสใกล้เกิน SLA',
-    shows: ['เลขเคส', 'ลูกค้า', 'ระดับ', 'ชื่อเคส', 'ผู้รับงาน', 'เวลาที่เหลือ'],
-    button: 'เปิดเคส',
-    opens: '#/case/<เลขเคส>',
+    label: 'Incident near SLA breach',
+    title: 'Incident near SLA breach',
+    shows: ['Incident no.', 'Customer', 'Severity', 'Title', 'Assignee', 'Time left'],
+    button: 'Open incident',
+    opens: '#/case/<incident-no>',
     defaultChannel: 'nc-urgent',
     bySeverity: true,
   },
   {
     id: 'mail-failed',
-    label: 'ส่งเมลไม่สำเร็จ',
-    title: 'ส่งเมลถึงลูกค้าไม่สำเร็จ',
-    shows: ['เลขเคส', 'ลูกค้า', 'ระดับ', 'ผู้ส่งเมล', 'สาเหตุ'],
-    button: 'ดูและส่งใหม่',
+    label: 'Email failed to send',
+    title: 'Email to customer failed to send',
+    shows: ['Incident no.', 'Customer', 'Severity', 'Mail sender', 'Cause'],
+    button: 'View and resend',
     opens: '#/deliveries',
     defaultChannel: 'nc-routine',
     bySeverity: true,
   },
   {
     id: 'source-silent',
-    label: 'Log Source หยุดส่ง',
-    title: 'Log Source หยุดส่ง log',
-    shows: ['ลูกค้า', 'Log Source', 'Resource group', 'ส่งล่าสุด', 'เกณฑ์หยุดส่ง'],
-    button: 'ดู Log Source',
+    label: 'Log source went silent',
+    title: 'Log source stopped sending logs',
+    shows: ['Customer', 'Log source', 'Resource group', 'Last sent', 'Silence threshold'],
+    button: 'View log sources',
     opens: '#/sources',
     defaultChannel: 'nc-routine',
     bySeverity: false,
   },
   {
     id: 'flow-stuck',
-    label: 'Flow ค้าง',
-    title: 'ช่องทางรับ event ค้าง',
-    shows: ['ลูกค้า', 'ช่องทาง', 'ค้างตั้งแต่', 'ข้อผิดพลาด', 'alert ที่รอ'],
-    button: 'ดู Flow Status',
+    label: 'Flow stuck',
+    title: 'Event pipeline stuck',
+    shows: ['Customer', 'Pipeline', 'Stuck since', 'Error', 'Alerts waiting'],
+    button: 'View flow status',
     opens: '#/flow',
     defaultChannel: 'nc-urgent',
     bySeverity: false,
   },
   {
     id: 'report-late',
-    label: 'รายงานเลยกำหนด',
-    title: 'รายงานเลยกำหนดส่ง',
-    shows: ['ลูกค้า', 'แผนรายงาน', 'งวด', 'กำหนดส่ง', 'สิ่งที่ยังค้าง'],
-    button: 'เปิดฉบับรายงาน',
+    label: 'Report overdue',
+    title: 'Report past its due date',
+    shows: ['Customer', 'Report plan', 'Period', 'Due', 'Still missing'],
+    button: 'Open report edition',
     opens: '#/reports',
     defaultChannel: 'nc-report',
     bySeverity: false,
   },
   {
     id: 'connection-down',
-    label: 'การเชื่อมต่อล้ม',
-    title: 'การเชื่อมต่อภายนอกล้ม',
-    shows: ['ระบบ', 'ล้มตั้งแต่', 'ข้อผิดพลาด', 'ส่วนของ IM2 ที่ได้รับผล'],
-    button: 'เปิด Admin Console',
+    label: 'Connection down',
+    title: 'External connection down',
+    shows: ['System', 'Down since', 'Error', 'IM2 areas affected'],
+    button: 'Open Admin Console',
     opens: '#/admin',
     defaultChannel: 'nc-urgent',
     bySeverity: false,
@@ -451,10 +451,10 @@ export const NOTIFY_EVENTS: NotifyEventDef[] = [
   {
     /* The old system never said a token had run out. Sent 30, 7 and 1 days before, for connections and API keys. */
     id: 'secret-expiring',
-    label: 'กุญแจใกล้หมดอายุ',
-    title: 'กุญแจใกล้หมดอายุ',
-    shows: ['ระบบหรือคีย์', 'ชนิดกุญแจ', 'หมดอายุ', 'ผู้ตั้งล่าสุด', 'ส่วนของ IM2 ที่จะได้รับผล'],
-    button: 'เปลี่ยนกุญแจ',
+    label: 'Key expiring soon',
+    title: 'Key expiring soon',
+    shows: ['System or key', 'Key type', 'Expires', 'Last set by', 'IM2 areas that will be affected'],
+    button: 'Replace key',
     opens: '#/admin',
     defaultChannel: 'nc-routine',
     bySeverity: false,
@@ -497,15 +497,15 @@ export function channelsFor(routes: NotifyRoute[], channels: NotifyChannel[], ev
 /* Prototype only, like simulateCheck. */
 export function simulatePost(c: NotifyChannel, fault: string | null, now: number): { at: number; ok: boolean; text: string } {
   if (fault) return { at: now, ok: false, text: fault };
-  return { at: now, ok: true, text: c.kind === 'teams' ? `ส่งการ์ดทดสอบเข้า ${c.name} แล้ว` : `ส่งเมลทดสอบถึง ${c.address} แล้ว` };
+  return { at: now, ok: true, text: c.kind === 'teams' ? `Sent a test card to ${c.name}` : `Sent a test email to ${c.address}` };
 }
 
 export const NOTIFY_CHANNELS: NotifyChannel[] = [
-  { id: 'nc-urgent', kind: 'teams', name: 'SOC · แจ้งด่วน', enabled: true, setAt: NOW - 3 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 25 * MIN, ok: true, text: 'เคสใหม่ระดับวิกฤต INC-26-04892 · มณีรัตน์ ฮอสปิทัล' } },
-  { id: 'nc-routine', kind: 'teams', name: 'SOC · งานประจำ', enabled: true, setAt: NOW - 120 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 4 * MIN, ok: true, text: 'มีคำถามใหม่จากลูกค้า INC-26-04871 · วารี ประกันภัย' } },
+  { id: 'nc-urgent', kind: 'teams', name: 'SOC · แจ้งด่วน', enabled: true, setAt: NOW - 3 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 25 * MIN, ok: true, text: 'New critical incident INC-26-04892 · มณีรัตน์ ฮอสปิทัล' } },
+  { id: 'nc-routine', kind: 'teams', name: 'SOC · งานประจำ', enabled: true, setAt: NOW - 120 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 4 * MIN, ok: true, text: 'New question from customer INC-26-04871 · วารี ประกันภัย' } },
   /* Its last post failed: the webhook was removed on the Teams side. It fails until a new webhook is set. */
-  { id: 'nc-report', kind: 'teams', name: 'Report Team', enabled: true, setAt: NOW - 5 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 2 * HOUR - 10 * MIN, ok: false, text: '410 Gone: Teams ลบ webhook นี้แล้ว' } },
-  { id: 'nc-mailbox', kind: 'mailbox', name: 'กล่องเมลทีม SOC', address: 'soc-team@im2.example', enabled: true, setAt: NOW - 400 * DAY, setBy: 'ระบบ', lastPost: { at: NOW - 70 * MIN, ok: true, text: 'มีคำถามใหม่สำหรับ INC-26-04866 (ลูกค้า: ภูผา พลังงาน)' } },
+  { id: 'nc-report', kind: 'teams', name: 'Report Team', enabled: true, setAt: NOW - 5 * DAY, setBy: 'นิดา ส.', lastPost: { at: NOW - 2 * HOUR - 10 * MIN, ok: false, text: '410 Gone: Teams deleted this webhook' } },
+  { id: 'nc-mailbox', kind: 'mailbox', name: 'SOC team mailbox', address: 'soc-team@im2.example', enabled: true, setAt: NOW - 400 * DAY, setBy: 'System', lastPost: { at: NOW - 70 * MIN, ok: true, text: 'New question for INC-26-04866 (customer: ภูผา พลังงาน)' } },
 ];
 
 const route = (id: string, event: NotifyEventId, channelId: string, customers: 'all' | string[] = 'all', minSeverity: Severity | null = null, enabled = true): NotifyRoute => ({ id, event, channelId, customers, minSeverity, enabled });
@@ -540,11 +540,11 @@ export const NOTIFY_ROUTES: NotifyRoute[] = [
    found, never as forbidden (A5.2). */
 export type ApiScope = 'incidents:read' | 'incidents:create' | 'violations:read' | 'violations:link' | 'ioc:read';
 export const API_SCOPES: { id: ApiScope; label: string; allows: string }[] = [
-  { id: 'incidents:read', label: 'อ่าน Incident', allows: 'ค้นและอ่าน Incident ของลูกค้าที่คีย์นี้เห็น' },
-  { id: 'incidents:create', label: 'สร้าง Incident', allows: 'สร้าง Incident ใหม่ โดย IM2 ออกเลขเคสให้ในขั้นเดียวกัน' },
-  { id: 'violations:read', label: 'อ่าน Violation', allows: 'ค้นและอ่าน Violation และดูว่า Violation ใดผูกกับ Incident ใด' },
-  { id: 'violations:link', label: 'ผูก Violation กับ Incident', allows: 'ผูก Violation เข้ากับ Incident ที่มีอยู่' },
-  { id: 'ioc:read', label: 'อ่าน IoC', allows: 'อ่านรายการ IoC ซึ่งเป็นข้อมูลกลาง ไม่แยกตามลูกค้า' },
+  { id: 'incidents:read', label: 'Read incidents', allows: 'Search and read incidents of the customers this key can see' },
+  { id: 'incidents:create', label: 'Create incidents', allows: 'Create new incidents; IM2 assigns the incident no. in the same step' },
+  { id: 'violations:read', label: 'Read violations', allows: 'Search and read violations and see which violation is linked to which incident' },
+  { id: 'violations:link', label: 'Link violations to incidents', allows: 'Link violations to existing incidents' },
+  { id: 'ioc:read', label: 'Read IoC', allows: 'Read the IoC list, which is shared and not split by customer' },
 ];
 
 /* One key per calling system, never shared (ภ3). The key itself is shown once, when it is made; IM2 keeps only its
@@ -587,24 +587,24 @@ export const ROTATE_OVERLAP_MAX_H = 168;
 /* Why these settings cannot be saved, in words; null when they can. The owner is checked by the store. */
 export function apiClientProblem(input: ApiClientInput, clients: ApiClient[], now = Date.now(), selfId?: string): string | null {
   const name = input.name.trim();
-  if (!name) return 'ใส่ชื่อระบบที่จะใช้คีย์';
-  if (clients.some((c) => c.id !== selfId && !c.revoked && c.name.trim().toLowerCase() === name.toLowerCase())) return `มีคีย์ของ “${name}” ที่ยังใช้อยู่แล้ว หนึ่งระบบมีคีย์เดียว`;
-  if (!input.purpose.trim()) return 'บอกว่าระบบนี้ใช้คีย์ทำอะไร';
-  if (!input.scopes.length) return 'เลือกสิ่งที่คีย์นี้ทำได้อย่างน้อย 1 อย่าง';
-  if (input.customers !== 'all' && !input.customers.length) return 'เลือกลูกค้าอย่างน้อย 1 ราย หรือเลือกทุกลูกค้า';
-  if (!Number.isInteger(input.rateLimit) || input.rateLimit < 1 || input.rateLimit > RATE_LIMIT_MAX) return `จำกัดการเรียกได้ 1 ถึง ${RATE_LIMIT_MAX.toLocaleString()} ครั้งต่อนาที`;
-  if (input.expiresAt !== null && input.expiresAt <= now) return 'วันหมดอายุต้องเป็นวันในอนาคต';
+  if (!name) return 'Enter the name of the system that will use the key.';
+  if (clients.some((c) => c.id !== selfId && !c.revoked && c.name.trim().toLowerCase() === name.toLowerCase())) return `“${name}” already has an active key. Each system gets one key.`;
+  if (!input.purpose.trim()) return 'Say what this system uses the key for.';
+  if (!input.scopes.length) return 'Choose at least one thing this key can do.';
+  if (input.customers !== 'all' && !input.customers.length) return 'Choose at least one customer, or choose All customers.';
+  if (!Number.isInteger(input.rateLimit) || input.rateLimit < 1 || input.rateLimit > RATE_LIMIT_MAX) return `Rate limit must be 1 to ${RATE_LIMIT_MAX.toLocaleString()} calls per minute.`;
+  if (input.expiresAt !== null && input.expiresAt <= now) return 'Expiry date must be in the future.';
   return null;
 }
 
 export type ApiClientState = 'revoked' | 'expired' | 'rotating' | 'expiring' | 'unused' | 'active';
 export const API_CLIENT_STATE_LABEL: Record<ApiClientState, string> = {
-  revoked: 'ยกเลิกแล้ว',
-  expired: 'หมดอายุ',
-  rotating: 'กำลังเปลี่ยนคีย์',
-  expiring: 'ใกล้หมดอายุ',
-  unused: `ไม่ได้ใช้เกิน ${UNUSED_DAYS} วัน`,
-  active: 'ใช้งานอยู่',
+  revoked: 'Revoked',
+  expired: 'Expired',
+  rotating: 'Rotating',
+  expiring: 'Expiring soon',
+  unused: `Unused ${UNUSED_DAYS} days+`,
+  active: 'Active',
 };
 export const API_CLIENT_STATE_TONE: Record<ApiClientState, Tone> = { revoked: 'gray', expired: 'red', rotating: 'blue', expiring: 'amber', unused: 'amber', active: 'green' };
 
@@ -799,11 +799,11 @@ export function systemAt(now = Date.now()): SystemHealth {
       at(3, 3, 38, 63, 86, NOW - 2 * DAY - 4 * HOUR),
     ],
     queues: [
-      { id: 'ingest', label: 'รับ event', does: 'รับ alert จาก Cyware และดึง Violations จาก Securonix', waiting: Math.round(wiggle(4, 6)), running: 4, failed24h: 2, oldestWaitingMs: 2000 + Math.round(wiggle(5, 3000)), workers: 6 },
-      { id: 'report', label: 'สร้างรายงาน', does: 'สร้าง PDF ของเคสและฉบับรายงาน', waiting: 0, running: 1, failed24h: 0, oldestWaitingMs: null, workers: 2 },
+      { id: 'ingest', label: 'Ingest', does: 'Takes alerts from Cyware and pulls Violations from Securonix', waiting: Math.round(wiggle(4, 6)), running: 4, failed24h: 2, oldestWaitingMs: 2000 + Math.round(wiggle(5, 3000)), workers: 6 },
+      { id: 'report', label: 'Reports', does: 'Builds incident PDFs and report editions', waiting: 0, running: 1, failed24h: 0, oldestWaitingMs: null, workers: 2 },
       /* A small backlog: Report Team's webhook keeps failing and its retries wait their turn. */
-      { id: 'notify', label: 'แจ้งเตือน', does: 'ส่งการ์ด Teams เมลถึงทีม และการแจ้งเตือนในกระดิ่ง', waiting: 37 + (t % 5), running: 2, failed24h: 5, oldestWaitingMs: 3 * MIN + 40_000 + (t % 5) * 1000, workers: 2 },
-      { id: 'periodic', label: 'งานตามรอบ', does: 'ตรวจการเชื่อมต่อ ตรวจ Log Source ที่หยุดส่ง และดึงปริมาณ log รายวัน', waiting: 0, running: 0, failed24h: 0, oldestWaitingMs: null, workers: 1 },
+      { id: 'notify', label: 'Notify', does: 'Sends Teams cards, team emails and bell notifications', waiting: 37 + (t % 5), running: 2, failed24h: 5, oldestWaitingMs: 3 * MIN + 40_000 + (t % 5) * 1000, workers: 2 },
+      { id: 'periodic', label: 'Scheduled', does: 'Checks connections, checks for silent log sources and pulls daily log volume', waiting: 0, running: 0, failed24h: 0, oldestWaitingMs: null, workers: 1 },
     ],
     db: {
       cluster: 'im2-pg',
@@ -839,22 +839,22 @@ export type AdminEventKind =
   | 'key-revoked';
 
 export const ADMIN_EVENT_LABEL: Record<AdminEventKind, string> = {
-  'connection-tested': 'ทดสอบการเชื่อมต่อ',
-  'connection-secret': 'เปลี่ยนกุญแจการเชื่อมต่อ',
-  'connection-enabled': 'เปิดการเชื่อมต่อ',
-  'connection-disabled': 'ปิดการเชื่อมต่อ',
-  'connection-saved': 'แก้การเชื่อมต่อ',
-  'notify-tested': 'ทดสอบช่องแจ้งเตือน',
-  'notify-webhook': 'เปลี่ยน webhook',
-  'notify-channel-saved': 'บันทึกช่องแจ้งเตือน',
-  'notify-channel-removed': 'ลบช่องแจ้งเตือน',
-  'notify-routes-saved': 'บันทึกเส้นทางแจ้งเตือน',
-  'key-created': 'ออกคีย์',
-  'key-rotated': 'เปลี่ยนคีย์',
-  'key-updated': 'แก้คีย์',
-  'key-kept': 'ยืนยันว่ายังใช้คีย์',
-  'key-old-ended': 'หยุดคีย์เดิม',
-  'key-revoked': 'ยกเลิกคีย์',
+  'connection-tested': 'Tested connection',
+  'connection-secret': 'Replaced connection key',
+  'connection-enabled': 'Turned on connection',
+  'connection-disabled': 'Turned off connection',
+  'connection-saved': 'Edited connection',
+  'notify-tested': 'Tested alert channel',
+  'notify-webhook': 'Replaced webhook',
+  'notify-channel-saved': 'Saved alert channel',
+  'notify-channel-removed': 'Deleted alert channel',
+  'notify-routes-saved': 'Saved alert routes',
+  'key-created': 'Issued key',
+  'key-rotated': 'Rotated key',
+  'key-updated': 'Edited key',
+  'key-kept': 'Confirmed key still in use',
+  'key-old-ended': 'Ended old key',
+  'key-revoked': 'Revoked key',
 };
 
 /* Newest first. `actor` is a short name, as on cases. `targetId` is the connection, channel or key id (null for the
@@ -880,27 +880,23 @@ const ev = (n: number, at: number, kind: AdminEventKind, targetId: string | null
 });
 
 export const ADMIN_EVENTS: AdminEvent[] = [
-  ev(15, NOW - 2 * HOUR - 5 * MIN, 'notify-tested', 'nc-report', 'Report Team', 'ไม่ผ่าน: 410 Gone: Teams ลบ webhook นี้แล้ว'),
-  ev(14, NOW - 2 * HOUR - 40 * MIN, 'connection-tested', 'cx-alienvault', 'AlienVault', 'ไม่ผ่าน: 401 Unauthorized'),
-  ev(13, NOW - 28 * HOUR, 'key-rotated', 'key-kkf-soar', 'Cyware SOAR ของคลังข้าว ฟู้ดส์', 'คีย์ใหม่ im2_Rm4d · คีย์เดิม im2_9wTe ใช้ได้อีก 48 ชั่วโมง'),
-  ev(12, NOW - 2 * DAY - 3 * HOUR, 'connection-tested', 'cx-usage', 'Securonix Usage', 'ผ่าน · 588 ms'),
-  ev(11, NOW - 3 * DAY, 'notify-webhook', 'nc-urgent', 'SOC · แจ้งด่วน', 'ตั้ง webhook ใหม่ ย้ายไปช่องในทีม SOC 24x7'),
-  ev(10, NOW - 4 * DAY, 'key-updated', 'key-ppe-soar', 'Cyware SOAR ของภูผา พลังงาน', 'สิ่งที่ทำได้: สร้าง Incident → สร้าง Incident, ผูก Violation กับ Incident'),
-  ev(9, NOW - 5 * DAY + 10 * MIN, 'notify-routes-saved', null, 'เส้นทางแจ้งเตือน', 'รายงานเลยกำหนด → Report Team แทน SOC · งานประจำ'),
-  ev(8, NOW - 5 * DAY, 'notify-channel-saved', 'nc-report', 'Report Team', 'เพิ่มช่อง Microsoft Teams'),
+  ev(15, NOW - 2 * HOUR - 5 * MIN, 'notify-tested', 'nc-report', 'Report Team', 'Failed: 410 Gone: Teams deleted this webhook'),
+  ev(14, NOW - 2 * HOUR - 40 * MIN, 'connection-tested', 'cx-alienvault', 'AlienVault', 'Failed: 401 Unauthorized'),
+  ev(13, NOW - 28 * HOUR, 'key-rotated', 'key-kkf-soar', 'Cyware SOAR ของคลังข้าว ฟู้ดส์', 'New key im2_Rm4d · old key im2_9wTe works for 48 more hours'),
+  ev(12, NOW - 2 * DAY - 3 * HOUR, 'connection-tested', 'cx-usage', 'Securonix Usage', 'Passed · 588 ms'),
+  ev(11, NOW - 3 * DAY, 'notify-webhook', 'nc-urgent', 'SOC · แจ้งด่วน', 'Set a new webhook; moved to a channel in the SOC 24x7 team'),
+  ev(10, NOW - 4 * DAY, 'key-updated', 'key-ppe-soar', 'Cyware SOAR ของภูผา พลังงาน', 'Can do: Create incidents → Create incidents, Link violations to incidents'),
+  ev(9, NOW - 5 * DAY + 10 * MIN, 'notify-routes-saved', null, 'Alert routes', 'Report overdue → Report Team instead of SOC · งานประจำ'),
+  ev(8, NOW - 5 * DAY, 'notify-channel-saved', 'nc-report', 'Report Team', 'Added Microsoft Teams channel'),
   ev(7, ABUSEIPDB_OFF, 'connection-disabled', 'cx-abuseipdb', 'AbuseIPDB', 'บัญชีฟรีเกินโควตา 1,000 ครั้งต่อวันบ่อย ปิดไว้จนกว่าสัญญาแบบเสียเงินจะเริ่ม ระหว่างนี้เคสไม่มีคะแนน AbuseIPDB'),
-  ev(6, NOW - 8 * DAY, 'connection-secret', 'cx-f5-tlt', 'F5 ของทะเลใต้ รีเทล', 'ตั้ง API token ใหม่ · หมดอายุ ' + fmtShort(NOW + 82 * DAY)),
-  ev(5, NOW - 8 * DAY - 15 * MIN, 'connection-saved', 'cx-f5-tlt', 'F5 ของทะเลใต้ รีเทล', 'ที่อยู่ https://tlt-old.console.f5xc.example/api → https://tlt.console.f5xc.example/api'),
-  ev(4, NOW - 9 * DAY, 'key-created', 'key-ppe-soar', 'Cyware SOAR ของภูผา พลังงาน', 'สร้าง Incident · ภูผา พลังงาน · 120 ครั้งต่อนาที'),
+  ev(6, NOW - 8 * DAY, 'connection-secret', 'cx-f5-tlt', 'F5 ของทะเลใต้ รีเทล', 'Set a new API token · Expires ' + fmtDate(NOW + 82 * DAY)),
+  ev(5, NOW - 8 * DAY - 15 * MIN, 'connection-saved', 'cx-f5-tlt', 'F5 ของทะเลใต้ รีเทล', 'URL https://tlt-old.console.f5xc.example/api → https://tlt.console.f5xc.example/api'),
+  ev(4, NOW - 9 * DAY, 'key-created', 'key-ppe-soar', 'Cyware SOAR ของภูผา พลังงาน', 'Create incidents · ภูผา พลังงาน · 120 calls/min'),
   ev(3, NOW - 10 * DAY, 'key-revoked', 'key-n8n-trial', 'n8n ทดลอง', 'คีย์ติดไปในไฟล์ export ของ workflow ที่แชร์ในกลุ่มแชต ถ้าจะใช้ต่อให้ขอคีย์ใหม่'),
-  ev(2, NOW - 11 * DAY, 'connection-secret', 'cx-keycloak', 'Keycloak', 'ตั้ง client secret ใหม่ · หมดอายุ ' + fmtShort(NOW + 169 * DAY)),
-  ev(1, NOW - 13 * DAY, 'key-created', 'key-wri-powerbi', 'Power BI ของวารี ประกันภัย', 'อ่าน Incident · วารี ประกันภัย · 30 ครั้งต่อนาที · หมดอายุ ' + fmtShort(NOW + 12 * DAY)),
+  ev(2, NOW - 11 * DAY, 'connection-secret', 'cx-keycloak', 'Keycloak', 'Set a new client secret · Expires ' + fmtDate(NOW + 169 * DAY)),
+  ev(1, NOW - 13 * DAY, 'key-created', 'key-wri-powerbi', 'Power BI ของวารี ประกันภัย', 'Read incidents · วารี ประกันภัย · 30 calls/min · expires ' + fmtDate(NOW + 12 * DAY)),
 ];
 
-function fmtShort(ts: number): string {
-  const d = new Date(ts);
-  return `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear() + 543).slice(-2)}`;
-}
 
 /* ---------- Each analyst's Securonix token (requirement 14) ---------- */
 
@@ -914,17 +910,17 @@ export interface SecuronixToken {
 }
 
 export type TokenState = 'none' | 'expired' | 'expiring' | 'ok';
-export const TOKEN_STATE_LABEL: Record<TokenState, string> = { none: 'ยังไม่มี Token', expired: 'Token หมดอายุ', expiring: 'Token ใกล้หมดอายุ', ok: 'ใช้ได้' };
+export const TOKEN_STATE_LABEL: Record<TokenState, string> = { none: 'No token yet', expired: 'Token expired', expiring: 'Token expiring soon', ok: 'Working' };
 export const TOKEN_STATE_TONE: Record<TokenState, Tone> = { none: 'gray', expired: 'red', expiring: 'amber', ok: 'green' };
 
 export const tokenState = (token: SecuronixToken | null | undefined, now = Date.now()): TokenState => (token ? expiry(token.expiresAt, now) : 'none');
 
 /* By account id; an account that is missing has no token. */
 export const SECURONIX_TOKENS: Record<string, SecuronixToken> = {
-  'a-nida': { setAt: NOW - 40 * DAY, expiresAt: NOW + 325 * DAY, lastUsedAt: NOW - 2 * HOUR, lastCheck: { at: NOW - 40 * DAY, ok: true, text: 'Securonix รับ Token นี้ ปิดเคสในชื่อ nida.s ได้' } },
+  'a-nida': { setAt: NOW - 40 * DAY, expiresAt: NOW + 325 * DAY, lastUsedAt: NOW - 2 * HOUR, lastCheck: { at: NOW - 40 * DAY, ok: true, text: 'Securonix accepts this token; can close incidents as nida.s' } },
   /* Expired two days ago: closing a case on Securonix fails for him until he sets a new one. */
-  'a-korn': { setAt: NOW - 367 * DAY, expiresAt: NOW - 2 * DAY, lastUsedAt: NOW - 3 * DAY, lastCheck: { at: NOW - 2 * DAY + 3 * HOUR, ok: false, text: '401 Unauthorized: Token หมดอายุ' } },
-  'a-thanaphon': { setAt: NOW - 359 * DAY, expiresAt: NOW + 6 * DAY, lastUsedAt: NOW - 7 * HOUR, lastCheck: { at: NOW - 359 * DAY, ok: true, text: 'Securonix รับ Token นี้ ปิดเคสในชื่อ thanaphon.r ได้' } },
+  'a-korn': { setAt: NOW - 367 * DAY, expiresAt: NOW - 2 * DAY, lastUsedAt: NOW - 3 * DAY, lastCheck: { at: NOW - 2 * DAY + 3 * HOUR, ok: false, text: '401 Unauthorized: Token expired' } },
+  'a-thanaphon': { setAt: NOW - 359 * DAY, expiresAt: NOW + 6 * DAY, lastUsedAt: NOW - 7 * HOUR, lastCheck: { at: NOW - 359 * DAY, ok: true, text: 'Securonix accepts this token; can close incidents as thanaphon.r' } },
   'a-pakin': { setAt: NOW - 120 * DAY, expiresAt: NOW + 245 * DAY, lastUsedAt: NOW - 2 * DAY, lastCheck: null },
   'a-kittipong': { setAt: NOW - 300 * DAY, expiresAt: NOW + 65 * DAY, lastUsedAt: NOW - 98 * DAY, lastCheck: null },
 };
@@ -935,7 +931,7 @@ export const securonixUser = (email: string) => email.split('@')[0];
 /* Prototype only: what the far side answers until the secret or webhook is replaced, by connection or channel id. */
 export const FAULTS: Record<string, string> = {
   'cx-alienvault': '401 Unauthorized',
-  'nc-report': '410 Gone: Teams ลบ webhook นี้แล้ว',
+  'nc-report': '410 Gone: Teams deleted this webhook',
 };
 
 /* ---------- What needs an admin now ---------- */
@@ -956,7 +952,7 @@ export interface Attention {
   breaks: { label: string; href: string }[];
 }
 
-/* One list behind the console's "ต้องจัดการ" and the sidebar number, so the two never disagree. Worst first. */
+/* One list behind the console's "Needs attention" and the sidebar number, so the two never disagree. Worst first. */
 export function adminAttention(
   input: { connections: Connection[]; notifyChannels: NotifyChannel[]; notifyRoutes: NotifyRoute[]; apiClients: ApiClient[] },
   now = Date.now(),
@@ -968,10 +964,10 @@ export function adminAttention(
     const last = c.checks[0];
     const problem =
       state === 'expired'
-        ? `${c.secretLabel} หมดอายุแล้ว`
+        ? `${c.secretLabel} expired`
         : state === 'failing'
-          ? `เชื่อมต่อไม่ได้${last ? `: ${last.text}` : ''}`
-          : `${c.secretLabel} หมดอายุในอีก ${daysLeft(c.secretExpiresAt as number, now)} วัน`;
+          ? `Cannot connect${last ? `: ${last.text}` : ''}`
+          : `${c.secretLabel} expires in ${plural(daysLeft(c.secretExpiresAt as number, now), 'day')}`;
     out.push({ kind: 'connection', id: c.id, label: c.name, problem, tone: CONNECTION_STATE_TONE[state], breaks: c.usedBy });
   }
   for (const ch of input.notifyChannels) {
@@ -981,9 +977,9 @@ export function adminAttention(
       kind: 'channel',
       id: ch.id,
       label: ch.name,
-      problem: `ส่งครั้งล่าสุดไม่สำเร็จ: ${ch.lastPost.text}`,
+      problem: `Last post failed: ${ch.lastPost.text}`,
       tone: 'red',
-      breaks: events.map((label) => ({ label: `แจ้งทีม: ${label}`, href: '#/admin' })),
+      breaks: events.map((label) => ({ label: `Team alerts: ${label}`, href: '#/admin' })),
     });
   }
   for (const k of input.apiClients) {
@@ -991,22 +987,22 @@ export function adminAttention(
     if (state !== 'expired' && state !== 'expiring' && state !== 'unused') continue;
     const problem =
       state === 'expired'
-        ? 'กุญแจหมดอายุแล้ว ระบบที่เรียกถูกปฏิเสธ'
+        ? 'Key expired. Calls from the system are refused.'
         : state === 'expiring'
-          ? `กุญแจหมดอายุในอีก ${daysLeft(k.expiresAt as number, now)} วัน`
-          : `ไม่มีการเรียกใช้มา ${UNUSED_DAYS} วันขึ้นไป`;
+          ? `Key expires in ${plural(daysLeft(k.expiresAt as number, now), 'day')}`
+          : `No calls for ${UNUSED_DAYS} days or more`;
     out.push({ kind: 'key', id: k.id, label: k.name, problem, tone: API_CLIENT_STATE_TONE[state], breaks: [] });
   }
   const sys = systemAt(now);
   for (const n of sys.nodes) {
     const worst = Math.max(n.cpu, n.memory, n.disk);
     if (n.up && worst < LOAD_WARN) continue;
-    const what = !n.up ? 'ไม่ตอบ' : n.disk >= LOAD_WARN ? `ดิสก์ใช้ไป ${n.disk}%` : n.memory >= LOAD_WARN ? `หน่วยความจำใช้ไป ${n.memory}%` : `CPU ${n.cpu}%`;
+    const what = !n.up ? 'Not responding' : n.disk >= LOAD_WARN ? `Disk ${n.disk}% used` : n.memory >= LOAD_WARN ? `Memory ${n.memory}% used` : `CPU ${n.cpu}%`;
     out.push({ kind: 'node', id: n.id, label: n.name, problem: what, tone: !n.up ? 'red' : loadTone(worst), breaks: [] });
   }
   for (const q of sys.queues) {
     if (q.oldestWaitingMs === null || q.oldestWaitingMs < QUEUE_WAIT_WARN_MS) continue;
-    out.push({ kind: 'queue', id: q.id, label: `คิว${q.label}`, problem: `ค้าง ${q.waiting} งาน งานเก่าสุดรอ ${Math.round(q.oldestWaitingMs / MIN)} นาที`, tone: 'amber', breaks: [] });
+    out.push({ kind: 'queue', id: q.id, label: `${q.label} queue`, problem: `${plural(q.waiting, 'job')} waiting; oldest has waited ${Math.round(q.oldestWaitingMs / MIN)} min`, tone: 'amber', breaks: [] });
   }
   const rank = (t: Tone) => (t === 'red' ? 0 : t === 'amber' ? 1 : 2);
   return out.sort((a, b) => rank(a.tone) - rank(b.tone));

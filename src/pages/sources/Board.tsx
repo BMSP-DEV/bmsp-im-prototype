@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import { fmtDate, fmtDayMonth, fmtTime } from '../../lib';
+import { fmtDate, fmtDayMonth, fmtTime, plural } from '../../lib';
 import { dayStartOf, daySummary, epsHistory, lastFullDay } from '../../sources';
 import { useStore } from '../../store';
 import { EmptyState, ICON_SM, Pill, Segmented } from '../../ui';
@@ -24,7 +24,7 @@ export function CustomerLine({ r, on, onOpen }: { r: CustomerRow; on: boolean; o
     >
       <span className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium">{r.customer.name}</span>
-        {r.waiting > 0 && <span className="flex-none font-mono text-xs font-medium text-warn">รอ {r.waiting}</span>}
+        {r.waiting > 0 && <span className="flex-none font-mono text-xs font-medium text-warn">{r.waiting} waiting</span>}
       </span>
       <span className="flex items-center gap-2 text-xs leading-[18px]">
         {r.worst ? (
@@ -34,12 +34,12 @@ export function CustomerLine({ r, on, onOpen }: { r: CustomerRow; on: boolean; o
         ) : (
           <span className="text-ink-2">{r.health}</span>
         )}
-        <span className="ml-auto flex-none font-mono text-ink-2" title="source ที่ส่งอยู่ จาก source ที่เฝ้า">
-          ส่ง {r.sending}/{r.watched}
+        <span className="ml-auto flex-none font-mono text-ink-2" title="Sources sending, of monitored sources">
+          Sending {r.sending}/{r.watched}
         </span>
       </span>
       <span className="truncate text-xs leading-[18px] text-muted-foreground">
-        EPS เมื่อวาน <span className="font-mono">{fmtEps(r.avgEps)}</span> · {epsCompare(r.avgEps, r.base)}
+        EPS yesterday <span className="font-mono">{fmtEps(r.avgEps)}</span> · {epsCompare(r.avgEps, r.base)}
       </span>
     </button>
   );
@@ -93,14 +93,14 @@ export function Board({
       <header className="flex flex-none flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-4 py-2">
         <h2 className="text-base leading-6 font-medium">{r.customer.name}</h2>
         <span className="text-[13px] leading-5 text-ink-2">
-          ส่งอยู่ <span className="font-mono">{r.sending}</span>/<span className="font-mono">{r.watched}</span> source ที่เฝ้า
-          {r.sources.length > r.watched && ` · ไม่เฝ้า ${r.sources.length - r.watched}`}
+          Sending <span className="font-mono">{r.sending}</span>/<span className="font-mono">{r.watched}</span> monitored sources
+          {r.sources.length > r.watched && ` · ${r.sources.length - r.watched} not monitored`}
         </span>
         <span className="ml-auto flex items-center gap-3">
-          {r.waiting > 0 && <span className="font-mono text-[13px] font-medium text-warn">รอ SOC {r.waiting}</span>}
+          {r.waiting > 0 && <span className="font-mono text-[13px] font-medium text-warn">{r.waiting} waiting on SOC</span>}
           {onAdd && (
             <Button variant="link" size="inline" className="text-[13px] pointer-coarse:min-h-11" onClick={onAdd}>
-              เพิ่ม source ของลูกค้านี้
+              Add source for this customer
             </Button>
           )}
         </span>
@@ -108,30 +108,30 @@ export function Board({
 
       {/* Five numbers fold to three, then two, by the room the pane has rather than the window. */}
       <dl className="grid flex-none grid-cols-2 gap-px border-b bg-line @[420px]:grid-cols-3 @[860px]:grid-cols-5">
-        <Kpi label="EPS เฉลี่ย" value={fmtEps(sum.avgEps)} note={unfinished ? `นับถึง ${fmtTime(now)} ยังเทียบกับวันอื่นไม่ได้` : epsCompare(sum.avgEps, base)} />
-        <Kpi label="EPS สูงสุด" value={fmtEps(sum.peakEps)} note={`ชั่วโมง ${hourLabel(sum.peakAt)}`} />
-        <Kpi label="event" value={shortNum(sum.events)} note={num(sum.events)} />
-        <Kpi label="ขนาด" value={fmtGb(sum.gb)} unit="GB" note="คิดจากขนาดต่อ event" />
+        <Kpi label="Average EPS" value={fmtEps(sum.avgEps)} note={unfinished ? `Up to ${fmtTime(now)}, not comparable yet` : epsCompare(sum.avgEps, base)} />
+        <Kpi label="Peak EPS" value={fmtEps(sum.peakEps)} note={`At ${hourLabel(sum.peakAt)}`} />
+        <Kpi label="Events" value={shortNum(sum.events)} note={num(sum.events)} />
+        <Kpi label="Size" value={fmtGb(sum.gb)} unit="GB" note="Estimated from size per event" />
         <Kpi
-          label="source ที่ส่ง"
+          label="Sources sending"
           value={`${sent}/${held.length}`}
-          note={unfinished ? 'วันนี้ยังไม่จบ' : sent < held.length ? `ไม่ได้ส่งในวันนั้น ${held.length - sent}` : 'ส่งครบทุกตัวที่เฝ้าในวันนั้น'}
+          note={unfinished ? 'Today is not over' : sent < held.length ? `${held.length - sent} did not send that day` : 'All monitored sources sent that day'}
           wide
         />
       </dl>
 
-      <section className="flex flex-none flex-col gap-1.5 border-b px-4 py-2" aria-label="EPS เฉลี่ยรายวัน 30 วัน">
+      <section className="flex flex-none flex-col gap-1.5 border-b px-4 py-2" aria-label="Daily average EPS, 30 days">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h3 className="text-[13px] leading-5 font-medium">
             {fmtDate(dayStart)}
             <span className="ml-2 font-normal text-ink-2">{dayLabel(dayStart, now)}</span>
           </h3>
           <span className="min-w-0 flex-[1_1_240px] truncate text-xs leading-[18px] text-muted-foreground">
-            วันของ Securonix นับ 07:00 ถึง 06:59 · เส้นประคือเฉลี่ย 30 วัน <span className="font-mono">{fmtEps(base)}</span> EPS · กดแท่งเพื่อเลือกวัน
+            Securonix day runs 07:00 to 06:59 · dashed line is the 30-day average, <span className="font-mono">{fmtEps(base)}</span> EPS · click a bar to pick a day
           </span>
           {day !== null && dayStart !== lastFullDay(now) && (
             <Button variant="link" size="inline" className="ml-auto text-xs pointer-coarse:min-h-11" onClick={() => setDay(null)}>
-              กลับไปวันล่าสุดที่จบแล้ว
+              Back to latest full day
             </Button>
           )}
         </div>
@@ -140,33 +140,33 @@ export function Board({
 
       <div className="flex min-h-[184px] flex-1 flex-col gap-2 p-3 max-md:min-h-[340px] max-md:flex-none">
         <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1">
-          <h3 className="text-[13px] leading-5 font-medium">แผนที่ source รายชั่วโมง</h3>
+          <h3 className="text-[13px] leading-5 font-medium">Hourly source map</h3>
           <span className="mr-auto min-w-0 flex-1 truncate text-xs leading-[18px] text-muted-foreground max-xl:hidden">
             {win === 'day' && !query ? (
               <>
-                รวมทุกแถว <span className="font-mono">{shortNum(map.reduce((a, b) => a + b.total, 0))}</span> event เท่ากับ event ของวันที่เลือก
+                All rows total <span className="font-mono">{shortNum(map.reduce((a, b) => a + b.total, 0))}</span> events, the chosen day's total
               </>
             ) : (
-              'แถวละ source ไล่สีเทียบกับชั่วโมงที่มากที่สุดของแถวนั้น ลายขีดคือยังไม่เคยได้รับ'
+              'One row per source, shaded against its busiest hour · hatched means never received'
             )}
           </span>
           <Segmented
-            label="ช่วงเวลาของแผนที่"
+            label="Map time range"
             className="ml-auto"
             value={win}
             onChange={setWin}
             options={[
-              { id: 'live', label: '24 ชม.ล่าสุด' },
-              { id: 'day', label: unfinished ? 'วันนี้' : fmtDayMonth(dayStart) },
+              { id: 'live', label: 'Last 24 h' },
+              { id: 'day', label: unfinished ? 'Today' : fmtDayMonth(dayStart) },
             ]}
           />
         </div>
         {map.length === 0 ? (
-          <EmptyState title={query ? `ไม่พบ source ที่ตรงกับ “${query}”` : 'ลูกค้ารายนี้ยังไม่มี source ในรายการ'}>
+          <EmptyState title={query ? `No sources match “${query}”` : 'This customer has no sources yet'}>
             {!query && onAdd && (
               <Button variant="outline" size="sm" onClick={onAdd}>
                 <Plus {...ICON_SM} />
-                เพิ่ม source แรก
+                Add first source
               </Button>
             )}
           </EmptyState>
@@ -212,7 +212,7 @@ function DayBars({
   const bars = [...history.map((h) => ({ ...h, partial: false })), { dayStart: today.dayStart, avgEps: today.avgEps, events: today.events, partial: true }];
   const max = Math.max(1, ...bars.map((b) => b.avgEps));
   return (
-    <div className="relative flex h-12 items-end gap-[2px]" role="group" aria-label="เลือกวัน">
+    <div className="relative flex h-12 items-end gap-[2px]" role="group" aria-label="Pick a day">
       {/* The 30-day average, so a chosen day reads against it without a second chart. */}
       <i className="pointer-events-none absolute inset-x-0 z-1 border-t border-dashed border-ink-3" style={{ bottom: `${Math.min(100, (base / max) * 100)}%` }} aria-hidden="true" />
       {bars.map((b) => {
@@ -223,8 +223,8 @@ function DayBars({
             type="button"
             onClick={() => onPick(b.dayStart)}
             aria-current={on ? 'true' : undefined}
-            title={`${fmtDate(b.dayStart)}${b.partial ? ' (ยังไม่จบวัน)' : ''} · EPS เฉลี่ย ${fmtEps(b.avgEps)} · ${num(b.events)} event`}
-            aria-label={`${fmtDate(b.dayStart)}${b.partial ? ' ยังไม่จบวัน' : ''} EPS เฉลี่ย ${fmtEps(b.avgEps)}`}
+            title={`${fmtDate(b.dayStart)}${b.partial ? ' (not finished)' : ''} · average EPS ${fmtEps(b.avgEps)} · ${plural(b.events, 'event')}`}
+            aria-label={`${fmtDate(b.dayStart)}${b.partial ? ', not finished' : ''}, average EPS ${fmtEps(b.avgEps)}`}
             className="group relative flex h-full min-w-0 flex-1 items-end rounded-[2px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
           >
             <i

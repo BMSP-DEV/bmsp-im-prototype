@@ -67,15 +67,15 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
 
   const twin = d.customerId && d.host.trim() ? sources.find((s) => s.id !== base.id && hostKey(s.customerId, s.host) === hostKey(d.customerId, d.host)) : undefined;
   const errors: Partial<Record<keyof Draft, string>> = {
-    customerId: d.customerId ? undefined : 'เลือกลูกค้า',
-    resourceGroup: d.resourceGroup.trim() ? undefined : 'ใส่ resource group ตามที่ Securonix ตั้งชื่อ',
-    host: !d.host.trim() ? 'ใส่ hostname หรือชื่อที่ Securonix เห็น' : twin ? `${customerOf(d.customerId).name} มี ${twin.host} อยู่แล้ว` : undefined,
+    customerId: d.customerId ? undefined : 'Select a customer',
+    resourceGroup: d.resourceGroup.trim() ? undefined : 'Enter the resource group as Securonix names it',
+    host: !d.host.trim() ? 'Enter the hostname or the name Securonix sees' : twin ? `${customerOf(d.customerId).name} already has ${twin.host}` : undefined,
     ip: ipProblem(d.ip) ?? undefined,
-    platform: d.platform.trim() ? undefined : 'ใส่ OS หรือแพลตฟอร์ม',
-    category: d.category ? undefined : 'เลือกประเภท',
-    product: d.product.trim() ? undefined : 'ใส่ชื่อ Log Source',
+    platform: d.platform.trim() ? undefined : 'Enter the OS or platform',
+    category: d.category ? undefined : 'Select a type',
+    product: d.product.trim() ? undefined : 'Enter the log source name',
     threshold: thresholdProblem(d.threshold) ?? undefined,
-    watchNote: !d.watch && !d.watchNote.trim() ? 'ใส่เหตุผลที่ไม่เฝ้า' : undefined,
+    watchNote: !d.watch && !d.watchNote.trim() ? 'Enter a reason for not monitoring' : undefined,
   };
   const bad = Object.values(errors).some(Boolean);
   const err = (k: keyof Draft) => (tried ? errors[k] : undefined);
@@ -109,33 +109,33 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
       editedBy: me.name,
     };
     const undo = saveSources([out]);
-    toast(isNew ? `เพิ่ม ${out.host} ให้ ${customerOf(out.customerId).name} แล้ว รอ log แรก` : `บันทึก ${out.host} แล้ว`, undo);
+    toast(isNew ? `Added ${out.host} for ${customerOf(out.customerId).name}. Waiting for the first log.` : `Saved ${out.host}.`, undo);
     onSaved(out.id);
     onClose();
   };
 
   return (
     <Sheet
-      title={isNew ? 'เพิ่ม Log Source' : `แก้ ${base.host}`}
+      title={isNew ? 'Add log source' : `Edit ${base.host}`}
       onClose={onClose}
       dirty={dirty}
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <p className={cn('mr-auto min-w-0 flex-[1_1_200px] text-[13px] leading-5', tried && bad ? 'text-bad' : 'text-ink-2')} aria-live="polite">
-            {tried && bad ? 'ยังมีช่องที่ต้องแก้' : isNew ? 'เริ่มเป็น ยังไม่เคยได้รับ จนกว่า log แรกจะมา' : 'เลิกทำได้จากแถบแจ้งผลด้านล่าง'}
+            {tried && bad ? 'Some fields need fixing.' : isNew ? 'Starts as Never received until the first log arrives.' : 'Undo from the toast below.'}
           </p>
           <Button variant="ghost" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
-          <Button onClick={save}>{isNew ? 'เพิ่ม' : 'บันทึก'}</Button>
+          <Button onClick={save}>{isNew ? 'Add' : 'Save'}</Button>
         </div>
       }
     >
       <FieldGroup className="gap-5 pt-4">
-        <Field label="ลูกค้า" hint={err('customerId') && <span className={ERR}>{err('customerId')}</span>}>
+        <Field label="Customer" hint={err('customerId') && <span className={ERR}>{err('customerId')}</span>}>
           <NativeSelect wrapperClassName="w-full" value={d.customerId} aria-invalid={!!err('customerId')} onChange={(e) => set({ customerId: e.target.value })}>
             <option value="" disabled>
-              เลือกลูกค้า
+              Select customer
             </option>
             {inView.map((c) => (
               <option key={c.id} value={c.id}>
@@ -145,18 +145,18 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
           </NativeSelect>
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Host" hint={err('host') ? <span className={ERR}>{err('host')}</span> : 'ชื่อเดียวกับที่ Securonix รายงาน'}>
+          <Field label="Host" hint={err('host') ? <span className={ERR}>{err('host')}</span> : 'The name Securonix reports'}>
             <Input className="font-mono" value={d.host} aria-invalid={!!err('host')} autoComplete="off" spellCheck={false} onChange={(e) => set({ host: e.target.value })} />
           </Field>
-          <Field label="IP (ถ้ามี)" hint={err('ip') && <span className={ERR}>{err('ip')}</span>}>
+          <Field label="IP (optional)" hint={err('ip') && <span className={ERR}>{err('ip')}</span>}>
             <Input className="font-mono" value={d.ip} aria-invalid={!!err('ip')} inputMode="decimal" autoComplete="off" onChange={(e) => set({ ip: e.target.value })} />
           </Field>
         </div>
-        <Field label="Resource group" hint={err('resourceGroup') ? <span className={ERR}>{err('resourceGroup')}</span> : 'ตามที่ Securonix ตั้งชื่อ ใช้ผูก alert กับลูกค้า'}>
+        <Field label="Resource group" hint={err('resourceGroup') ? <span className={ERR}>{err('resourceGroup')}</span> : 'As Securonix names it. Used to match alerts to the customer.'}>
           <Input className="font-mono" value={d.resourceGroup} aria-invalid={!!err('resourceGroup')} autoComplete="off" spellCheck={false} onChange={(e) => set({ resourceGroup: e.target.value })} />
         </Field>
         {groups.length > 0 && (
-          <div className="-mt-3 flex flex-wrap gap-1.5" role="group" aria-label="resource group ของลูกค้านี้">
+          <div className="-mt-3 flex flex-wrap gap-1.5" role="group" aria-label="This customer's resource groups">
             {groups.map((g) => (
               <Button key={g} variant="outline" size="xs" aria-pressed={d.resourceGroup === g} className={cn('font-mono pointer-coarse:h-11', d.resourceGroup === g && ON)} onClick={() => set({ resourceGroup: g })}>
                 {g}
@@ -165,13 +165,13 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
           </div>
         )}
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="OS หรือแพลตฟอร์ม" hint={err('platform') && <span className={ERR}>{err('platform')}</span>}>
-            <Input value={d.platform} aria-invalid={!!err('platform')} placeholder="เช่น PAN-OS 11.1" onChange={(e) => set({ platform: e.target.value })} />
+          <Field label="OS or platform" hint={err('platform') && <span className={ERR}>{err('platform')}</span>}>
+            <Input value={d.platform} aria-invalid={!!err('platform')} placeholder="e.g. PAN-OS 11.1" onChange={(e) => set({ platform: e.target.value })} />
           </Field>
-          <Field label="ประเภท" hint={err('category') && <span className={ERR}>{err('category')}</span>}>
+          <Field label="Type" hint={err('category') && <span className={ERR}>{err('category')}</span>}>
             <NativeSelect wrapperClassName="w-full" value={d.category} aria-invalid={!!err('category')} onChange={(e) => set({ category: e.target.value as SourceCategory })}>
               <option value="" disabled>
-                เลือกประเภท
+                Select type
               </option>
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -182,26 +182,26 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
           </Field>
         </div>
         <Field
-          label="Log Source name"
-          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">ชื่อใหม่ template rule ที่จับตามชื่อจะยังไม่รู้จัก ตรวจตัวสะกด</span> : 'ใช้ชื่อเดียวกับ template rule เช่น Palo Alto, FortiGate'}
+          label="Log source name"
+          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">New name. Template rules that match on name will not know it yet. Check the spelling.</span> : 'Use the template rule name, e.g. Palo Alto, FortiGate'}
         >
           <Input list="src-products" value={d.product} aria-invalid={!!err('product')} autoComplete="off" onChange={(e) => set({ product: e.target.value })} />
         </Field>
         <ProductList id="src-products" />
         <Field
-          label="เกณฑ์หยุดส่งของ source นี้ (ชม.)"
-          hint={err('threshold') ? <span className={ERR}>{err('threshold')}</span> : ownThreshold ? `เว้นว่างเพื่อใช้ค่าเริ่มต้น ตอนนี้ ${silenceH} ชม. · ใส่เองเมื่อส่งเป็นรอบ เช่น วันละครั้งใส่ 26` : d.threshold ? undefined : `ใช้ค่าเริ่มต้น ตอนนี้ ${silenceH} ชม.`}
+          label="Offline after, this source only (h)"
+          hint={err('threshold') ? <span className={ERR}>{err('threshold')}</span> : ownThreshold ? `Leave blank for the default, now ${silenceH} h · set it for batch senders, e.g. 26 for once a day` : d.threshold ? undefined : `Uses the default, now ${silenceH} h`}
         >
-          <Input className="max-w-40 font-mono" value={d.threshold} disabled={!ownThreshold} aria-invalid={!!err('threshold')} inputMode="numeric" placeholder={`ค่าเริ่มต้น ${silenceH}`} onChange={(e) => set({ threshold: e.target.value })} />
+          <Input className="max-w-40 font-mono" value={d.threshold} disabled={!ownThreshold} aria-invalid={!!err('threshold')} inputMode="numeric" placeholder={`Default ${silenceH}`} onChange={(e) => set({ threshold: e.target.value })} />
         </Field>
         <div className="flex flex-col gap-2 border-t pt-5">
           <label className="inline-flex items-center gap-3 text-sm pointer-coarse:min-h-11">
             <Switch checked={d.watch} onCheckedChange={(on) => set({ watch: on })} />
-            {d.watch ? 'เฝ้าอยู่ นับและเตือนเมื่อหยุดส่ง' : 'ไม่เฝ้า เก็บไว้ในรายการแต่ไม่นับ'}
+            {d.watch ? 'Monitored: counted and alerted on when offline' : 'Not monitored: kept in the list but not counted'}
           </label>
           {!d.watch && (
-            <Field label="เหตุผลที่ไม่เฝ้า" hint={err('watchNote') && <span className={ERR}>{err('watchNote')}</span>}>
-              <Textarea rows={2} value={d.watchNote} aria-invalid={!!err('watchNote')} placeholder="เช่น ปลดระวาง หรือปิดซ่อมถึงวันศุกร์" onChange={(e) => set({ watchNote: e.target.value })} />
+            <Field label="Reason for not monitoring" hint={err('watchNote') && <span className={ERR}>{err('watchNote')}</span>}>
+              <Textarea rows={2} value={d.watchNote} aria-invalid={!!err('watchNote')} placeholder="e.g. Retired, or down for repair until Friday" onChange={(e) => set({ watchNote: e.target.value })} />
             </Field>
           )}
         </div>

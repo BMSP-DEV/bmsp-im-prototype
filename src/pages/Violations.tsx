@@ -12,6 +12,7 @@ import {
   isUnactioned,
   lettersOff,
   useMemory,
+  plural,
   useNow,
   VIOLATION_SEVERITY_LABEL,
   VIOLATION_SEVERITY_ORDER,
@@ -38,14 +39,14 @@ import { Textarea } from '@/components/ui/textarea';
 
 type View = 'pending' | 'high' | 'stale' | 'acked' | 'case' | 'all';
 
-/* `tiny` is for the 320px queue of a laptop window, where six names do not fit; the full name stays in the hover text. */
+/* `tiny` is for the desktop queue (320-440px), where six full names do not fit; the full name stays in the hover text. */
 const VIEWS: { id: View; label: string; short: string; tiny: string }[] = [
-  { id: 'pending', label: 'รอคัดกรอง', short: 'รอคัดกรอง', tiny: 'รอ' },
-  { id: 'high', label: 'เสี่ยงสูง: วิกฤตและสูงที่รอคัดกรอง', short: 'เสี่ยงสูง', tiny: 'เสี่ยงสูง' },
-  { id: 'stale', label: 'วิกฤตและสูงที่ค้างเกิน 8 ชม.', short: 'ค้างเกิน 8 ชม.', tiny: 'ค้าง' },
-  { id: 'acked', label: 'Ack แล้ว', short: 'Ack แล้ว', tiny: 'Ack' },
-  { id: 'case', label: 'เปิดเคสแล้ว', short: 'เปิดเคสแล้ว', tiny: 'เคส' },
-  { id: 'all', label: 'ทั้งหมด', short: 'ทั้งหมด', tiny: 'ทั้งหมด' },
+  { id: 'pending', label: 'To triage', short: 'To triage', tiny: 'Triage' },
+  { id: 'high', label: 'High risk: critical and high waiting for triage', short: 'High risk', tiny: 'High' },
+  { id: 'stale', label: 'Critical and high unactioned for 8 h+', short: '8 h+', tiny: '8 h+' },
+  { id: 'acked', label: 'Acked', short: 'Acked', tiny: 'Acked' },
+  { id: 'case', label: 'Incident opened', short: 'Opened', tiny: 'Opened' },
+  { id: 'all', label: 'All', short: 'All', tiny: 'All' },
 ];
 
 const SOURCES: ViolationSource[] = ['Securonix', 'AlienVault'];
@@ -159,7 +160,7 @@ export function ViolationsPage() {
     leave(groups);
     const undo = ackViolations(ids, note);
     setPicked([]);
-    toast(`Ack ${ids.length} เหตุการณ์แล้ว`, undo);
+    toast(`Acked ${plural(ids.length, 'event')}`, undo);
   };
 
   const openCase = (groups: ViolationGroup[]) => {
@@ -171,14 +172,14 @@ export function ViolationsPage() {
     const { caseId, undo } = opened;
     setPicked([]);
     sonner.dismiss();
-    sonner.success(`เปิดเคส ${caseId} จาก ${ids.length} เหตุการณ์แล้ว`, {
+    sonner.success(`Opened incident ${caseId} from ${plural(ids.length, 'event')}`, {
       duration: 8000,
       description: (
         <a href={`#/case/${caseId}`} className="font-medium text-brand underline-offset-4 hover:underline">
-          ไปที่เคส {caseId}
+          Go to incident {caseId}
         </a>
       ),
-      action: { label: 'เลิกทำ', onClick: undo },
+      action: { label: 'Undo', onClick: undo },
     });
   };
 
@@ -194,7 +195,7 @@ export function ViolationsPage() {
     <>
       <PageBar title="Violations" />
       <div className={cn('work', phoneDetail && 'has-case')}>
-        <Card variant="pane" role="region" aria-label="คิว violation" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
+        <Card variant="pane" role="region" aria-label="Violation queue" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
           <h2 className="visually-hidden">{VIEWS.find((v) => v.id === view)?.label}</h2>
           <TabsRoot
             value={view}
@@ -204,7 +205,7 @@ export function ViolationsPage() {
             }}
             className="flex-none gap-0"
           >
-            <TabsList variant="line" aria-label="มุมมอง" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto max-[1100px]:pl-[11px]">
+            <TabsList variant="line" aria-label="View" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto max-[1100px]:pl-[11px]">
               {VIEWS.map((v) => {
                 const count = groupsOf(v.id).length;
                 const tone = count > 0 && v.id === 'stale' ? 'text-bad' : count > 0 && v.id === 'high' ? 'text-warn' : 'text-foreground';
@@ -214,40 +215,40 @@ export function ViolationsPage() {
                     value={v.id}
                     id={`vio-view-${v.id}`}
                     aria-controls="vio-panel"
-                    title={`${v.label}: ${count} กลุ่ม`}
+                    title={`${v.label}: ${plural(count, 'group')}`}
                     className="h-auto min-w-0 flex-[1_1_auto] flex-col items-start justify-start gap-0.5 rounded-none px-2 pt-2.5 pb-[9px] text-left font-normal text-ink-2 after:bg-foreground data-[state=active]:font-medium group-data-[orientation=horizontal]/tabs:after:inset-x-2 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] max-[1100px]:px-[5px] max-[1100px]:group-data-[orientation=horizontal]/tabs:after:inset-x-[5px]"
                   >
                     <b className={cn('font-mono text-xl leading-6 font-medium', tone)}>{count}</b>
-                    <span className="max-w-full truncate text-xs leading-4 max-[1100px]:md:hidden">{v.short}</span>
-                    <span className="hidden max-w-full truncate text-xs leading-4 max-[1100px]:md:inline">{v.tiny}</span>
+                    <span className="max-w-full truncate text-xs leading-4 md:hidden">{v.short}</span>
+                    <span className="hidden max-w-full truncate text-xs leading-4 md:inline">{v.tiny}</span>
                   </TabsTrigger>
                 );
               })}
             </TabsList>
           </TabsRoot>
 
-          <div className="flex flex-none flex-col gap-2 border-b px-4 py-2" role="group" aria-label="ตัวกรองคิว">
+          <div className="flex flex-none flex-col gap-2 border-b px-4 py-2" role="group" aria-label="Queue filters">
             <label className="sr-only" htmlFor="vio-text">
-              ค้นหา violation
+              Search violations
             </label>
             <InputGroup className="h-8 pointer-coarse:min-h-11">
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
-              <InputGroupInput id="vio-text" placeholder="ค้นหา Policy, Threat, Tenant, Event ID, Account, IP" value={text} onChange={(e) => setText(e.target.value)} />
+              <InputGroupInput id="vio-text" placeholder="Search policy, threat, tenant, event ID, account, IP" value={text} onChange={(e) => setText(e.target.value)} />
             </InputGroup>
             <div className="flex items-center gap-2">
               {inView.length > 1 && (
                 <MultiMenu
-                  label="ลูกค้า"
+                  label="Customer"
                   named
                   menuClassName="w-80"
-                  title={`ลูกค้าที่ดูในคิว: ${pickedCustomers.length ? inView.filter((c) => pickedCustomers.includes(c.id)).map((c) => c.name).join(', ') : 'ทุกราย'}`}
+                  title={`Customers in the queue: ${pickedCustomers.length ? inView.filter((c) => pickedCustomers.includes(c.id)).map((c) => c.name).join(', ') : 'All customers'}`}
                   head={
                     <DropdownMenuLabel inset className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                      <span className="flex-1">ดูเฉพาะลูกค้า</span>
-                      <span className="w-14 flex-none text-right">เสี่ยงสูง</span>
-                      <span className="w-14 flex-none text-right">รอคัดกรอง</span>
+                      <span className="flex-1">Show only</span>
+                      <span className="w-14 flex-none text-right">High risk</span>
+                      <span className="w-14 flex-none text-right">To triage</span>
                     </DropdownMenuLabel>
                   }
                   selected={pickedCustomers}
@@ -269,56 +270,56 @@ export function ViolationsPage() {
                 />
               )}
               <MultiMenu
-                label="ระดับ"
-                title={`ระดับที่ดู: ${severities.length ? VIOLATION_SEVERITY_ORDER.filter((s) => severities.includes(s)).map((s) => VIOLATION_SEVERITY_LABEL[s]).join(', ') : 'ทุกระดับ'}`}
+                label="Severity"
+                title={`Severities shown: ${severities.length ? VIOLATION_SEVERITY_ORDER.filter((s) => severities.includes(s)).map((s) => VIOLATION_SEVERITY_LABEL[s]).join(', ') : 'All severities'}`}
                 selected={severities}
                 onChange={setSeverities}
                 options={VIOLATION_SEVERITY_ORDER.map((s) => ({ value: s, label: <VSev severity={s} className="font-normal" /> }))}
               />
-              <MultiMenu label="แหล่ง" title={`แหล่งที่ดู: ${sources.length ? sources.join(', ') : 'ทุกแหล่ง'}`} selected={sources} onChange={setSources} options={SOURCES.map((s) => ({ value: s, label: s }))} />
+              <MultiMenu label="Source" title={`Sources shown: ${sources.length ? sources.join(', ') : 'All sources'}`} selected={sources} onChange={setSources} options={SOURCES.map((s) => ({ value: s, label: s }))} />
               {filtered && (
-                <Button variant="link" size="inline" className="ml-1 flex-none" aria-label="ล้างตัวกรอง" title="ล้างตัวกรอง" onClick={clearFilters}>
-                  ล้าง
+                <Button variant="link" size="inline" className="ml-1 flex-none" aria-label="Clear filters" title="Clear filters" onClick={clearFilters}>
+                  Clear
                 </Button>
               )}
             </div>
           </div>
 
           {canEdit && pickedGroups.length > 0 && (
-            <div className="flex flex-none flex-wrap items-center gap-1.5 border-b bg-surface-2 px-4 py-2" role="group" aria-label="รายการที่เลือก">
+            <div className="flex flex-none flex-wrap items-center gap-1.5 border-b bg-surface-2 px-4 py-2" role="group" aria-label="Selection">
               <span className="mr-auto text-[13px]">
-                เลือก <span className="font-mono">{pickedGroups.length}</span> กลุ่ม · <span className="font-mono">{pickedHere.length}</span> เหตุการณ์
+                <span className="font-mono">{pickedGroups.length}</span> {pickedGroups.length === 1 ? 'group' : 'groups'} selected · <span className="font-mono">{pickedHere.length}</span> {pickedHere.length === 1 ? 'event' : 'events'}
               </span>
               <AckButton count={pickedPending} size="sm" variant="outline" onAck={(note) => ack(pickedGroups, note)} />
               <Button
                 variant="outline"
                 size="sm"
                 disabled={pickedCustomerSet.size !== 1 || pickedHere.every((v) => v.caseId)}
-                title={pickedCustomerSet.size > 1 ? 'เปิดเป็นเคสเดียวได้เฉพาะลูกค้ารายเดียวกัน' : 'รวมที่เลือกเป็นเคสเดียว'}
+                title={pickedCustomerSet.size > 1 ? 'One incident can cover only one customer' : 'Combine the selection into one incident'}
                 onClick={() => openCase(pickedGroups)}
               >
                 <FolderPlus {...ICON_SM} />
-                เปิดเคส
+                Open incident
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setPicked([])}>
-                ล้าง
+                Clear
               </Button>
-              {pickedCustomerSet.size > 1 && <p className="w-full text-xs text-muted-foreground">เลือกไว้ {pickedCustomerSet.size} ลูกค้า เปิดเคสได้ทีละลูกค้า</p>}
+              {pickedCustomerSet.size > 1 && <p className="w-full text-xs text-muted-foreground">{pickedCustomerSet.size} customers selected. Open incidents one customer at a time.</p>}
             </div>
           )}
 
           {incoming.length > 0 && (
             <button type="button" onClick={take} className="flex flex-none items-center gap-2 border-b bg-brand-wash px-4 py-2 text-left text-[13px] font-medium text-brand hover:underline pointer-coarse:min-h-11">
               <span>
-                มี <span className="font-mono">{incoming.length}</span> เหตุการณ์ใหม่
+                <span className="font-mono">{incoming.length}</span> new {incoming.length === 1 ? 'event' : 'events'}
                 {incomingHigh > 0 && (
                   <>
                     {' '}
-                    · วิกฤตหรือสูง <span className="font-mono">{incomingHigh}</span>
+                    · critical or high <span className="font-mono">{incomingHigh}</span>
                   </>
                 )}
               </span>
-              <span className="ml-auto font-normal">แสดง</span>
+              <span className="ml-auto font-normal">Show</span>
             </button>
           )}
 
@@ -350,10 +351,10 @@ export function ViolationsPage() {
               ))}
             </ul>
             {rows.length === 0 && (
-              <EmptyState title={view === 'pending' || view === 'high' || view === 'stale' ? 'ไม่มีรายการรอคัดกรองในมุมมองนี้' : 'ไม่มีรายการในมุมมองนี้'}>
+              <EmptyState title={view === 'pending' || view === 'high' || view === 'stale' ? 'Nothing to triage in this view' : 'Nothing in this view'}>
                 {filtered && (
                   <Button variant="link" size="inline" onClick={clearFilters}>
-                    ล้างตัวกรอง
+                    Clear filters
                   </Button>
                 )}
               </EmptyState>
@@ -363,21 +364,21 @@ export function ViolationsPage() {
           <footer className="queue-foot">
             <span>
               <Keycap>J</Keycap>
-              <Keycap>K</Keycap> เลื่อน
+              <Keycap>K</Keycap> move
             </span>
             {canEdit && (
               <span>
-                <Keycap>X</Keycap> เลือก
+                <Keycap>X</Keycap> select
               </span>
             )}
           </footer>
         </Card>
 
-        <section className="case-pane" aria-label="รายละเอียด violation">
+        <section className="case-pane" aria-label="Violation details">
           {current ? (
             <Detail key={current.key} group={current} now={now} canAct={canEdit} onBack={() => setPhoneDetail(false)} onAck={(note) => ack([current], note)} onOpenCase={() => openCase([current])} />
           ) : (
-            <EmptyState title="เลือกรายการจากคิวเพื่อเริ่มคัดกรอง" />
+            <EmptyState title="Pick an item from the queue to start triage" />
           )}
         </section>
       </div>
@@ -385,12 +386,8 @@ export function ViolationsPage() {
   );
 }
 
-/* "5 นาทีที่แล้ว", but "8 ชม. ที่แล้ว": an abbreviation keeps its space. */
-const ago = (ms: number) => {
-  if (ms < 60_000) return 'เมื่อครู่';
-  const age = fmtAge(ms);
-  return `${age}${age.endsWith('.') ? ' ' : ''}ที่แล้ว`;
-};
+/* "5 min ago", or "just now" under a minute. */
+const ago = (ms: number) => (ms < 60_000 ? 'just now' : `${fmtAge(ms)} ago`);
 
 function GroupCard({
   group,
@@ -419,13 +416,13 @@ function GroupCard({
         {/* The box sits above the stretched card link, with a 44px tap area on touch screens. */}
         {onPick && (
           <label className="relative z-[1] -m-1.5 flex h-fit flex-none cursor-pointer p-1.5 pointer-coarse:-m-3.5 pointer-coarse:p-3.5">
-            <Checkbox className="mt-0.5" checked={picked} onCheckedChange={onPick} aria-label={`เลือก ${head.policy} ${customer}`} />
+            <Checkbox className="mt-0.5" checked={picked} onCheckedChange={onPick} aria-label={`Select ${head.policy}, ${customer}`} />
           </label>
         )}
         <div className="min-w-0 flex-1">
           <div className="qi-top">
             <span className={cn('flex-none text-[13px] leading-5 font-medium', stale ? 'text-bad' : 'text-ink-2')}>
-              {stale ? `ค้าง ${fmtAge(now - group.first)}` : `ล่าสุด ${ago(now - group.last)}`}
+              {stale ? `Unactioned ${fmtAge(now - group.first)}` : `Latest ${ago(now - group.last)}`}
             </span>
             <span className="qi-customer" title={customer}>
               {customer}
@@ -441,8 +438,8 @@ function GroupCard({
               {head.threat} · {head.source}
             </span>
             {items.length > 1 && (
-              <span className="flex-none text-ink-2" title={`${items.length} เหตุการณ์ ตั้งแต่ ${fmtTime(group.first)} ถึง ${fmtTime(group.last)}`}>
-                <span className="font-mono">{items.length}</span> ครั้ง
+              <span className="flex-none text-ink-2" title={`${plural(items.length, 'event')} from ${fmtTime(group.first)} to ${fmtTime(group.last)}`}>
+                <span className="font-mono">{items.length}</span> times
               </span>
             )}
           </div>
@@ -462,13 +459,13 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
   const state = violationState(head);
   const pendingCount = items.filter((v) => violationState(v) === 'pending').length;
   const customer = customerOf(head.customerId);
-  const span = items.length > 1 ? `${fmtDetected(group.first, now)} ถึง ${fmtTime(group.last)}` : fmtDetected(head.at, now);
+  const span = items.length > 1 ? `${fmtDetected(group.first, now)} to ${fmtTime(group.last)}` : fmtDetected(head.at, now);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex" onClick={onBack}>
         <ArrowLeft {...ICON} />
-        กลับไปคิว
+        Back to queue
       </Button>
       <header className="flex flex-none flex-wrap items-start gap-x-6 gap-y-3 border-b px-4 py-3">
         <div className="min-w-0 flex-[1_1_340px]">
@@ -479,7 +476,7 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
             <span>
               {items.length > 1 && (
                 <>
-                  <span className="font-mono">{items.length}</span> เหตุการณ์ ·{' '}
+                  <span className="font-mono">{items.length}</span> events ·{' '}
                 </>
               )}
               <span className="font-mono">{span}</span>
@@ -495,7 +492,7 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
           {state === 'case' && head.caseId ? (
             caseLink && <Button asChild>
               <a href={`#/case/${head.caseId}`}>
-                ไปที่เคส <span className="font-mono">{head.caseId}</span>
+                Go to incident <span className="font-mono">{head.caseId}</span>
                 <ArrowRight {...ICON_SM} />
               </a>
             </Button>
@@ -504,7 +501,7 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
               {state === 'pending' && <AckButton count={pendingCount} variant="outline" onAck={onAck} />}
               <Button variant={state === 'pending' ? 'default' : 'outline'} onClick={onOpenCase}>
                 <FolderPlus {...ICON_SM} />
-                เปิดเคส
+                Open incident
               </Button>
             </>
           )}
@@ -515,17 +512,17 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
         <DayStrip group={group} member={member} now={now} />
         {head.ack && (
-          <Section title="Ack แล้ว">
+          <Section title="Acked">
             <p className="text-[13px] leading-5 text-ink-2">
-              โดย <span className="text-foreground">{head.ack.by}</span> · <span className="font-mono">{fmtDateTime(head.ack.at)}</span>
+              By <span className="text-foreground">{head.ack.by}</span> · <span className="font-mono">{fmtDateTime(head.ack.at)}</span>
             </p>
-            <p className="mt-1 text-sm leading-[22px]">{head.ack.note || <span className="text-muted-foreground">ไม่มีบันทึก</span>}</p>
+            <p className="mt-1 text-sm leading-[22px]">{head.ack.note || <span className="text-muted-foreground">No note</span>}</p>
           </Section>
         )}
         {head.caseId && (
-          <Section title="เคสที่เชื่อมอยู่">
+          <Section title="Linked incident">
             <p className="text-sm">
-              ทุกเหตุการณ์ในกลุ่มนี้อยู่ในเคส{' '}
+              Every event in this group is in incident{' '}
               <a href={`#/case/${head.caseId}`} className="font-mono text-brand underline-offset-4 hover:underline">
                 {head.caseId}
               </a>
@@ -533,22 +530,22 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
           </Section>
         )}
 
-        <Section title={items.length > 1 ? 'ภาพรวมของเหตุการณ์ที่เลือก' : 'ภาพรวม'} aside={items.length > 1 ? <span className="font-mono">{member.id}</span> : undefined}>
+        <Section title={items.length > 1 ? 'Selected event overview' : 'Overview'} aside={items.length > 1 ? <span className="font-mono">{member.id}</span> : undefined}>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 @[620px]:grid-cols-3">
             <Fact label="Event ID" mono>
               {member.id}
             </Fact>
-            <Fact label="ลูกค้า">{customer.name}</Fact>
+            <Fact label="Customer">{customer.name}</Fact>
             <Fact label="Tenant" mono>
               {member.tenant}
             </Fact>
             <Fact label="Resource group" mono>
               {member.resourceGroup}
             </Fact>
-            <Fact label="ระดับ">
+            <Fact label="Severity">
               <VSev severity={member.severity} />
             </Fact>
-            <Fact label="เวลา" mono>
+            <Fact label="Time" mono>
               {fmtDateTime(member.at)}
             </Fact>
             <Fact label="Policy" wide>
@@ -567,17 +564,17 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
             <Fact label="Device action" mono>
               {member.deviceAction}
             </Fact>
-            <Fact label="แหล่ง">{member.source}</Fact>
+            <Fact label="Source">{member.source}</Fact>
           </dl>
         </Section>
 
         {items.length > 1 && (
-          <Section title="เหตุการณ์ในกลุ่ม" aside={<span className="font-mono">{items.length}</span>} flush>
+          <Section title="Events in group" aside={<span className="font-mono">{items.length}</span>} flush>
             <div className="overflow-x-auto">
             <table className="w-full text-[13px] leading-5">
               <thead className="text-xs text-muted-foreground">
                 <tr className="h-8 border-b text-left">
-                  <th className="pl-4 font-medium">เวลา</th>
+                  <th className="pl-4 font-medium">Time</th>
                   <th className="px-2 font-medium">Event ID</th>
                   <th className="px-2 font-medium @max-[560px]:hidden">Account</th>
                   <th className="px-2 font-medium">Source → Destination</th>
@@ -593,8 +590,8 @@ function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: Viol
                     className={cn('h-9 cursor-pointer border-b last:border-b-0 hover:bg-surface-2 pointer-coarse:h-11', v.id === member.id && 'bg-surface-2')}
                   >
                     <td className="pl-4 whitespace-nowrap">
-                      <button type="button" className="text-left outline-none focus-visible:underline" onClick={() => setMemberId(v.id)} aria-label={`ดูเหตุการณ์ ${v.id}`}>
-                        {v.id === member.id && <span className="sr-only">กำลังดู </span>}
+                      <button type="button" className="text-left outline-none focus-visible:underline" onClick={() => setMemberId(v.id)} aria-label={`View event ${v.id}`}>
+                        {v.id === member.id && <span className="sr-only">Viewing </span>}
                         {fmtTime(v.at, true)}
                       </button>
                     </td>
@@ -654,11 +651,11 @@ function DayStrip({ group, member, now }: { group: ViolationGroup; member: Viola
     if (new Date(t).getHours() % 6 === 0 && p > 0.04 && p < 0.9) marks.push({ p, label: fmtTime(t) });
   }
   const summary =
-    group.items.length === 1 ? `กลุ่มนี้ 1 ครั้ง เมื่อ ${fmtTime(group.last)}` : `กลุ่มนี้ ${group.items.length} ครั้ง ระหว่าง ${fmtTime(group.first)} ถึง ${fmtTime(group.last)}`;
-  const label = `24 ชม. ล่าสุดของ Policy นี้ที่ลูกค้ารายนี้: ${summary}${others ? ` และครั้งอื่นอีก ${others} ครั้ง` : ''}`;
+    group.items.length === 1 ? `this group once, at ${fmtTime(group.last)}` : `this group ${group.items.length} times, ${fmtTime(group.first)} to ${fmtTime(group.last)}`;
+  const label = `Last 24 h of this policy at this customer: ${summary}${others ? `, plus ${others} other ${others === 1 ? 'time' : 'times'}` : ''}`;
 
   return (
-    <Section title="24 ชม. ล่าสุด" aside={others ? `Policy นี้ของลูกค้ารายนี้ ${lane.length} ครั้ง · ครั้งอื่น ${others} ครั้ง` : `Policy นี้ของลูกค้ารายนี้ ${lane.length} ครั้ง`}>
+    <Section title="Last 24 h" aside={others ? `This policy at this customer ${lane.length} times · ${others} other` : `This policy at this customer ${lane.length === 1 ? 'once' : `${lane.length} times`}`}>
       <div className="relative h-8" role="img" aria-label={label} title={label}>
         <i className="absolute inset-x-0 top-1/2 h-px bg-line" />
         {marks.map((m) => (
@@ -687,7 +684,7 @@ function DayStrip({ group, member, now }: { group: ViolationGroup; member: Viola
             {m.label}
           </span>
         ))}
-        <span className="absolute right-0 font-sans">ตอนนี้</span>
+        <span className="absolute right-0 font-sans">now</span>
       </div>
     </Section>
   );
@@ -721,7 +718,7 @@ function AckButton({ count, onAck, variant, size }: { count: number; onAck: (not
       align="right"
       width={320}
       trigger={
-        <Button variant={variant} size={size} disabled={count === 0} title={count === 0 ? 'ไม่มีรายการที่รอคัดกรองในที่เลือก' : undefined}>
+        <Button variant={variant} size={size} disabled={count === 0} title={count === 0 ? 'Nothing in the selection waits for triage' : undefined}>
           <Check {...ICON_SM} />
           Ack
         </Button>
@@ -753,7 +750,7 @@ function AckForm({ count, onCancel, onSubmit }: { count: number; onCancel: () =>
       }}
     >
       <label htmlFor={id} className="text-[13px] leading-5 font-medium text-ink-2">
-        เหตุผลที่ไม่ต้องเปิดเคส <span className="font-normal text-muted-foreground">(ไม่บังคับ)</span>
+        Why no incident is needed <span className="font-normal text-muted-foreground">(optional)</span>
       </label>
       <Textarea
         id={id}
@@ -766,14 +763,14 @@ function AckForm({ count, onCancel, onSubmit }: { count: number; onCancel: () =>
         }}
       />
       <p className="text-xs leading-[18px] text-muted-foreground">
-        Ack <span className="font-mono">{count}</span> เหตุการณ์ เลิกทำได้จากแถบแจ้งผลด้านล่าง
+        Acks <span className="font-mono">{count}</span> {count === 1 ? 'event' : 'events'}. Undo from the notice below.
       </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          ยกเลิก
+          Cancel
         </Button>
         <Button type="submit" size="sm">
-          Ack <span className="font-mono">{count}</span> เหตุการณ์
+          Ack <span className="font-mono">{count}</span> {count === 1 ? 'event' : 'events'}
         </Button>
       </div>
     </form>

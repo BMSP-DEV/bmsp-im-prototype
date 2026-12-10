@@ -46,15 +46,15 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex" onClick={onBack}>
         <ArrowLeft {...ICON} />
-        กลับไปคิว
+        Back to queue
       </Button>
       <header className="flex flex-none flex-wrap items-start gap-x-6 gap-y-3 border-b px-4 py-3">
         <div className="min-w-0 flex-[1_1_320px]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-ink-2">
-            {busy ? <Pill tone="blue">กำลังรัน</Pill> : <Pill tone={HEALTH_TONE[s.health]}>{CHANNEL_HEALTH_LABEL[s.health]}</Pill>}
+            {busy ? <Pill tone="blue">Running</Pill> : <Pill tone={HEALTH_TONE[s.health]}>{CHANNEL_HEALTH_LABEL[s.health]}</Pill>}
             <span>{CHANNEL_SOURCE_LABEL[ch.source]}</span>
             <span>
-              รอบละ <span className="font-mono">{ch.everyMin}</span> นาที
+              Every <span className="font-mono">{ch.everyMin}</span> min
             </span>
           </div>
           <h2 className="mt-1.5 text-[22px] leading-8 text-pretty">{ch.name}</h2>
@@ -63,18 +63,18 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
         <div className="flex flex-none flex-wrap items-center gap-2 max-md:w-full">
           <label className="mr-1 inline-flex items-center gap-2 text-[13px] text-ink-2 pointer-coarse:min-h-11">
             <Switch checked={ch.enabled} disabled={!toggle} onCheckedChange={toggle} />
-            {ch.enabled ? 'เปิดอยู่' : 'ปิดอยู่'}
+            {ch.enabled ? 'On' : 'Off'}
           </label>
           {ch.enabled && run && (
             <Button variant={primary === 'run' ? 'default' : 'outline'} disabled={busy} onClick={run} className="max-md:flex-1">
               <Play {...ICON_SM} />
-              {busy ? 'กำลังรัน…' : 'รันตอนนี้'}
+              {busy ? 'Running…' : 'Run now'}
             </Button>
           )}
           {renewKey && !keyOpen && (
             <Button variant={primary === 'key' ? 'default' : 'outline'} onClick={openKey} className="max-md:flex-1">
               <KeyRound {...ICON_SM} />
-              ใส่ key ใหม่
+              Enter new key
             </Button>
           )}
         </div>
@@ -86,7 +86,7 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
           {ch.error && (
             <div>
               <p className={cn(NOTE, 'mb-1')}>
-                คำตอบของเซิร์ฟเวอร์ รอบล่าสุด <span className="font-mono">{fmtTime(ch.lastRunAt)}</span>
+                Server response, last run <span className="font-mono">{fmtTime(ch.lastRunAt)}</span>
               </p>
               <pre className="font-mono text-xs leading-5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{ch.error.text}</pre>
             </div>
@@ -94,49 +94,49 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
           {result && <Result {...result} />}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 @[620px]:grid-cols-4">
             {ch.error && (
-              <Fact label="ผิดพลาดตั้งแต่" mono>
+              <Fact label="Failing since" mono>
                 {fmtDateTime(ch.error.since)}
               </Fact>
             )}
-            <Fact label="ทำงานล่าสุด" mono>
+            <Fact label="Last run" mono>
               {fmtDateTime(ch.lastRunAt)}
             </Fact>
-            <Fact label="สำเร็จล่าสุด" mono>
+            <Fact label="Last success" mono>
               {fmtDateTime(ch.lastOkAt)}
             </Fact>
-            <Fact label="อ่าน event ถึง" mono>
+            <Fact label="Events read up to" mono>
               {fmtDateTime(ch.cursorAt)}
             </Fact>
             {ch.enabled && (
-              <Fact label="ยังไม่ได้อ่าน">
+              <Fact label="Unread">
                 {s.behind ? (
                   <span className="text-warn">{fmtAge(s.behind)}</span>
                 ) : (
-                  <span className="text-ink-2">ไม่มี อ่านทันรอบ</span>
+                  <span className="text-ink-2">None, up to date</span>
                 )}
               </Fact>
             )}
           </dl>
         </section>
 
-        <Section title="24 ชม. ล่าสุด" aside="event แต่ละตัวไปจบที่แถวเดียว">
+        <Section title="Last 24 h" aside="Each event ends up in exactly one row">
           <HourGrid ch={ch} now={now} />
           <p className={cn(NOTE, 'mt-3')}>
-            ไม่มีกฎคือยังไม่ได้ตั้งกฎให้ Policy นั้นที่ {customer.name} จึงไม่เปิดเคส ตอนนี้รอคัดกรองใน{' '}
+            No rule means that policy has no rule at {customer.name} yet, so no incident is opened. Waiting for triage in{' '}
             <a className={LINK} href="#/violations" onClick={(e) => showPendingViolations(e, ch.customerId)}>
-              Violations <span className="font-mono">{pendingGroups}</span> กลุ่ม
-            </a> · ตั้งกฎได้ที่{' '}
+              Violations, <span className="font-mono">{pendingGroups}</span> {pendingGroups === 1 ? 'group' : 'groups'}
+            </a> · Set rules in{' '}
             <a className={LINK} href="#/policy">
               Auto Incident Policy
             </a>{' '}
-            · เมลของเคสที่เปิดแล้วดูที่{' '}
+            · Emails for opened incidents are in{' '}
             <a className={LINK} href="#/deliveries">
-              ประวัติการส่ง
+              Outbox
             </a>
           </p>
         </Section>
 
-        <Section title="alert ที่ค้างจากช่องทางนี้" aside={items.length > open.length ? `จัดการแล้ว ${items.length - open.length}` : undefined} flush={open.length > 0}>
+        <Section title="Stuck alerts from this pipeline" aside={items.length > open.length ? `${items.length - open.length} handled` : undefined} flush={open.length > 0}>
           {open.length ? (
             <ul>
               {open.map((x) => (
@@ -144,11 +144,11 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
               ))}
             </ul>
           ) : (
-            <p className="text-[13px] leading-5 text-ink-2">ไม่มี alert ค้าง</p>
+            <p className="text-[13px] leading-5 text-ink-2">No stuck alerts</p>
           )}
         </Section>
 
-        <Section title={ch.source === 'securonix_pull' ? 'Key ที่ใช้อ่าน Securonix' : 'Key ที่ Cyware ใช้ส่งเข้า IM2'}>
+        <Section title={ch.source === 'securonix_pull' ? 'Key for reading Securonix' : 'Key Cyware uses to send to IM2'}>
           {keyOpen && renewKey ? (
             <KeyForm
               fixes={fixKey}
@@ -173,9 +173,9 @@ function StateBanner({ ch, s, now, canRun, canKey }: { ch: IngestChannel; s: Cha
     return (
       <Alert className="border-line bg-surface-2">
         <CircleSlash />
-        <AlertTitle>ปิดอยู่ ไม่รับ event และไม่เปิดเคส</AlertTitle>
+        <AlertTitle>Off. Not taking events or opening incidents.</AlertTitle>
         <AlertDescription className="text-ink-2">
-          <p>ทำงานครั้งสุดท้าย {agoText(fmtAge(now - ch.lastRunAt))} · เปิดแล้วจะเริ่มอ่านจากเวลาที่เปิด ช่วงที่ปิดอยู่จะไม่ถูกอ่านย้อน</p>
+          <p>Last ran {agoText(fmtAge(now - ch.lastRunAt))} · Once turned on, it reads from that moment. The time it was off is not read back.</p>
         </AlertDescription>
       </Alert>
     );
@@ -183,13 +183,13 @@ function StateBanner({ ch, s, now, canRun, canKey }: { ch: IngestChannel; s: Cha
     return (
       <Alert className="border-transparent bg-bad-wash text-foreground [&>svg]:text-bad">
         <AlertTriangle />
-        <AlertTitle>รับ event ไม่ได้มา {fmtAge(now - ch.error.since)}</AlertTitle>
+        <AlertTitle>No events received for {fmtAge(now - ch.error.since)}</AlertTitle>
         <AlertDescription className="text-ink-2">
           <p>
-            ระบบลองทุก {ch.everyMin} นาทีและล้มทุกรอบ ยังไม่ได้อ่านตั้งแต่ <span className="font-mono">{fmtTime(ch.cursorAt)}</span> แต่ไม่มีอะไรหาย รอบแรกที่สำเร็จจะอ่านย้อนให้
+            The system tries every {ch.everyMin} min and every run fails. Nothing read since <span className="font-mono">{fmtTime(ch.cursorAt)}</span>, but nothing is lost: the first good run catches up.
           </p>
           <p className="font-medium text-foreground">
-            {keyProblem(ch) ? `key หมดอายุหรือใช้ไม่ได้${canKey ? ' ขอ key ใหม่แล้วใส่ที่นี่' : ' ต้องใส่ key ใหม่'}` : `รอให้เซิร์ฟเวอร์กลับมา${canRun ? ' แล้วรันตอนนี้' : ''}`}
+            {keyProblem(ch) ? `The key has expired or is invalid.${canKey ? ' Get a new key and enter it here.' : ' A new key is needed.'}` : `Wait for the server to come back${canRun ? ', then run now.' : '.'}`}
           </p>
         </AlertDescription>
       </Alert>
@@ -199,12 +199,12 @@ function StateBanner({ ch, s, now, canRun, canKey }: { ch: IngestChannel; s: Cha
       <Alert variant="warning">
         <AlertTriangle />
         <AlertTitle>
-          ไม่ได้ทำงานมา {fmtAge(now - ch.lastRunAt)} ควรทำทุก {ch.everyMin} นาที
+          No run for {fmtAge(now - ch.lastRunAt)}, should run every {ch.everyMin} min
         </AlertTitle>
         <AlertDescription>
           <p>
-            รอบล่าสุดไม่มีข้อความผิดพลาด จึงยังไม่รู้สาเหตุ ·{canRun && ' รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง'} ถ้ายังไม่ทำงานตามรอบ
-            {ch.source === 'cyware_webhook' ? ' ตรวจ playbook ใน Cyware' : ' ตรวจงานดึงข้อมูลของ IM2'}
+            The last run gave no error, so the cause is unknown ·{canRun && ' Run now to catch up on the missed period.'} If it still misses runs,
+            {ch.source === 'cyware_webhook' ? ' check the playbook in Cyware.' : ' check the IM2 pull job.'}
           </p>
         </AlertDescription>
       </Alert>
@@ -213,17 +213,17 @@ function StateBanner({ ch, s, now, canRun, canKey }: { ch: IngestChannel; s: Cha
     return (
       <Alert variant="info">
         <RotateCw />
-        <AlertTitle>ใช้ได้แล้ว ยังไม่ได้อ่าน {fmtAge(s.behind)}</AlertTitle>
+        <AlertTitle>Working again, {fmtAge(s.behind)} unread</AlertTitle>
         <AlertDescription>
           <p>
-            รอบถัดไปเวลา <span className="font-mono">{fmtTime(ch.lastRunAt + ch.everyMin * 60_000)}</span> จะอ่านย้อนให้เอง{canRun && ' หรือรันตอนนี้'}
+            The next run at <span className="font-mono">{fmtTime(ch.lastRunAt + ch.everyMin * 60_000)}</span> catches up by itself{canRun && ', or run now'}.
           </p>
         </AlertDescription>
       </Alert>
     );
   return (
     <p className="text-sm leading-[22px]">
-      ทำงานตามรอบ ล่าสุด <span className="font-mono">{fmtTime(ch.lastRunAt)}</span> อ่าน event ถึง <span className="font-mono">{fmtTime(ch.cursorAt)}</span>
+      Running on schedule. Last ran <span className="font-mono">{fmtTime(ch.lastRunAt)}</span>, events read up to <span className="font-mono">{fmtTime(ch.cursorAt)}</span>.
     </p>
   );
 }
@@ -251,18 +251,18 @@ function KeyRow({ ch, now, onChange }: { ch: IngestChannel; now: number; onChang
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div className="min-w-0 flex-1 text-[13px] leading-5">
         <span className="block">
-          ตั้งไว้เมื่อ <span className="font-mono">{fmtDateTime(ch.secretSetAt)}</span> โดย {ch.secretSetBy}
+          Set <span className="font-mono">{fmtDateTime(ch.secretSetAt)}</span> by {ch.secretSetBy}
         </span>
         {exp !== null && (
           <span className={cn('block', expired ? 'text-bad' : soon ? 'text-warn' : 'text-muted-foreground')}>
-            {expired ? 'หมดอายุแล้วเมื่อ' : 'หมดอายุ'} <span className="font-mono">{fmtDateTime(exp)}</span> ({expired ? agoText(fmtAge(now - exp)) : `อีก ${fmtAge(exp - now)}`})
+            {expired ? 'Expired' : 'Expires'} <span className="font-mono">{fmtDateTime(exp)}</span> ({expired ? agoText(fmtAge(now - exp)) : `in ${fmtAge(exp - now)}`})
           </span>
         )}
       </div>
       {onChange && (
         <Button variant="outline" size="sm" onClick={onChange}>
           <KeyRound {...ICON_SM} className="text-muted-foreground" />
-          เปลี่ยน…
+          Change…
         </Button>
       )}
     </div>
@@ -290,18 +290,18 @@ function KeyForm({ fixes, onSave, onCancel }: { fixes: boolean; onSave: () => vo
       }}
     >
       <label htmlFor="flowb-key" className="text-[13px] leading-5 font-medium text-ink-2">
-        Key ใหม่
+        New key
       </label>
       <Input id="flowb-key" className="font-mono" type="password" autoComplete="new-password" value={value} aria-invalid={tried && empty} aria-describedby={`${id}-hint`} onChange={(e) => setValue(e.target.value)} />
       <p id={`${id}-hint`} className={cn(NOTE, tried && empty && 'text-bad')}>
-        {tried && empty ? 'ใส่ key ก่อนบันทึก' : `บันทึกแล้วจะไม่แสดงอีก${fixes ? ' · error จาก key เดิมจะหายไป แล้วรันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง' : ''}`}
+        {tried && empty ? 'Enter a key before saving.' : `Not shown again after saving.${fixes ? ' The error from the old key clears; then run now to catch up on the missed period.' : ''}`}
       </p>
       <div className="flex gap-2">
         <Button type="submit" size="sm">
-          บันทึก key
+          Save key
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          ยกเลิก
+          Cancel
         </Button>
       </div>
     </form>

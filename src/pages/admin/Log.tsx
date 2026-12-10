@@ -11,16 +11,16 @@ import { NOTE, useGo } from './shared';
 
 type Area = 'all' | 'connection' | 'notify' | 'key';
 const AREAS: { id: Area; label: string }[] = [
-  { id: 'all', label: 'ทั้งหมด' },
-  { id: 'connection', label: 'การเชื่อมต่อ' },
-  { id: 'notify', label: 'แจ้งทีม' },
-  { id: 'key', label: 'คีย์' },
+  { id: 'all', label: 'All' },
+  { id: 'connection', label: 'Connections' },
+  { id: 'notify', label: 'Team alerts' },
+  { id: 'key', label: 'API keys' },
 ];
 const areaOf = (k: AdminEventKind): Area => (k.startsWith('connection') ? 'connection' : k.startsWith('notify') ? 'notify' : 'key');
 
 /* A failed test is the only red line; ending something is grey, a decision rather than an emergency. */
 function dotOf(e: AdminEvent) {
-  if (e.detail.startsWith('ไม่ผ่าน')) return 'bg-bad';
+  if (e.detail.startsWith('Failed')) return 'bg-bad';
   if (e.kind === 'key-revoked' || e.kind === 'connection-disabled' || e.kind === 'notify-channel-removed') return 'bg-ink-3';
   return 'bg-line-2';
 }
@@ -53,10 +53,10 @@ export function LogTab({ target }: { target?: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none flex-wrap items-center gap-2 border-b px-4 py-2.5 max-md:px-3">
-        <Segmented label="ส่วนที่เปลี่ยน" value={area} options={AREAS} onChange={setArea} />
+        <Segmented label="Area" value={area} options={AREAS} onChange={setArea} />
         {only && (
           <span className="inline-flex h-8 items-center gap-2 rounded-md border px-2.5 text-[13px]">
-            เฉพาะ {onlyLabel ?? only}
+            Only {onlyLabel ?? only}
             <Button
               variant="link"
               size="inline"
@@ -66,29 +66,29 @@ export function LogTab({ target }: { target?: string }) {
                 go('/log');
               }}
             >
-              ดูทั้งหมด
+              View all
             </Button>
           </span>
         )}
         <div className="ml-auto w-60 max-md:w-full" role="search">
           <label className="sr-only" htmlFor="admin-log-text">
-            ค้นหาในบันทึก
+            Search the log
           </label>
           <InputGroup className="h-8 pointer-coarse:min-h-11">
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
-            <InputGroupInput id="admin-log-text" placeholder="ชื่อ คน หรือรายละเอียด" value={text} onChange={(e) => setText(e.target.value)} />
+            <InputGroupInput id="admin-log-text" placeholder="Name, person or detail" value={text} onChange={(e) => setText(e.target.value)} />
           </InputGroup>
         </div>
       </header>
       <p className={cn(NOTE, 'flex flex-none gap-3 border-b px-4 py-1.5 max-md:px-3')}>
         <span>
-          <span className="font-mono">{list.length}</span> รายการ
+          <span className="font-mono">{list.length}</span> {list.length === 1 ? 'entry' : 'entries'}
         </span>
-        <span>ทุกการเปลี่ยนและการทดสอบใน Admin Console แก้หรือลบไม่ได้ ไม่มีค่าความลับในบันทึก</span>
+        <span>Every change and test in Admin Console. Entries cannot be edited or deleted, and hold no secrets.</span>
       </p>
-      <ol className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]" aria-label="บันทึกการเปลี่ยน" data-log>
+      <ol className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]" aria-label="Change log" data-log>
         {list.map((e, i) => {
           const day = fmtDate(e.at);
           const head = i === 0 || fmtDate(list[i - 1].at) !== day;
@@ -112,9 +112,9 @@ export function LogTab({ target }: { target?: string }) {
                     <button type="button" className="text-left text-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11" onClick={() => open(e)}>
                       {e.targetLabel}
                     </button>
-                    <span className="text-ink-3">โดย {e.actor}</span>
+                    <span className="text-ink-3">by {e.actor}</span>
                   </p>
-                  <p className={cn('text-[13px] leading-5 break-words text-ink-2', e.detail.startsWith('ไม่ผ่าน') && 'text-bad')}>{e.detail}</p>
+                  <p className={cn('text-[13px] leading-5 break-words text-ink-2', e.detail.startsWith('Failed') && 'text-bad')}>{e.detail}</p>
                 </div>
               </li>
             </Fragment>
@@ -122,7 +122,7 @@ export function LogTab({ target }: { target?: string }) {
         })}
         {list.length === 0 && (
           <li>
-            <EmptyState title="ไม่มีบันทึกที่ตรงกับตัวกรอง" />
+            <EmptyState title="No entries match the filters" />
           </li>
         )}
       </ol>

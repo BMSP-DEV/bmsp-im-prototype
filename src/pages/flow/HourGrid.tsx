@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { hourTotal } from '../../flows';
-import { fmtTime, showPendingViolations } from '../../lib';
+import { fmtTime, plural, showPendingViolations } from '../../lib';
 import type { IngestChannel, IngestHour } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { HOUR, MIN, num } from './model';
@@ -9,12 +9,12 @@ type Outcome = Exclude<keyof IngestHour, 'at' | 'received'>;
 
 /* Where every event of an hour went. Each lands in exactly one row, so the rows add up to what arrived. */
 const OUTCOMES: { key: Outcome; label: string; hint: string }[] = [
-  { key: 'dropped', label: 'นอกช่องทาง', hint: 'ไม่ใช่ของช่องทางนี้ เช่น resource group ที่ไม่มีเจ้าของ' },
-  { key: 'suppressed', label: 'Ignore หรือซ้ำ', hint: 'ตรงกับกฎไม่เปิดเคส หรือซ้ำกับ event ที่นับแล้ว' },
-  { key: 'unruled', label: 'ไม่มีกฎ', hint: 'Policy นี้ยังไม่มีกฎสำหรับลูกค้ารายนี้ ไม่เปิดเคส รอคนตัดสินใน Violations' },
-  { key: 'ticketed', label: 'เปิดเคสใหม่', hint: 'เปิดเป็นเคสใหม่' },
-  { key: 'merged', label: 'รวมเข้าเคสเดิม', hint: 'Policy และ entity เดียวกับเคสที่เปิดอยู่ จึงรวมเข้าเคสนั้น' },
-  { key: 'failed', label: 'ล้มเหลว', hint: 'ระบบทำต่อเองไม่ได้ อยู่ในคิวต้องจัดการ' },
+  { key: 'dropped', label: 'Outside pipeline', hint: 'Not for this pipeline, e.g. a resource group with no owner' },
+  { key: 'suppressed', label: 'Ignored or duplicate', hint: 'Matched an Ignore rule, or duplicated an event already counted' },
+  { key: 'unruled', label: 'No rule', hint: 'No rule for this policy at this customer yet. No incident opened; waiting for triage in Violations' },
+  { key: 'ticketed', label: 'New incident', hint: 'Opened as a new incident' },
+  { key: 'merged', label: 'Merged into open', hint: 'Same policy and entity as an open incident, so merged into it' },
+  { key: 'failed', label: 'Failed', hint: 'The system could not finish it. It is in Needs attention' },
 ];
 
 /* 24 hourly columns per outcome, each row shaded against its own busiest hour, so a quiet row still shows its shape.
@@ -30,21 +30,21 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
   const value = (k: Outcome | 'received') => (at === null ? total(k) : allUnread(at) ? null : k === 'received' ? hourTotal(at) : at[k]);
   const last = hours.length - 1;
 
-  const head = at === null ? '24 ชม.' : `${fmtTime(at.at)}–${cursor === last ? 'ตอนนี้' : fmtTime(at.at + HOUR)}`;
+  const head = at === null ? '24 h' : `${fmtTime(at.at)}–${cursor === last ? 'now' : fmtTime(at.at + HOUR)}`;
   const readout =
     at === null
       ? !ch.enabled
-        ? 'ปิดอยู่ ไม่ได้อ่าน event ในช่วงนี้'
+        ? 'Off. No events read in this period.'
         : unreadFrom !== null
-          ? `อ่าน event ถึง ${fmtTime(unreadFrom)} ช่วงลายขีดยังไม่ได้อ่าน รอบถัดไปที่สำเร็จจะอ่านย้อนให้`
-          : 'ชี้ แตะ หรือกดลูกศรเพื่อดูทีละชั่วโมง'
+          ? `Events read up to ${fmtTime(unreadFrom)}. Hatched hours are not read yet; the next good run catches them up.`
+          : 'Point, tap or use the arrow keys to see one hour at a time.'
       : allUnread(at)
-        ? 'ชั่วโมงนี้ยังไม่ได้อ่าน จึงยังไม่รู้จำนวน'
+        ? 'This hour is not read yet, so the counts are unknown.'
         : partUnread(at)
-          ? `อ่านถึง ${fmtTime(unreadFrom as number)} เท่านั้น ส่วนที่เหลือยังไม่ได้อ่าน`
+          ? `Read up to ${fmtTime(unreadFrom as number)} only. The rest is not read yet.`
           : cursor === last
-            ? 'ชั่วโมงที่กำลังเดินอยู่'
-            : `รับ ${num(hourTotal(at))} event`;
+            ? 'Current hour, still running'
+            : `Received ${plural(hourTotal(at), 'event')}`;
 
   const onKey = (e: KeyboardEvent) => {
     const from = cursor ?? last;
@@ -55,7 +55,7 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
   };
 
   const marks = hours.map((h, i) => ({ i, h })).filter(({ h, i }) => new Date(h.at).getHours() % 6 === 0 && i > 0 && i < last - 1);
-  const summary = `24 ชม. รับ ${num(total('received'))} event: ${OUTCOMES.map((o) => `${o.label} ${num(total(o.key))}`).join(', ')}`;
+  const summary = `Last 24 h, received ${plural(total('received'), 'event')}: ${OUTCOMES.map((o) => `${o.label} ${num(total(o.key))}`).join(', ')}`;
 
   return (
     <div className="flex flex-col gap-2">
@@ -65,7 +65,7 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
       <div
         role="group"
         tabIndex={0}
-        aria-label={`${summary} ใช้ปุ่มลูกศรเพื่ออ่านทีละชั่วโมง`}
+        aria-label={`${summary}. Use the arrow keys to read one hour at a time.`}
         onKeyDown={onKey}
         onBlur={() => setCursor(null)}
         onMouseLeave={() => setCursor(null)}
@@ -74,7 +74,7 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
         <span />
         <span className="text-right font-mono text-xs leading-4 text-muted-foreground">{head}</span>
         <span />
-        <Line label={<span className="font-medium text-foreground">รับเข้า</span>} value={value('received')} strong>
+        <Line label={<span className="font-medium text-foreground">Received</span>} value={value('received')} strong>
           {hours.map((h, i) => (
             <Cell key={h.at} v={hourTotal(h)} max={Math.max(1, ...hours.map(hourTotal))} unread={partUnread(h)} on={cursor === i} onPoint={() => setCursor(i)} />
           ))}
@@ -87,7 +87,7 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
               key={o.key}
               label={
                 o.key === 'unruled' ? (
-                  <a href="#/violations" className="text-brand underline-offset-4 hover:underline" title={`${o.hint} · ไปที่ Violations`} onClick={(e) => showPendingViolations(e, ch.customerId)}>
+                  <a href="#/violations" className="text-brand underline-offset-4 hover:underline" title={`${o.hint} · Go to Violations`} onClick={(e) => showPendingViolations(e, ch.customerId)}>
                     {o.label}
                   </a>
                 ) : (
@@ -111,7 +111,7 @@ export function HourGrid({ ch, now }: { ch: IngestChannel; now: number }) {
               {fmtTime(h.at)}
             </span>
           ))}
-          <span className="absolute right-0 font-sans">ตอนนี้</span>
+          <span className="absolute right-0 font-sans">now</span>
         </div>
       </div>
     </div>

@@ -19,7 +19,7 @@ export interface SourceActions {
   watch?: (on: boolean, note: string | null) => void;
   edit?: () => void;
   remove?: () => void;
-  /* The customer's name opens the ลูกค้า tab on this source; from that tab, the card opens back in ต้องจัดการ. */
+  /* The customer's name opens the Customers tab on this source; from that tab, the card opens back in Needs attention. */
   showCustomer?: () => void;
   showQueue?: () => void;
 }
@@ -27,7 +27,7 @@ export interface SourceActions {
 type Form = 'notice' | 'off' | null;
 
 /* One source: what is wrong and since when, the one thing to do about it, its last 24 hours, and its register row.
-   The queue shows it full height; the ลูกค้า tab shows it compact under the map, where the map row is its strip. */
+   The queue shows it full height; the Customers tab shows it compact under the map, where the map row is its strip. */
 export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s: LogSource; st: State; now: number; act: SourceActions; compact?: boolean; onBack?: () => void; onClose?: () => void }) {
   const { customerOf, silenceH } = useStore();
   const [form, setForm] = useState<Form>(null);
@@ -53,36 +53,36 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
       {notice && waiting && form !== 'notice' && (
         <Button size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => open('notice')}>
           <MessageSquareText {...ICON_SM} />
-          แจ้งลูกค้าแล้ว…
+          Mark as told…
         </Button>
       )}
       {notice && told && (
         <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => notice(null)}>
           <BellOff {...ICON_SM} />
-          ยกเลิกการแจ้ง
+          Unmark told
         </Button>
       )}
       {!watch ? null : !s.watch ? (
         <Button size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => watch(true, null)}>
           <Eye {...ICON_SM} />
-          กลับมาเฝ้า
+          Monitor again
         </Button>
       ) : (
         form !== 'off' && (
           <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => open('off')}>
             <EyeOff {...ICON_SM} />
-            ไม่เฝ้า…
+            Stop monitoring…
           </Button>
         )
       )}
       {edit && (
         <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={edit}>
           <Pencil {...ICON_SM} />
-          แก้ไข
+          Edit
         </Button>
       )}
       {remove && (
-        <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} className="flex-none! text-muted-foreground pointer-coarse:size-11" aria-label={`ลบ ${s.host}`} title="ลบ" onClick={() => setAsking(true)}>
+        <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} className="flex-none! text-muted-foreground pointer-coarse:size-11" aria-label={`Delete ${s.host}`} title="Delete" onClick={() => setAsking(true)}>
           <Trash2 {...ICON} />
         </Button>
       )}
@@ -96,10 +96,10 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
         <NoteForm
           key={form}
           id={formId}
-          label={form === 'notice' ? `แจ้ง ${customer.name} ว่าอะไร ทางไหน` : 'เหตุผลที่ไม่เฝ้า'}
-          hint={form === 'notice' ? 'ยังเป็นจุดบอดและยังแสดงว่าหยุดส่ง แต่ไม่นับในต้องจัดการ และจะหายเองเมื่อ log กลับมา' : 'ยังอยู่ในรายการแต่ไม่นับและไม่เตือน ประวัติยังอยู่ กลับมาเฝ้าได้ทุกเมื่อ'}
-          placeholder={form === 'notice' ? 'เช่น โทรแจ้งคุณสมชาย IT ลูกค้าแล้ว กำลังตรวจสาย' : 'เช่น ปลดระวาง หรือปิดซ่อมถึงวันศุกร์'}
-          submit={form === 'notice' ? 'บันทึกว่าแจ้งแล้ว' : 'ไม่เฝ้า'}
+          label={form === 'notice' ? `What you told ${customer.name}, and how` : 'Reason for not monitoring'}
+          hint={form === 'notice' ? 'Still a blind spot and still shown as offline, but not counted in Needs attention. Clears itself when logs return.' : 'Stays in the list but is not counted or alerted on. History is kept. Monitor again any time.'}
+          placeholder={form === 'notice' ? 'e.g. Called คุณสมชาย in customer IT, checking the cable' : 'e.g. Retired, or down for repair until Friday'}
+          submit={form === 'notice' ? 'Mark as told' : 'Stop monitoring'}
           onCancel={() => setForm(null)}
           onSubmit={(note) => {
             setForm(null);
@@ -109,13 +109,13 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
         />
       )}
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 @[560px]:grid-cols-4">
-        <Fact label="log ล่าสุด" mono>
-          {seen === null ? <span className="font-sans text-warn">ยังไม่เคยได้รับ</span> : fmtDateTime(seen)}
+        <Fact label="Last log" mono>
+          {seen === null ? <span className="font-sans text-warn">Never received</span> : fmtDateTime(seen)}
         </Fact>
-        <Fact label="เกณฑ์หยุดส่ง">
-          <span className="font-mono">{th}</span> ชม. <span className="text-muted-foreground">{own ? '· ของ source นี้' : '· ค่าเริ่มต้น'}</span>
+        <Fact label="Offline after">
+          <span className="font-mono">{th}</span> h <span className="text-muted-foreground">{own ? '· own threshold' : '· default'}</span>
         </Fact>
-        <Fact label="ส่งแบบ">{s.batchHour !== null ? `วันละครั้ง ราว ${String(s.batchHour).padStart(2, '0')}:00` : 'ต่อเนื่อง'}</Fact>
+        <Fact label="Sends">{s.batchHour !== null ? `Daily, around ${String(s.batchHour).padStart(2, '0')}:00` : 'Continuously'}</Fact>
         <Fact label="Resource group" mono>
           {s.resourceGroup}
         </Fact>
@@ -125,27 +125,27 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
 
   const register = (
     <Section
-      title="ข้อมูลในรายการ"
+      title="List entry"
       aside={
         <>
-          แก้ล่าสุด {s.editedBy} · <span className="font-mono">{fmtDateTime(s.editedAt)}</span>
+          Last edited by {s.editedBy} · <span className="font-mono">{fmtDateTime(s.editedAt)}</span>
         </>
       }
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 @[560px]:grid-cols-3">
-        <Fact label="ลูกค้า">{customer.name}</Fact>
+        <Fact label="Customer">{customer.name}</Fact>
         <Fact label="Host" mono>
           {s.host}
         </Fact>
         <Fact label="IP" mono>
           {s.ip}
         </Fact>
-        <Fact label="OS หรือแพลตฟอร์ม">{s.platform}</Fact>
-        <Fact label="ประเภท">{SOURCE_CATEGORY_LABEL[s.category]}</Fact>
-        <Fact label="Log Source name">{s.product}</Fact>
-        <Fact label="เกณฑ์หยุดส่ง">{own ? `${s.thresholdH} ชม. (ของ source นี้)` : `ตามค่าเริ่มต้น ตอนนี้ ${silenceH} ชม.`}</Fact>
-        <Fact label="เฝ้า">{s.watch ? 'เฝ้าอยู่' : `ไม่เฝ้า · ${s.watchNote ?? ''}`}</Fact>
-        <Fact label="เพิ่มเมื่อ">
+        <Fact label="OS or platform">{s.platform}</Fact>
+        <Fact label="Type">{SOURCE_CATEGORY_LABEL[s.category]}</Fact>
+        <Fact label="Log source name">{s.product}</Fact>
+        <Fact label="Offline after">{own ? `${s.thresholdH} h (own threshold)` : `Default, now ${silenceH} h`}</Fact>
+        <Fact label="Monitoring">{s.watch ? 'On' : `Not monitored · ${s.watchNote ?? ''}`}</Fact>
+        <Fact label="Added">
           <span className="font-mono">{fmtDateTime(s.addedAt)}</span> · {s.addedBy}
         </Fact>
       </dl>
@@ -154,13 +154,13 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
 
   const confirm = asking && remove && (
     <Modal
-      title={`ลบ ${s.host}?`}
+      title={`Delete ${s.host}?`}
       subtitle={customer.name}
       onClose={() => setAsking(false)}
       footer={
         <>
           <Button variant="ghost" onClick={() => setAsking(false)}>
-            ยกเลิก
+            Cancel
           </Button>
           {s.watch && watch && (
             <Button
@@ -171,7 +171,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
               }}
             >
               <EyeOff {...ICON_SM} />
-              ไม่เฝ้าแทน
+              Stop monitoring instead
             </Button>
           )}
           <Button
@@ -183,25 +183,25 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
             }}
           >
             <Trash2 {...ICON_SM} />
-            ลบพร้อมประวัติ
+            Delete with history
           </Button>
         </>
       }
     >
-      <p className="text-sm leading-[22px]">ลบออกจากรายการพร้อมประวัติ log ของเครื่องนี้ ปริมาณย้อนหลังของ {customer.name} จะลดลงตามไปด้วย และกู้คืนไม่ได้</p>
+      <p className="text-sm leading-[22px]">Removes it from the list with this device's log history. Past volumes for {customer.name} drop with it, and this cannot be undone.</p>
       <p className="text-sm leading-[22px] text-ink-2">
-        ถ้าเครื่องนี้แค่ปลดระวางหรือปิดซ่อม ใช้ <b className="font-medium text-foreground">ไม่เฝ้า</b> แทน: เก็บไว้ในรายการพร้อมเหตุผลและประวัติ แต่ไม่นับและไม่เตือน
+        If the device is only retired or down for repair, use <b className="font-medium text-foreground">Stop monitoring</b> instead: it stays in the list with its reason and history, but is not counted or alerted on.
       </p>
-      {s.notice && <p className={NOTE}>บันทึกการแจ้งลูกค้าเมื่อ {fmtDateTime(s.notice.at)} จะหายไปกับการลบด้วย</p>}
+      {s.notice && <p className={NOTE}>The customer-told note from {fmtDateTime(s.notice.at)} is deleted too.</p>}
       <p className={NOTE}>
-        ถ้า Securonix ยังส่ง log จาก <span className="font-mono">{s.host}</span> มา alert ของมันจะผูกกับลูกค้าไม่ได้ จนกว่าจะเพิ่มกลับ
+        If Securonix still sends logs from <span className="font-mono">{s.host}</span>, its alerts cannot be matched to a customer until you add it back.
       </p>
     </Modal>
   );
 
   if (compact)
     return (
-      <section className="@container flex max-h-[34vh] flex-none flex-col overflow-auto border-t max-md:max-h-none" aria-label={`รายละเอียด ${s.host}`}>
+      <section className="@container flex max-h-[34vh] flex-none flex-col overflow-auto border-t max-md:max-h-none" aria-label={`Details for ${s.host}`}>
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
           <span className="font-mono text-[15px] leading-6 font-medium break-all">{s.host}</span>
           <Pill tone={STATUS_TONE[st.status]}>{SOURCE_STATUS_LABEL[st.status]}</Pill>
@@ -210,12 +210,12 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           </span>
           {act.showQueue && (
             <Button variant="link" size="inline" className="text-[13px]" onClick={act.showQueue}>
-              ดูในต้องจัดการ
+              Show in Needs attention
             </Button>
           )}
           <span className="ml-auto flex items-center gap-2">
             {actions}
-            <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" aria-label="ปิดรายละเอียด" onClick={onClose}>
+            <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" aria-label="Close details" onClick={onClose}>
               <X />
             </Button>
           </span>
@@ -230,19 +230,19 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={onBack}>
         <ArrowLeft {...ICON} />
-        กลับไปรายการ
+        Back to list
       </Button>
       <header className="flex flex-none flex-wrap items-start gap-x-6 gap-y-3 border-b px-4 py-3">
         <div className="min-w-0 flex-[1_1_300px]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-ink-2">
             <Pill tone={STATUS_TONE[st.status]}>{SOURCE_STATUS_LABEL[st.status]}</Pill>
-            {told && <span className="text-foreground">แจ้งลูกค้าแล้ว</span>}
+            {told && <span className="text-foreground">Customer told</span>}
             <span>{s.product}</span>
             <span>{SOURCE_CATEGORY_LABEL[s.category]}</span>
           </div>
           <h2 className="mt-1.5 font-mono text-[22px] leading-8 break-all">{s.host}</h2>
           <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-            <button type="button" className={cn(LINK, 'font-medium pointer-coarse:min-h-11')} onClick={act.showCustomer} title={`ดูปริมาณและแผนที่ชั่วโมงของ ${customer.name}`}>
+            <button type="button" className={cn(LINK, 'font-medium pointer-coarse:min-h-11')} onClick={act.showCustomer} title={`View volume and hourly map for ${customer.name}`}>
               {customer.name}
             </button>{' '}
             · <span className="font-mono">{s.resourceGroup}</span>
@@ -259,7 +259,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
         <section className="flex flex-col gap-3 border-b p-4">{state}</section>
-        <Section title="24 ชม. ล่าสุด" aside="แถวเดียวกับในแผนที่ของลูกค้า">
+        <Section title="Last 24 h" aside="Same row as on the customer's map">
           <SourceHours s={s} now={now} />
         </Section>
         {register}
@@ -275,11 +275,11 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
     return (
       <Alert className="border-line bg-surface-2">
         <CircleSlash />
-        <AlertTitle>ไม่เฝ้า: {s.watchNote}</AlertTitle>
+        <AlertTitle>Not monitored: {s.watchNote}</AlertTitle>
         <AlertDescription className="text-ink-2">
           <p>
-            ตั้งโดย {s.editedBy} เมื่อ <span className="font-mono">{fmtDateTime(s.editedAt)}</span> · ไม่นับในต้องจัดการและไม่เตือน
-            {seen !== null && <> · log ล่าสุด {agoText(fmtAge(now - seen))}</>}
+            Set by {s.editedBy} on <span className="font-mono">{fmtDateTime(s.editedAt)}</span> · not counted in Needs attention and not alerted on
+            {seen !== null && <> · last log {agoText(fmtAge(now - seen))}</>}
           </p>
         </AlertDescription>
       </Alert>
@@ -289,18 +289,18 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
       <Alert className="border-transparent bg-bad-wash text-foreground [&>svg]:text-bad">
         <AlertTriangle />
         <AlertTitle>
-          ไม่มี log มา {fmtAge(now - (seen ?? now))} ตั้งแต่ <span className="font-mono">{fmtDateTime(seen ?? now)}</span>
+          No logs for {fmtAge(now - (seen ?? now))}, since <span className="font-mono">{fmtDateTime(seen ?? now)}</span>
         </AlertTitle>
         <AlertDescription className="text-ink-2">
           <p>
-            เกิน{s.thresholdH !== null ? 'เกณฑ์หยุดส่งของ source นี้' : 'เกณฑ์หยุดส่ง'} {th} ชม. ถ้ามีการโจมตีที่เครื่องนี้ตอนนี้ จะไม่มี alert
+            Past {s.thresholdH !== null ? "this source's own offline threshold" : 'the offline threshold'} of {th} h. An attack on this device now would raise no alert.
           </p>
           {s.notice ? (
             <p className="text-foreground">
-              แจ้ง {customer} แล้วโดย {s.notice.by} <span className="font-mono">{fmtDateTime(s.notice.at)}</span> ({agoText(fmtAge(now - s.notice.at))}): {s.notice.note}
+              {s.notice.by} told {customer} on <span className="font-mono">{fmtDateTime(s.notice.at)}</span> ({agoText(fmtAge(now - s.notice.at))}): {s.notice.note}
             </p>
           ) : (
-            <p className="font-medium text-foreground">ยังไม่มีใครแจ้ง {customer}{canAct && ' · แจ้งให้ตรวจการส่ง log ของเครื่องนี้ แล้วบันทึกว่าแจ้งแล้ว ถ้าปลดระวางหรือปิดซ่อม ตั้งเป็นไม่เฝ้า'}</p>
+            <p className="font-medium text-foreground">Nobody has told {customer} yet.{canAct && " Ask them to check this device's log forwarding, then mark as told. If it is retired or down for repair, stop monitoring it."}</p>
           )}
         </AlertDescription>
       </Alert>
@@ -309,14 +309,14 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
     return (
       <Alert variant="warning">
         <AlertTriangle />
-        <AlertTitle>ยังไม่เคยได้รับ log ตั้งแต่เพิ่มเมื่อ {agoText(fmtAge(now - s.addedAt))}</AlertTitle>
+        <AlertTitle>No logs received since it was added {agoText(fmtAge(now - s.addedAt))}</AlertTitle>
         <AlertDescription>
           <p>
-            ลูกค้าอาจยังไม่ได้ตั้งให้ส่งเข้า Securonix หรือชื่อ host ในรายการไม่ตรงกับที่ Securonix เห็น{canAct && ` · ตรวจชื่อ host แล้วแจ้ง ${customer}`}
+            The customer may not have set it to send to Securonix yet, or the host name in the list does not match what Securonix sees.{canAct && ` Check the host name, then tell ${customer}.`}
           </p>
           {s.notice && (
             <p className="text-foreground">
-              แจ้งแล้วโดย {s.notice.by} <span className="font-mono">{fmtDateTime(s.notice.at)}</span>: {s.notice.note}
+              Told by {s.notice.by} on <span className="font-mono">{fmtDateTime(s.notice.at)}</span>: {s.notice.note}
             </p>
           )}
         </AlertDescription>
@@ -326,9 +326,9 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
     return (
       <Alert variant="warning">
         <AlertTriangle />
-        <AlertTitle>ส่งอยู่ตอนนี้ แต่{st.text}</AlertTitle>
+        <AlertTitle>Sending now · {st.text}</AlertTitle>
         <AlertDescription>
-          <p>ช่วงที่เงียบไม่มี alert จากเครื่องนี้ ไม่ต้องทำอะไรตอนนี้ ถ้าเกิดซ้ำบ่อยควรบอกลูกค้า · ดูช่วงที่ขาดในแถบ 24 ชม.</p>
+          <p>While it was quiet, this device raised no alerts. Nothing to do now. If it happens often, tell the customer. The gaps show in the 24 h strip.</p>
         </AlertDescription>
       </Alert>
     );
@@ -336,12 +336,12 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
     <p className="text-sm leading-[22px]">
       {s.batchHour !== null ? (
         <>
-          ส่งวันละครั้งตามรอบ ล่าสุด <span className="font-mono">{fmtTime(seen ?? now)}</span> รอบถัดไปราว <span className="font-mono">{String(s.batchHour).padStart(2, '0')}:47</span> · ใช้เกณฑ์หยุดส่ง
-          {s.thresholdH !== null ? 'ของ source นี้' : ''} {th} ชม.
+          Sends once a day. Last run <span className="font-mono">{fmtTime(seen ?? now)}</span>, next around <span className="font-mono">{String(s.batchHour).padStart(2, '0')}:47</span> · offline after {th} h
+          {s.thresholdH !== null ? ' (own threshold)' : ''}
         </>
       ) : (
         <>
-          ส่งต่อเนื่อง log ล่าสุด <span className="font-mono">{fmtTime(seen ?? now)}</span> ไม่มีช่วงที่เงียบเกิน {th} ชม. ใน 24 ชม. ที่ผ่านมา
+          Sending continuously. Last log <span className="font-mono">{fmtTime(seen ?? now)}</span>, no quiet stretch over {th} h in the last 24 h.
         </>
       )}
     </p>
@@ -383,14 +383,14 @@ function NoteForm({ id, label, hint, placeholder, submit, onCancel, onSubmit }: 
         }}
       />
       <p id={`${id}-hint`} className={cn(NOTE, tried && empty && 'text-bad')}>
-        {tried && empty ? 'ใส่ข้อความก่อนบันทึก' : hint}
+        {tried && empty ? 'Enter a note before saving.' : hint}
       </p>
       <div className="flex gap-2">
         <Button type="submit" size="sm" className="pointer-coarse:min-h-11">
           {submit}
         </Button>
         <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={onCancel}>
-          ยกเลิก
+          Cancel
         </Button>
       </div>
     </form>

@@ -1,3 +1,4 @@
+import { plural } from './lib';
 import type {
   Template,
   TemplateRule,
@@ -24,7 +25,7 @@ const MIN = 60_000;
 const NOW = Date.now();
 
 export const ME_SOC = { name: 'นิดา ส.', title: 'SOC L2' };
-export const ME_CUSTOMER = { name: 'วิภา จ.', title: 'ลูกค้า · SNK' };
+export const ME_CUSTOMER = { name: 'วิภา จ.', title: 'Customer · SNK' };
 export const CUSTOMER_VIEW_ID = 'snk';
 export const ANALYSTS = ['นิดา ส.', 'กร ว.', 'ภาคิน ท.', 'อรทัย ม.', 'ธนพล ร.'];
 export const LOG_SOURCES = ['Securonix', 'FortiGate', 'Microsoft Defender', 'Palo Alto', 'Windows Security', 'Proofpoint'];
@@ -33,9 +34,9 @@ export const APP_VERSION = 'IM2 2.0 prototype';
 export const SOC_MAILBOX = { name: 'ทีม SOC', email: 'soc@im2.example' };
 
 export const ENCRYPTION_RULES = [
-  { id: 'customer-date', label: 'รหัสลูกค้า + วันที่ส่ง' },
-  { id: 'case-customer', label: 'เลข Incident + รหัสลูกค้า' },
-  { id: 'fixed', label: 'รหัสคงที่ที่ลูกค้ากำหนด' },
+  { id: 'customer-date', label: 'Customer code + send date' },
+  { id: 'case-customer', label: 'Incident no. + customer code' },
+  { id: 'fixed', label: 'Fixed code set by the customer' },
 ];
 
 const T0 = Date.UTC(2026, 9, 2, 3, 0);
@@ -373,47 +374,47 @@ function buildGroups(spec: Spec, code: string, r: () => number) {
   const externalIp = r() > 0.5 ? `203.0.113.${n(2, 250)}` : `198.51.100.${n(2, 250)}`;
   const inbound = spec.k === 'auth' || spec.k === 'web';
   const users = ['s.kittipong', 'n.warisa', 'p.chaiwat', 'a.supansa', 't.anucha', 'k.pimchanok'];
-  const geos = ['ไทย', 'สิงคโปร์', 'เนเธอร์แลนด์', 'รัสเซีย', 'ไม่ทราบตำแหน่ง'];
+  const geos = ['Thailand', 'Singapore', 'Netherlands', 'Russia', 'Unknown location'];
   const username = users[n(0, users.length - 1)];
   const hasFile = spec.k === 'malware' || spec.k === 'web' || spec.k === 'phish';
   const hostname = `${code}-${spec.k === 'web' ? 'WEB' : 'WS'}-${String(n(11, 980)).padStart(4, '0')}`;
 
   const groups: FieldGroup[] = [
     {
-      title: 'การตรวจจับ',
+      title: 'Detection',
       items: [
         { key: 'rule_name', label: 'Rule', value: spec.t },
-        { key: 'category', label: 'ประเภท', value: KIND_LABEL[spec.k] },
+        { key: 'category', label: 'Type', value: KIND_LABEL[spec.k] },
         { key: 'risk_score', label: 'Risk score', value: String(n(40, 98)) },
-        { key: 'event_count', label: 'จำนวน event', value: String(n(4, 860)) },
+        { key: 'event_count', label: 'Event count', value: String(n(4, 860)) },
         { key: 'violation_id', label: 'Violation ID', value: `SNX-${n(100000, 999999)}` },
         { key: 'log_source', label: 'Log source', value: spec.src },
       ],
     },
     {
-      title: 'เครือข่าย',
+      title: 'Network',
       items: [
         { key: 'src_ip', label: 'Source IP', value: inbound ? externalIp : internalIp, ioc: 'IP' },
         { key: 'dst_ip', label: 'Destination IP', value: inbound ? internalIp : externalIp, ioc: 'IP' },
         { key: 'dst_port', label: 'Destination port', value: String([443, 445, 3389, 53, 8080][n(0, 4)]) },
         { key: 'protocol', label: 'Protocol', value: ['TCP', 'UDP'][n(0, 1)] },
-        { key: 'geo', label: 'ที่ตั้ง IP', value: geos[n(0, geos.length - 1)] },
+        { key: 'geo', label: 'IP location', value: geos[n(0, geos.length - 1)] },
       ],
     },
     {
-      title: 'เครื่องและผู้ใช้',
+      title: 'Host and user',
       items: [
         { key: 'hostname', label: 'Hostname', value: hostname, ioc: 'Host' },
-        { key: 'os', label: 'ระบบปฏิบัติการ', value: spec.k === 'web' ? 'Ubuntu 22.04' : 'Windows 11 23H2' },
+        { key: 'os', label: 'Operating system', value: spec.k === 'web' ? 'Ubuntu 22.04' : 'Windows 11 23H2' },
         { key: 'username', label: 'Username', value: username },
-        { key: 'user_dept', label: 'แผนกผู้ใช้', value: ['บัญชี', 'คลังสินค้า', 'ไอที', 'จัดซื้อ'][n(0, 3)] },
+        { key: 'user_dept', label: 'User department', value: ['Accounting', 'Warehouse', 'IT', 'Procurement'][n(0, 3)] },
       ],
     },
     {
-      title: 'ไฟล์',
+      title: 'File',
       items: [
-        { key: 'file_name', label: 'ชื่อไฟล์', value: hasFile ? ['invoice_0811.docm', 'update.ps1', 'upload.php', 'svchost32.exe'][n(0, 3)] : 'ไม่เกี่ยวข้อง' },
-        { key: 'sha256', label: 'SHA-256', value: hasFile ? hex(64) : 'ไม่เกี่ยวข้อง', ioc: hasFile ? 'Hash' : undefined },
+        { key: 'file_name', label: 'File name', value: hasFile ? ['invoice_0811.docm', 'update.ps1', 'upload.php', 'svchost32.exe'][n(0, 3)] : 'Not applicable' },
+        { key: 'sha256', label: 'SHA-256', value: hasFile ? hex(64) : 'Not applicable', ioc: hasFile ? 'Hash' : undefined },
       ],
     },
   ];
@@ -441,15 +442,15 @@ function buildIncident(spec: Spec, index: number): Incident {
   const built = buildGroups(spec, customer.code, r);
 
   const activity: Activity[] = [
-    { id: `${id}-a0`, at: detectedAt + 20_000, actor: 'ระบบ', text: `สร้างเคสอัตโนมัติจาก ${spec.src} ตาม Auto Incident Policy` },
+    { id: `${id}-a0`, at: detectedAt + 20_000, actor: 'System', text: `Created incident automatically from ${spec.src} under Auto Incident Policy` },
   ];
-  if (spec.a) activity.push({ id: `${id}-a1`, at: detectedAt + 90_000, actor: spec.a, text: 'รับงาน' });
-  if (spec.aiDown) activity.push({ id: `${id}-a2`, at: detectedAt + 40_000, actor: 'ระบบ', text: 'AI ไม่ตอบสนอง เคสนี้ต้องใช้ SOP แทน' });
+  if (spec.a) activity.push({ id: `${id}-a1`, at: detectedAt + 90_000, actor: spec.a, text: 'Assigned to self' });
+  if (spec.aiDown) activity.push({ id: `${id}-a2`, at: detectedAt + 40_000, actor: 'System', text: 'AI did not respond. Use the SOP for this incident.' });
 
   const recipients = customer.departments.filter((d) => d.autoSend).map((d) => d.name);
   if (!recipients.includes(department.name)) recipients.push(department.name);
   /* A customer that does not ask for a check gets its mail straight from the Auto Incident Policy. */
-  const sender = customer.reviewBeforeSend || spec.reopened ? spec.a : 'ระบบ';
+  const sender = customer.reviewBeforeSend || spec.reopened ? spec.a : 'System';
   const deliveries = sentAt && spec.a && sender
     ? [{ at: sentAt, by: sender, recipients, file: `${id}.pdf`, encrypted: customer.encryption.enabled, manual: false }]
     : [];
@@ -458,13 +459,13 @@ function buildIncident(spec: Spec, index: number): Incident {
       id: `${id}-a3`,
       at: sentAt,
       actor: sender,
-      text: sender === 'ระบบ' ? `ส่ง PDF อัตโนมัติถึง ${recipients.join(', ')}` : `ส่ง PDF ถึง ${recipients.join(', ')}`,
+      text: sender === 'System' ? `Sent PDF automatically to ${recipients.join(', ')}` : `Sent PDF to ${recipients.join(', ')}`,
     });
   }
-  if (closedAt && spec.a) activity.push({ id: `${id}-a4`, at: closedAt, actor: spec.a, text: 'ปิดเคส และปิดบน Securonix ด้วย Token ของผู้ใช้' });
+  if (closedAt && spec.a) activity.push({ id: `${id}-a4`, at: closedAt, actor: spec.a, text: 'Closed incident and on Securonix with the user token' });
 
   const comments: Comment[] = [];
-  const customerContact = department.contacts[0]?.name ?? 'ลูกค้า';
+  const customerContact = department.contacts[0]?.name ?? 'Customer';
   if (sentAt && spec.a) {
     comments.push({
       id: `${id}-c1`,
@@ -507,7 +508,7 @@ function buildIncident(spec: Spec, index: number): Incident {
   }
 
   const pausedAt = spec.st === 'waiting' && sentAt ? sentAt + 45 * MIN : null;
-  if (pausedAt && spec.a) activity.push({ id: `${id}-a5`, at: pausedAt, actor: spec.a, text: 'เปลี่ยนสถานะเป็น รอลูกค้าตอบ และหยุดนับ SLA' });
+  if (pausedAt && spec.a) activity.push({ id: `${id}-a5`, at: pausedAt, actor: spec.a, text: 'Changed status to Waiting for customer. SLA paused' });
 
   return {
     id,
@@ -824,7 +825,7 @@ export function incidentFromViolations(list: Violation[], customer: Customer, by
     rawLog: JSON.stringify(first.raw, null, 2),
     comments: [],
     deliveries: [],
-    activity: [{ id: `${id}-a0`, at: now, actor: by, text: `เปิดเคสจาก Violation ${list.length} รายการของ ${first.tenant}` }],
+    activity: [{ id: `${id}-a0`, at: now, actor: by, text: `Opened incident from ${plural(list.length, 'violation')} for ${first.tenant}` }],
   };
 }
 

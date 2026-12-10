@@ -34,8 +34,8 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { fmtTime, groupViolations, navigate, slaOf, useNow, useRoute, violationState } from './lib';
-import { accountState, accountsToHandle, LEVEL_LABEL, PAGE_RESOURCE, resourceOf, ROLE_SIDE_LABEL, spaced } from './accounts';
+import { fmtTime, groupViolations, navigate, plural, slaOf, useNow, useRoute, violationState } from './lib';
+import { accountState, accountsToHandle, LEVEL_LABEL, PAGE_RESOURCE, resourceOf, ROLE_SIDE_LABEL } from './accounts';
 import { adminAttention } from './admin';
 import { Bell } from './Bell';
 import { APP_VERSION } from './mock';
@@ -74,7 +74,7 @@ function ScopeSwitcher() {
             <Mark />
             <span className="grid flex-1 leading-tight">
               <span className="truncate font-medium text-foreground">{own?.name}</span>
-              <span className="truncate text-xs text-muted-foreground">มุมมองลูกค้า</span>
+              <span className="truncate text-xs text-muted-foreground">Customer view</span>
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -88,16 +88,16 @@ function ScopeSwitcher() {
     setScope(next.length === customers.length || next.length === 0 ? null : next);
   };
   const names = customers.filter((c) => selected.includes(c.id));
-  /* "ทุกลูกค้า" only when the account really sees every customer; someone limited to two sees their two. */
+  /* "All customers" only when the account really sees every customer; someone limited to two sees their two. */
   const all = scope === null || names.length === customers.length;
-  const label = all && customers.length === 1 ? customers[0].name : all && account.customers === null ? 'ทุกลูกค้า' : all ? `ลูกค้าของฉัน ${customers.length} ราย` : names.length === 1 ? names[0].name : `ลูกค้า ${names.length} จาก ${customers.length} ราย`;
+  const label = all && customers.length === 1 ? customers[0].name : all && account.customers === null ? 'All customers' : all ? `My ${plural(customers.length, 'customer')}` : names.length === 1 ? names[0].name : `${names.length} of ${plural(customers.length, 'customer')}`;
 
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`ลูกค้าที่ดู: ${label}`}>
+            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`Customers in view: ${label}`}>
               <Mark />
               <span className="grid flex-1 leading-tight">
                 <span className="truncate font-medium text-foreground">{label}</span>
@@ -108,7 +108,7 @@ function ScopeSwitcher() {
           </DropdownMenuTrigger>
           {/* Two number columns under their own headings, so the eye runs straight down the SLA risk. */}
           <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-80" align="start" side={isMobile || state === 'expanded' ? 'bottom' : 'right'} sideOffset={4}>
-            <RiskHead>ลูกค้าที่ดู</RiskHead>
+            <RiskHead>Customers in view</RiskHead>
             {customers.map((c) => (
               <DropdownMenuCheckboxItem key={c.id} checked={selected.includes(c.id)} onCheckedChange={() => toggle(c.id)} onSelect={(e) => e.preventDefault()}>
                 <span className="flex-1 truncate">{c.name}</span>
@@ -119,7 +119,7 @@ function ScopeSwitcher() {
             {/* The icon sits in the check column, so the words start where the names do. */}
             <DropdownMenuItem disabled={scope === null} onSelect={() => setScope(null)}>
               <Building2 />
-              ดูทุกลูกค้า
+              Show all customers
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -133,38 +133,38 @@ function ScopeSwitcher() {
 type NavItem = { to: string; label: string; icon: typeof Inbox; ready: boolean };
 const NAV: { label: string; items: NavItem[] }[] = [
   {
-    label: 'ทำงาน',
+    label: 'Work',
     items: [
-      { to: 'work', label: 'งาน', icon: Inbox, ready: true },
-      { to: 'cases', label: 'เคส', icon: Table2, ready: true },
+      { to: 'work', label: 'Queue', icon: Inbox, ready: true },
+      { to: 'cases', label: 'Incidents', icon: Table2, ready: true },
       { to: 'violations', label: 'Violations', icon: Siren, ready: true },
       { to: 'ioc', label: 'IoC', icon: ShieldAlert, ready: true },
     ],
   },
   {
-    label: 'เฝ้าระวัง',
+    label: 'Monitoring',
     items: [
-      { to: 'sla', label: 'SLA และ KPI', icon: Gauge, ready: true },
-      { to: 'sources', label: 'Log Source', icon: Activity, ready: true },
-      { to: 'flow', label: 'Flow Status', icon: Workflow, ready: true },
+      { to: 'sla', label: 'SLA & KPI', icon: Gauge, ready: true },
+      { to: 'sources', label: 'Log sources', icon: Activity, ready: true },
+      { to: 'flow', label: 'Flow status', icon: Workflow, ready: true },
     ],
   },
   {
-    label: 'ส่งถึงลูกค้า',
+    label: 'Customer delivery',
     items: [
       /* Daily first: the send log carries the mail that waits for a check or failed. The sender configs are set once. */
-      { to: 'deliveries', label: 'ประวัติการส่ง', icon: Send, ready: true },
-      { to: 'templates', label: 'Template', icon: LayoutTemplate, ready: true },
-      { to: 'reports', label: 'รายงาน', icon: FileText, ready: true },
-      { to: 'senders', label: 'ผู้ส่งเมล', icon: AtSign, ready: true },
+      { to: 'deliveries', label: 'Outbox', icon: Send, ready: true },
+      { to: 'templates', label: 'Templates', icon: LayoutTemplate, ready: true },
+      { to: 'reports', label: 'Reports', icon: FileText, ready: true },
+      { to: 'senders', label: 'Mail senders', icon: AtSign, ready: true },
     ],
   },
   {
-    label: 'ตั้งค่า',
+    label: 'Settings',
     items: [
-      { to: 'customers', label: 'ลูกค้า', icon: Building2, ready: true },
+      { to: 'customers', label: 'Customers', icon: Building2, ready: true },
       { to: 'policy', label: 'Auto Incident Policy', icon: Zap, ready: true },
-      { to: 'accounts', label: 'บัญชีและสิทธิ์', icon: Users, ready: true },
+      { to: 'accounts', label: 'Users & roles', icon: Users, ready: true },
       { to: 'admin', label: 'Admin Console', icon: Terminal, ready: true },
     ],
   },
@@ -203,15 +203,16 @@ function NavMain({ page }: { page: string }) {
     accounts: accountsWaiting,
     admin: adminWaiting,
   };
+  const needs = (n: number, one: string) => `${plural(n, one)} ${n === 1 ? 'needs' : 'need'} attention`;
   const tooltips: Record<string, string> = {
-    violations: `รอคัดกรอง ${pendingViolations} กลุ่ม`,
-    deliveries: `ต้องจัดการ ${mailToHandle} เมล`,
-    flow: `ต้องจัดการ ${flowWaiting} รายการ`,
-    sources: `ต้องจัดการ ${sourcesWaiting} รายการ`,
-    reports: `ต้องจัดการ ${reportsWaiting} ฉบับ`,
-    policy: `${policies.length} กฎ · ยังไม่ได้ตั้ง ${unsetPolicies} ชื่อ`,
-    accounts: `ต้องจัดการ ${accountsWaiting} บัญชี`,
-    admin: `ต้องจัดการ ${adminWaiting} รายการ`,
+    violations: `${plural(pendingViolations, 'group')} to triage`,
+    deliveries: needs(mailToHandle, 'email'),
+    flow: needs(flowWaiting, 'item'),
+    sources: needs(sourcesWaiting, 'item'),
+    reports: needs(reportsWaiting, 'edition'),
+    policy: `${plural(policies.length, 'rule')} · ${plural(unsetPolicies, 'policy name')} not set`,
+    accounts: needs(accountsWaiting, 'account'),
+    admin: needs(adminWaiting, 'item'),
   };
 
   return (
@@ -219,9 +220,9 @@ function NavMain({ page }: { page: string }) {
       <SidebarGroup>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton variant="outline" tooltip="ค้นหา · Ctrl K" className="text-muted-foreground" onClick={() => setPaletteOpen(true)}>
+            <SidebarMenuButton variant="outline" tooltip="Search · Ctrl K" className="text-muted-foreground" onClick={() => setPaletteOpen(true)}>
               <Search />
-              <span>ค้นหาเคส IP Hash</span>
+              <span>Search incidents, IPs</span>
               <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">Ctrl K</Kbd>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -242,7 +243,7 @@ function NavMain({ page }: { page: string }) {
                   if (!item.ready) {
                     return (
                       <SidebarMenuItem key={item.to}>
-                        <SidebarMenuButton tooltip={`${item.label} · รอบถัดไป`} className="text-sidebar-foreground/70" onClick={() => toast(`${item.label} อยู่ในรอบถัดไป`)}>
+                        <SidebarMenuButton tooltip={`${item.label} · Coming in a later phase`} className="text-sidebar-foreground/70" onClick={() => toast(`${item.label} is coming in a later phase.`)}>
                           <item.icon />
                           <span>{item.label}</span>
                         </SidebarMenuButton>
@@ -251,7 +252,7 @@ function NavMain({ page }: { page: string }) {
                   }
                   return (
                     <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton asChild isActive={active} tooltip={item.to === 'work' && breached ? `${item.label} · เกิน SLA ${breached}` : tooltips[item.to] ? `${item.label} · ${tooltips[item.to]}` : item.label} className={ACTIVE}>
+                      <SidebarMenuButton asChild isActive={active} tooltip={item.to === 'work' && breached ? `${item.label} · ${breached} SLA breached` : tooltips[item.to] ? `${item.label} · ${tooltips[item.to]}` : item.label} className={ACTIVE}>
                         <a href={`#/${item.to}`} aria-current={active ? 'page' : undefined} onClick={() => setOpenMobile(false)}>
                           <item.icon />
                           <span>{item.label}</span>
@@ -259,7 +260,7 @@ function NavMain({ page }: { page: string }) {
                       </SidebarMenuButton>
                       {item.to === 'work' && breached > 0 && (
                         <>
-                          <SidebarMenuBadge className="rounded-full bg-[var(--sev-critical-fill)] px-1.5 font-mono text-white peer-data-[active=true]/menu-button:text-white peer-hover/menu-button:text-white" title={`เกิน SLA ${breached} เคส`}>
+                          <SidebarMenuBadge className="rounded-full bg-[var(--sev-critical-fill)] px-1.5 font-mono text-white peer-data-[active=true]/menu-button:text-white peer-hover/menu-button:text-white" title={`${plural(breached, 'incident')} SLA breached`}>
                             {breached}
                           </SidebarMenuBadge>
                           <span className="pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full bg-[var(--sev-critical-fill)] ring-2 ring-sidebar group-data-[collapsible=icon]:block" aria-hidden="true" />
@@ -294,7 +295,7 @@ function NavUser() {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`บัญชี ${account.short}`}>
+            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`Account: ${account.short}`}>
               <Avatar className="size-8 rounded-md">
                 <AvatarFallback className="rounded-md">{account.name.charAt(0)}</AvatarFallback>
               </Avatar>
@@ -312,12 +313,12 @@ function NavUser() {
             </DropdownMenuLabel>
             <DropdownMenuItem onSelect={() => navigate('/me')}>
               <UserRound />
-              บัญชีของฉัน
+              My account
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Users />
-                สลับผู้ใช้ (ต้นแบบ)
+                Switch user (prototype)
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="min-w-64">
                 <DropdownMenuRadioGroup value={account.id} onValueChange={pick}>
@@ -338,15 +339,15 @@ function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
               {theme === 'dark' ? <Sun /> : <Moon />}
-              {theme === 'dark' ? 'โหมดสว่าง' : 'โหมดมืด'}
+              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
             </DropdownMenuItem>
             <DropdownMenuCheckboxItem checked={shortcuts} onCheckedChange={setShortcuts} onSelect={(e) => e.preventDefault()}>
-              ปุ่มลัด J K A S /
+              Shortcuts J K A S /
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={signOut}>
               <LogOut />
-              ออกจากระบบ
+              Sign out
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{APP_VERSION}</DropdownMenuLabel>
@@ -359,7 +360,7 @@ function NavUser() {
 
 export function AppSidebar({ page }: { page: string }) {
   return (
-    <Sidebar collapsible="icon" aria-label="เมนูหลัก">
+    <Sidebar collapsible="icon" aria-label="Main menu">
       {/* Same height as every page's top bar, so the two hairlines meet. */}
       <SidebarHeader className="h-[52px] justify-center border-b border-sidebar-border px-2 py-0">
         <ScopeSwitcher />
@@ -379,7 +380,7 @@ export function AppSidebar({ page }: { page: string }) {
 function LiveClock() {
   const now = useNow(1000);
   return (
-    <span className="live-clock" title="เวลาปัจจุบัน">
+    <span className="live-clock" title="Current time">
       <i aria-hidden="true" />
       {fmtTime(now, true)}
     </span>
@@ -393,15 +394,15 @@ function ReadOnlyNote() {
   const resource = PAGE_RESOURCE[useRoute()[0] ?? 'work'];
   if (!resource || !can(resource, 'view')) return null;
   const def = resourceOf(resource);
-  /* The level just above seeing: แก้ไข for most areas, จัดการ where an area has no แก้ไข (Admin Console). */
+  /* The level just above seeing: Edit for most areas, Manage where an area has no Edit (Admin Console). */
   const next = def.levels[def.levels.indexOf('view') + 1];
   if (!next || can(resource, next)) return null;
   const adds = myRole?.side === 'customer' ? def.customerAdds?.[next] : def.adds[next];
   return (
-    <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={`บทบาท ${myRole?.name ?? ''} ดูได้อย่างเดียว${adds ? ` ระดับ${LEVEL_LABEL[next]}จะ${adds}` : ''}`} data-readonly>
+    <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={`The ${myRole?.name ?? ''} role is view only.${adds ? ` ${LEVEL_LABEL[next]} access adds: ${adds}` : ''}`} data-readonly>
       <Eye className="size-3.5 flex-none" aria-hidden="true" />
       <span className="truncate">
-        ดูได้อย่างเดียว<span className="max-lg:hidden"> · บทบาท {myRole?.name} แก้{spaced(def.label)}ไม่ได้</span>
+        View only<span className="max-lg:hidden"> · The {myRole?.name} role can't edit {def.label}</span>
       </span>
     </span>
   );
@@ -410,7 +411,7 @@ function ReadOnlyNote() {
 export function PageBar({ title, crumbs, meta, children }: { title: ReactNode; crumbs?: { label: string; href: string }[]; meta?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-bar">
-      <SidebarTrigger className="-ml-1 text-muted-foreground" aria-label="ย่อหรือขยายเมนู" />
+      <SidebarTrigger className="-ml-1 text-muted-foreground" aria-label="Collapse or expand menu" />
       <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
       {crumbs ? (
         <Breadcrumb className="min-w-0">

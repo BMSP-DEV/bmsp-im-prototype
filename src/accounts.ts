@@ -1,4 +1,4 @@
-import { slaOf } from './lib';
+import { plural, slaOf } from './lib';
 import { CUSTOMERS, INCIDENTS } from './mock';
 import { issueDueAt, issueOverdue, periodLabel, REPORT_ISSUES, REPORT_PLANS } from './reports';
 import { SENDS } from './sends';
@@ -21,7 +21,7 @@ import type {
 
 /* Accounts, roles, the sign-in log and notifications (round 6). Fixes from the old system (soc-dashboard A1–A4, ภ1–ภ2):
    - a level per area instead of loose View/Edit/Delete boxes, so a role cannot hold Edit without View;
-   - "admin" is a role like any other with every area at จัดการ, never a name the code checks;
+   - "admin" is a role like any other with every area at Manage, never a name the code checks;
    - customers are picked from the customer list, never typed, and a customer role must name at least one;
    - Keycloak locks an account after wrong passwords or codes, and an admin can unlock it from IM2;
    - a person who leaves is suspended, not deleted, so their name on old cases still reads;
@@ -35,9 +35,9 @@ const DAY = 24 * HOUR;
 /* ---------- Areas and levels ---------- */
 
 export const LEVELS: AccessLevel[] = ['none', 'view', 'edit', 'manage'];
-export const LEVEL_LABEL: Record<AccessLevel, string> = { none: 'ไม่เห็น', view: 'ดู', edit: 'แก้ไข', manage: 'จัดการ' };
+export const LEVEL_LABEL: Record<AccessLevel, string> = { none: 'No access', view: 'View', edit: 'Edit', manage: 'Manage' };
 
-/* Thai runs its words together, but an English area name inside a Thai sentence needs a space on the side that touches Thai. */
+/* Pads a name with a space on each side that is a Latin letter, for callers that run it into the text around it. */
 export const spaced = (name: string) => `${/^[A-Za-z]/.test(name) ? ' ' : ''}${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}`;
 const RANK: Record<AccessLevel, number> = { none: 0, view: 1, edit: 2, manage: 3 };
 export const atLeast = (have: AccessLevel, need: AccessLevel) => RANK[have] >= RANK[need];
@@ -46,7 +46,7 @@ export interface ResourceDef {
   id: ResourceId;
   label: string;
   /* The sidebar group, so the role editor reads in the same order as the menu. */
-  group: 'ทำงาน' | 'เฝ้าระวัง' | 'ส่งถึงลูกค้า' | 'ตั้งค่า';
+  group: 'Work' | 'Monitoring' | 'Customer delivery' | 'Settings';
   /* The levels this area has, lowest first. Not every area has every level: SLA can only be seen. */
   levels: AccessLevel[];
   /* What each level adds to the one below, in an analyst's words. */
@@ -61,135 +61,135 @@ export interface ResourceDef {
 export const RESOURCES: ResourceDef[] = [
   {
     id: 'cases',
-    label: 'เคส',
-    group: 'ทำงาน',
+    label: 'Incidents',
+    group: 'Work',
     levels: ['none', 'view', 'edit', 'manage'],
     adds: {
-      view: 'อ่านเคส ตัวบ่งชี้ สนทนา และไทม์ไลน์ ในหน้างานและเคส และ Export',
-      edit: 'รับงาน เปลี่ยนสถานะ ตอบลูกค้า ส่งเมลแจ้งเหตุ และปิดเคส',
-      manage: 'เพิ่มและนำเข้า Incident และเปิดเคสใหม่ (Re-Open)',
+      view: 'Read incidents, indicators, conversations and timelines in Queue and Incidents, and export',
+      edit: 'Assign, change status, reply to customers, send incident emails and close incidents',
+      manage: 'Add and import incidents, and reopen closed ones',
     },
     customerMax: 'edit',
-    customerAdds: { view: 'อ่านเคสของลูกค้าตัวเอง ยกเว้นบันทึกภายใน SOC และ Export', edit: 'ตอบในเคสและแนบไฟล์' },
+    customerAdds: { view: 'Read their own organization’s incidents, except SOC internal notes, and export', edit: 'Reply on incidents and attach files' },
     scoped: true,
   },
   {
     id: 'violations',
     label: 'Violations',
-    group: 'ทำงาน',
+    group: 'Work',
     levels: ['none', 'view', 'edit'],
-    adds: { view: 'ดูคิว Violations และ Alarm', edit: 'Ack และเปิดเคสจาก Violation' },
+    adds: { view: 'View the Violations and Alarm queue', edit: 'Ack violations and open incidents from them' },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'ioc',
     label: 'IoC',
-    group: 'ทำงาน',
+    group: 'Work',
     levels: ['none', 'view', 'edit'],
-    adds: { view: 'ดูรายการ IoC', edit: 'เพิ่มและลบ IoC และส่ง Isolate จากเคส' },
+    adds: { view: 'View the IoC list', edit: 'Add and delete IoCs, and send Isolate from an incident' },
     customerMax: 'none',
     scoped: false,
   },
   {
     id: 'sla',
-    label: 'SLA และ KPI',
-    group: 'เฝ้าระวัง',
+    label: 'SLA & KPI',
+    group: 'Monitoring',
     levels: ['none', 'view'],
-    adds: { view: 'ดู SLA, MTTD, MTTR และแนวโน้มเคส' },
+    adds: { view: 'View SLA, MTTD, MTTR and incident trends' },
     customerMax: 'view',
-    customerAdds: { view: 'ดู SLA และแนวโน้มเคสของลูกค้าตัวเอง' },
+    customerAdds: { view: 'View SLA and incident trends for their own organization' },
     scoped: true,
   },
   {
     id: 'sources',
-    label: 'Log Source',
-    group: 'เฝ้าระวัง',
+    label: 'Log sources',
+    group: 'Monitoring',
     levels: ['none', 'view', 'edit', 'manage'],
     adds: {
-      view: 'ดูสถานะ source และ EPS',
-      edit: 'เพิ่มและแก้ source ผูก resource group และบันทึกว่าแจ้งลูกค้าแล้ว',
-      manage: 'ลบ source และตั้งเกณฑ์หยุดส่ง',
+      view: 'View source status and EPS',
+      edit: 'Add and edit sources, link resource groups and record that the customer was told',
+      manage: 'Delete sources and set the stopped-sending threshold',
     },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'flow',
-    label: 'Flow Status',
-    group: 'เฝ้าระวัง',
+    label: 'Flow status',
+    group: 'Monitoring',
     levels: ['none', 'view', 'edit', 'manage'],
     adds: {
-      view: 'ดูสถานะช่องทางรับ event และ alert ที่ค้าง',
-      edit: 'ลองใหม่ เปิดเคส หรือปล่อย alert ที่ค้าง และสั่งดึงทันที',
-      manage: 'เปิดปิดช่องทาง และเปลี่ยนกุญแจของช่องทาง',
+      view: 'View event intake pipelines and stuck alerts',
+      edit: 'Retry, open incidents from or release stuck alerts, and pull now',
+      manage: 'Turn pipelines on and off, and rotate pipeline keys',
     },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'deliveries',
-    label: 'ประวัติการส่ง',
-    group: 'ส่งถึงลูกค้า',
+    label: 'Outbox',
+    group: 'Customer delivery',
     levels: ['none', 'view', 'edit'],
-    adds: { view: 'ดูทุกการส่งเมลถึงลูกค้า', edit: 'ปล่อยหรือไม่ส่งเมลที่รอตรวจ ส่งใหม่ และยืนยันว่าลูกค้าได้รับ' },
+    adds: { view: 'View every email sent to customers', edit: 'Release or drop held emails, resend, and confirm the customer received them' },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'templates',
-    label: 'Template',
-    group: 'ส่งถึงลูกค้า',
+    label: 'Templates',
+    group: 'Customer delivery',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'ดู template เมลและรายงาน', edit: 'สร้างและแก้ template', manage: 'ลบ template และแก้กติกาการเลือก template' },
+    adds: { view: 'View email and report templates', edit: 'Create and edit templates', manage: 'Delete templates and edit the template selection rules' },
     customerMax: 'none',
     scoped: false,
   },
   {
     id: 'reports',
-    label: 'รายงาน',
-    group: 'ส่งถึงลูกค้า',
+    label: 'Reports',
+    group: 'Customer delivery',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'ดูฉบับรายงานและแผนรายงาน', edit: 'เขียน ตรวจ และส่งฉบับรายงาน', manage: 'ตั้งแผนรายงานของลูกค้า' },
+    adds: { view: 'View report editions and plans', edit: 'Write, review and send report editions', manage: 'Set customers’ report plans' },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'senders',
-    label: 'ผู้ส่งเมล',
-    group: 'ส่งถึงลูกค้า',
+    label: 'Mail senders',
+    group: 'Customer delivery',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'ดูผู้ส่งเมลและผลทดสอบ', edit: 'ทดสอบการเชื่อมต่อ', manage: 'เพิ่ม แก้ และลบผู้ส่ง และเปลี่ยนรหัสผ่านหรือ secret' },
+    adds: { view: 'View mail senders and test results', edit: 'Test connections', manage: 'Add, edit and delete senders, and change passwords or secrets' },
     customerMax: 'none',
     scoped: false,
   },
   {
     id: 'customers',
-    label: 'ลูกค้า',
-    group: 'ตั้งค่า',
+    label: 'Customers',
+    group: 'Settings',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'ดูการตั้งค่าลูกค้า', edit: 'แก้หน่วยงาน ผู้รับ SLA และการส่งเคส', manage: 'เพิ่มและลบลูกค้า' },
+    adds: { view: 'View customer settings', edit: 'Edit departments, recipients, SLA and incident delivery', manage: 'Add and delete customers' },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'policy',
     label: 'Auto Incident Policy',
-    group: 'ตั้งค่า',
+    group: 'Settings',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'ดูกฎ Auto Incident Policy', edit: 'ตั้งและแก้กฎ', manage: 'ลบกฎ' },
+    adds: { view: 'View Auto Incident Policy rules', edit: 'Set and edit rules', manage: 'Delete rules' },
     customerMax: 'none',
     scoped: true,
   },
   {
     id: 'accounts',
-    label: 'บัญชีและสิทธิ์',
-    group: 'ตั้งค่า',
+    label: 'Users & roles',
+    group: 'Settings',
     levels: ['none', 'view', 'edit', 'manage'],
     adds: {
-      view: 'ดูผู้ใช้ บทบาท และบันทึกการเข้าสู่ระบบ',
-      edit: 'เชิญ ระงับ ปลดล็อก รีเซ็ต 2FA และเปลี่ยนบทบาทหรือลูกค้าของผู้ใช้',
-      manage: 'สร้าง แก้ และลบบทบาท และให้คนอื่นจัดการบัญชีได้',
+      view: 'View users, roles and the sign-in log',
+      edit: 'Invite, suspend, unlock, reset 2FA and change a user’s role or customers',
+      manage: 'Create, edit and delete roles, and let others manage accounts',
     },
     customerMax: 'none',
     scoped: false,
@@ -197,9 +197,9 @@ export const RESOURCES: ResourceDef[] = [
   {
     id: 'admin',
     label: 'Admin Console',
-    group: 'ตั้งค่า',
+    group: 'Settings',
     levels: ['none', 'view', 'manage'],
-    adds: { view: 'ดูสถานะระบบ การเชื่อมต่อ การแจ้งทีม กุญแจของระบบอื่น และบันทึกการเปลี่ยนแปลง', manage: 'ตั้งการเชื่อมต่อและเส้นทางแจ้งทีม ออก หมุน และยกเลิกกุญแจให้ระบบอื่น' },
+    adds: { view: 'View system status, connections, team alerts, API keys and the change log', manage: 'Set connections and team alert routes, and issue, rotate and revoke API keys' },
     customerMax: 'none',
     scoped: false,
   },
@@ -207,7 +207,7 @@ export const RESOURCES: ResourceDef[] = [
 
 export const resourceOf = (id: ResourceId) => RESOURCES.find((r) => r.id === id) as ResourceDef;
 
-/* Which area each route belongs to. A route that is not listed is open to everyone signed in (บัญชีของฉัน). */
+/* Which area each route belongs to. A route that is not listed is open to everyone signed in (My account). */
 export const PAGE_RESOURCE: Record<string, ResourceId> = {
   work: 'cases',
   cases: 'cases',
@@ -231,14 +231,14 @@ export const levelIn = (role: AccountRole | undefined, resource: ResourceId): Ac
 
 /* Where a role lands after signing in, or when it opens a page it does not reach: the first menu it can see. */
 const HOMES: { to: string; label: string }[] = [
-  { to: 'work', label: 'งาน' },
+  { to: 'work', label: 'Queue' },
   { to: 'violations', label: 'Violations' },
-  { to: 'sla', label: 'SLA และ KPI' },
-  { to: 'sources', label: 'Log Source' },
-  { to: 'deliveries', label: 'ประวัติการส่ง' },
-  { to: 'reports', label: 'รายงาน' },
-  { to: 'customers', label: 'ลูกค้า' },
-  { to: 'accounts', label: 'บัญชีและสิทธิ์' },
+  { to: 'sla', label: 'SLA & KPI' },
+  { to: 'sources', label: 'Log sources' },
+  { to: 'deliveries', label: 'Outbox' },
+  { to: 'reports', label: 'Reports' },
+  { to: 'customers', label: 'Customers' },
+  { to: 'accounts', label: 'Users & roles' },
   { to: 'admin', label: 'Admin Console' },
 ];
 export const homeFor = (can: (resource: ResourceId, level?: AccessLevel) => boolean) => HOMES.find((h) => can(PAGE_RESOURCE[h.to])) ?? null;
@@ -263,11 +263,11 @@ export function fitGrants(grants: Record<ResourceId, AccessLevel>, side: RoleSid
 export function roleProblems(role: AccountRole, roles: AccountRole[]): string[] {
   const out: string[] = [];
   const name = role.name.trim();
-  if (!name) out.push('ตั้งชื่อบทบาท');
-  else if (roles.some((r) => r.id !== role.id && r.name.trim().toLowerCase() === name.toLowerCase())) out.push(`มีบทบาทชื่อ “${name}” แล้ว`);
-  if (RESOURCES.every((def) => role.grants[def.id] === 'none')) out.push('บทบาทต้องเห็นอย่างน้อยหนึ่งเมนู');
+  if (!name) out.push('Name the role.');
+  else if (roles.some((r) => r.id !== role.id && r.name.trim().toLowerCase() === name.toLowerCase())) out.push(`A role named “${name}” already exists.`);
+  if (RESOURCES.every((def) => role.grants[def.id] === 'none')) out.push('A role must see at least one menu.');
   for (const def of RESOURCES) {
-    if (!levelsFor(def.id, role.side).includes(role.grants[def.id])) out.push(`${def.label} ให้ระดับ “${LEVEL_LABEL[role.grants[def.id]]}” กับบทบาท${role.side === 'customer' ? 'ของลูกค้า' : ''}นี้ไม่ได้`);
+    if (!levelsFor(def.id, role.side).includes(role.grants[def.id])) out.push(`${def.label} can’t be “${LEVEL_LABEL[role.grants[def.id]]}” for this ${role.side === 'customer' ? 'customer ' : ''}role.`);
   }
   return out;
 }
@@ -283,18 +283,18 @@ const grants = (g: Partial<Record<ResourceId, AccessLevel>>): Record<ResourceId,
 export const ROLES: AccountRole[] = [
   {
     id: 'admin',
-    name: 'ผู้ดูแลระบบ',
-    description: 'ทุกเมนูทุกระดับ รวมบัญชีและสิทธิ์ และ Admin Console',
+    name: 'Admin',
+    description: 'Every menu at every level, including Users & roles and Admin Console.',
     side: 'soc',
     builtIn: true,
     grants: grants(Object.fromEntries(RESOURCES.map((r) => [r.id, r.levels[r.levels.length - 1]]))),
     updatedAt: NOW - 400 * DAY,
-    updatedBy: 'ระบบ',
+    updatedBy: 'System',
   },
   {
     id: 'lead',
-    name: 'หัวหน้ากะ',
-    description: 'ทำงานทุกเมนู ตั้งกฎ Policy แผนรายงาน และ Log Source ดูผู้ใช้และบันทึกการเข้าสู่ระบบ',
+    name: 'Shift lead',
+    description: 'Works every menu and sets Policy rules, report plans and log sources. Views users and the sign-in log.',
     side: 'soc',
     builtIn: true,
     grants: grants({
@@ -313,12 +313,12 @@ export const ROLES: AccountRole[] = [
       accounts: 'view',
     }),
     updatedAt: NOW - 400 * DAY,
-    updatedBy: 'ระบบ',
+    updatedBy: 'System',
   },
   {
     id: 'analyst',
     name: 'SOC analyst',
-    description: 'ทำงานเคส Violations IoC รายงาน และการส่งถึงลูกค้า ดูการตั้งค่าได้แต่แก้ไม่ได้',
+    description: 'Works incidents, Violations, IoC, reports and customer delivery. Can view settings but not change them.',
     side: 'soc',
     builtIn: true,
     grants: grants({
@@ -336,7 +336,7 @@ export const ROLES: AccountRole[] = [
       policy: 'view',
     }),
     updatedAt: NOW - 400 * DAY,
-    updatedBy: 'ระบบ',
+    updatedBy: 'System',
   },
   {
     id: 'auditor',
@@ -365,13 +365,13 @@ export const ROLES: AccountRole[] = [
   },
   {
     id: 'customer',
-    name: 'ลูกค้า',
-    description: 'อ่านเคสของลูกค้าตัวเอง ตอบในเคส แนบไฟล์ และดู SLA',
+    name: 'Customer',
+    description: 'Reads their own organization’s incidents, replies on them, attaches files and views SLA.',
     side: 'customer',
     builtIn: true,
     grants: grants({ cases: 'edit', sla: 'view' }),
     updatedAt: NOW - 400 * DAY,
-    updatedBy: 'ระบบ',
+    updatedBy: 'System',
   },
   {
     id: 'customer-exec',
@@ -385,7 +385,7 @@ export const ROLES: AccountRole[] = [
   },
 ];
 
-export const ROLE_SIDE_LABEL: Record<RoleSide, string> = { soc: 'ทีม SOC', customer: 'ลูกค้า' };
+export const ROLE_SIDE_LABEL: Record<RoleSide, string> = { soc: 'SOC team', customer: 'Customer' };
 
 /* ---------- Accounts ---------- */
 
@@ -402,7 +402,7 @@ export const ACCOUNTS: Account[] = [
     customers: null,
     status: 'active',
     createdAt: NOW - 400 * DAY,
-    createdBy: 'ระบบ',
+    createdBy: 'System',
     twoFactorSince: NOW - 400 * DAY,
     passwordChangedAt: NOW - 61 * DAY,
     lastSignIn: { at: NOW - 3.2 * HOUR, ip: '10.20.1.15', device: OFFICE },
@@ -628,12 +628,12 @@ export const KEYCLOAK_ACCOUNT_URL = 'https://sso.im2.example/realms/im2/account'
 export type AccountState = 'active' | 'locked' | 'setup-2fa' | 'invited' | 'invite-expired' | 'suspended';
 
 export const ACCOUNT_STATE_LABEL: Record<AccountState, string> = {
-  active: 'ใช้งานได้',
-  locked: 'ล็อกอยู่',
-  'setup-2fa': 'รอตั้ง 2FA ใหม่',
-  invited: 'รอตอบรับคำเชิญ',
-  'invite-expired': 'คำเชิญหมดอายุ',
-  suspended: 'ระงับแล้ว',
+  active: 'Active',
+  locked: 'Locked',
+  'setup-2fa': 'Awaiting 2FA setup',
+  invited: 'Invited',
+  'invite-expired': 'Invite expired',
+  suspended: 'Suspended',
 };
 
 export function accountState(a: Account, now = Date.now()): AccountState {
@@ -655,48 +655,48 @@ export const accountsToHandle = (accounts: Account[], now = Date.now()) =>
     return s === 'locked' || s === 'invite-expired';
   }).length;
 
-/* "ทุกลูกค้า", one name, or a count with the names in the title. */
+/* "All customers", one name, or a count with the names in the title. */
 export function accessLabel(customers: string[] | null, names: (id: string) => string): string {
-  if (customers === null) return 'ทุกลูกค้า';
+  if (customers === null) return 'All customers';
   if (customers.length === 1) return names(customers[0]);
-  return `${customers.length} ลูกค้า`;
+  return plural(customers.length, 'customer');
 }
 
 /* Where an address is, as far as IM2 can tell. */
 export function placeOf(ip: string): { label: string; known: boolean } {
-  if (ip.startsWith('10.20.')) return { label: 'สำนักงาน SOC', known: true };
-  if (ip.startsWith('10.30.')) return { label: 'VPN ของ SOC', known: true };
-  if (ip.startsWith('192.0.2.')) return { label: 'เครือข่ายลูกค้า', known: true };
-  return { label: 'เครือข่ายภายนอก', known: false };
+  if (ip.startsWith('10.20.')) return { label: 'SOC office', known: true };
+  if (ip.startsWith('10.30.')) return { label: 'SOC VPN', known: true };
+  if (ip.startsWith('192.0.2.')) return { label: 'Customer network', known: true };
+  return { label: 'External network', known: false };
 }
 
 /* ---------- Sign-in log ---------- */
 
 export const AUTH_EVENT_LABEL: Record<AuthEventKind, string> = {
-  'sign-in': 'เข้าสู่ระบบ',
-  'password-wrong': 'รหัสผ่านผิด',
-  'code-wrong': 'รหัส 2FA ผิด',
-  locked: 'บัญชีถูกล็อก',
-  unlocked: 'ปลดล็อก',
-  'sign-out': 'ออกจากระบบ',
-  'idle-timeout': 'ออกเองเพราะไม่ได้ใช้งาน',
-  'session-expired': 'ออกเองเพราะครบเวลา',
-  'session-revoked': 'ถูกให้ออกจากระบบ',
-  'password-changed': 'เปลี่ยนรหัสผ่าน',
-  'reset-asked': 'ขอลิงก์ตั้งรหัสผ่านใหม่',
-  'password-reset': 'ตั้งรหัสผ่านใหม่จากลิงก์',
-  'two-factor-set': 'ตั้ง 2FA',
-  'two-factor-reset': 'รีเซ็ต 2FA',
-  invited: 'เชิญเข้าใช้',
-  'invite-accepted': 'ตอบรับคำเชิญ',
-  'invite-cancelled': 'ยกเลิกคำเชิญ',
-  'role-changed': 'เปลี่ยนบทบาท',
-  'access-changed': 'เปลี่ยนลูกค้าที่เห็น',
-  suspended: 'ระงับบัญชี',
-  restored: 'เปิดใช้บัญชีอีกครั้ง',
-  'role-saved': 'บันทึกบทบาท',
-  'role-removed': 'ลบบทบาท',
-  'policy-changed': 'แก้นโยบายใน Keycloak',
+  'sign-in': 'Signed in',
+  'password-wrong': 'Wrong password',
+  'code-wrong': 'Wrong 2FA code',
+  locked: 'Account locked',
+  unlocked: 'Unlocked',
+  'sign-out': 'Signed out',
+  'idle-timeout': 'Signed out when idle',
+  'session-expired': 'Session expired',
+  'session-revoked': 'Signed out by admin',
+  'password-changed': 'Changed password',
+  'reset-asked': 'Asked for password reset link',
+  'password-reset': 'Reset password from link',
+  'two-factor-set': 'Set up 2FA',
+  'two-factor-reset': 'Reset 2FA',
+  invited: 'Invited',
+  'invite-accepted': 'Accepted invite',
+  'invite-cancelled': 'Cancelled invite',
+  'role-changed': 'Changed role',
+  'access-changed': 'Changed customer access',
+  suspended: 'Suspended account',
+  restored: 'Reactivated account',
+  'role-saved': 'Saved role',
+  'role-removed': 'Deleted role',
+  'policy-changed': 'Changed Keycloak policy',
 };
 
 /* bad: someone may be trying to get in. warn: a single miss. quiet: the rest. */
@@ -741,7 +741,7 @@ function seedEvents(): AuthEvent[] {
       kind,
       accountId: account?.id ?? null,
       email: account?.email ?? extra.email ?? '',
-      actor: extra.actor ?? account?.short ?? 'ระบบ',
+      actor: extra.actor ?? account?.short ?? 'System',
       ip: extra.ip ?? account?.lastSignIn?.ip ?? '10.20.1.15',
       device: extra.device ?? account?.lastSignIn?.device ?? OFFICE,
       detail: extra.detail,
@@ -771,7 +771,7 @@ function seedEvents(): AuthEvent[] {
       if (r() < 0.12) add(start - 70_000, 'password-wrong', a, { ip });
       add(start, 'sign-in', a, { ip });
       const end = start + 11.5 * HOUR + r() * 40 * MIN;
-      add(end, r() < 0.65 ? 'sign-out' : 'idle-timeout', a, { ip, actor: 'ระบบ' });
+      add(end, r() < 0.65 ? 'sign-out' : 'idle-timeout', a, { ip, actor: 'System' });
     }
     if (d % 3 === 1) {
       const wipa = byId('a-wipa');
@@ -793,37 +793,37 @@ function seedEvents(): AuthEvent[] {
   const pakin = byId('a-pakin');
   const attacker = { ip: '203.0.113.77', device: 'Chrome · Linux' };
   for (let i = 0; i < 5; i++) add(NOW - 9 * MIN + i * 62_000, 'password-wrong', pakin, attacker);
-  add(NOW - 4 * MIN - 50_000, 'locked', pakin, { ...attacker, actor: 'ระบบ', detail: 'รหัสผ่านผิด 5 ครั้งติดกัน ล็อก 15 นาที' });
+  add(NOW - 4 * MIN - 50_000, 'locked', pakin, { ...attacker, actor: 'System', detail: '5 wrong passwords in a row, locked for 15 min' });
 
   /* Guesses on an email nobody has. */
-  for (let i = 0; i < 3; i++) add(dayStart(2) + 3 * HOUR + (14 + i * 2) * MIN, 'password-wrong', null, { email: 'admin@im2.example', ip: '198.51.100.23', device: 'python-requests', actor: 'ไม่ทราบ' });
+  for (let i = 0; i < 3; i++) add(dayStart(2) + 3 * HOUR + (14 + i * 2) * MIN, 'password-wrong', null, { email: 'admin@im2.example', ip: '198.51.100.23', device: 'python-requests', actor: 'Unknown' });
 
   /* Account work by the admins. */
   const prawit = byId('a-prawit');
   add(NOW - 21 * HOUR, 'code-wrong', prawit);
   add(NOW - 21 * HOUR + 40_000, 'code-wrong', prawit);
   add(NOW - 20 * HOUR, 'two-factor-reset', prawit, { ...admin, detail: 'เปลี่ยนโทรศัพท์ โทรกลับยืนยันตัวตนแล้ว' });
-  add(NOW - 20 * HOUR + 5000, 'session-revoked', prawit, { ...admin, detail: 'ทุกอุปกรณ์ เพราะรีเซ็ต 2FA' });
+  add(NOW - 20 * HOUR + 5000, 'session-revoked', prawit, { ...admin, detail: 'All devices, because 2FA was reset' });
 
   const jenjira = byId('a-jenjira');
-  add(NOW - 46 * HOUR, 'invited', jenjira, { actor: 'อรทัย ม.', ip: '10.30.4.8', device: 'Chrome · macOS', detail: 'SOC analyst · ทุกลูกค้า' });
+  add(NOW - 46 * HOUR, 'invited', jenjira, { actor: 'อรทัย ม.', ip: '10.30.4.8', device: 'Chrome · macOS', detail: 'SOC analyst · All customers' });
 
-  add(NOW - 6 * DAY - 2 * HOUR, 'access-changed', byId('a-thanaphon'), { ...admin, detail: 'ทุกลูกค้า → มณีรัตน์ ฮอสปิทัล, ทะเลใต้ รีเทล' });
+  add(NOW - 6 * DAY - 2 * HOUR, 'access-changed', byId('a-thanaphon'), { ...admin, detail: 'All customers → มณีรัตน์ ฮอสปิทัล, ทะเลใต้ รีเทล' });
 
   const chon = byId('a-chonthicha');
   add(NOW - 20 * DAY, 'suspended', chon, { ...admin, detail: 'ลาออก เก็บบัญชีไว้ให้ชื่อในเคสเดิมยังอ่านได้' });
-  add(NOW - 20 * DAY + 3000, 'session-revoked', chon, { ...admin, detail: 'ทุกอุปกรณ์ เพราะระงับบัญชี' });
+  add(NOW - 20 * DAY + 3000, 'session-revoked', chon, { ...admin, detail: 'All devices, because the account was suspended' });
 
-  add(NOW - 30 * DAY - 2 * HOUR, 'policy-changed', null, { ...admin, email: '', detail: 'ล็อกหลังผิด 5 ครั้ง 15 นาที · รหัสผ่านอย่างน้อย 12 ตัวอักษร' });
-  add(NOW - 30 * DAY - HOUR, 'role-saved', null, { ...admin, email: '', detail: 'สร้างบทบาท ผู้ตรวจสอบ' });
+  add(NOW - 30 * DAY - 2 * HOUR, 'policy-changed', null, { ...admin, email: '', detail: 'Lock for 15 min after 5 failures · Password at least 12 characters' });
+  add(NOW - 30 * DAY - HOUR, 'role-saved', null, { ...admin, email: '', detail: 'Created role ผู้ตรวจสอบ' });
   const somsak = byId('a-somsak');
-  add(NOW - 30 * DAY, 'invited', somsak, { ...admin, detail: 'ผู้ตรวจสอบ · ทุกลูกค้า' });
+  add(NOW - 30 * DAY, 'invited', somsak, { ...admin, detail: 'ผู้ตรวจสอบ · All customers' });
   add(NOW - 29 * DAY, 'invite-accepted', somsak, { ip: '10.20.1.77', device: 'Edge · Windows 11' });
   add(NOW - 29 * DAY + 2 * MIN, 'two-factor-set', somsak, { ip: '10.20.1.77', device: 'Edge · Windows 11' });
   add(NOW - 23 * DAY, 'sign-in', somsak);
   add(NOW - 9 * DAY - 3 * HOUR, 'sign-in', somsak);
 
-  add(NOW - 12 * DAY - HOUR, 'role-saved', null, { ...admin, email: '', detail: 'สร้างบทบาท ผู้บริหารลูกค้า' });
+  add(NOW - 12 * DAY - HOUR, 'role-saved', null, { ...admin, email: '', detail: 'Created role ผู้บริหารลูกค้า' });
   const wanna = byId('a-wanna');
   add(NOW - 12 * DAY, 'invited', wanna, { ...admin, detail: 'ผู้บริหารลูกค้า · วารี ประกันภัย' });
   add(NOW - 11 * DAY, 'invite-accepted', wanna);
@@ -846,13 +846,13 @@ export const AUTH_EVENTS: AuthEvent[] = seedEvents();
 /* ---------- Notifications ---------- */
 
 export const NOTICE_KIND_LABEL: Record<NoticeKind, string> = {
-  'customer-reply': 'ลูกค้าตอบในเคส',
-  'soc-reply': 'SOC ตอบในเคส',
-  'sla-risk': 'เคสใกล้เกิน SLA',
-  'mail-held': 'เมลรอตรวจก่อนส่ง',
-  'mail-failed': 'ส่งเมลไม่สำเร็จ',
-  'report-late': 'รายงานเลยกำหนด',
-  'account-locked': 'บัญชีถูกล็อก',
+  'customer-reply': 'Customer reply',
+  'soc-reply': 'SOC reply',
+  'sla-risk': 'Incident near SLA breach',
+  'mail-held': 'Email awaiting review',
+  'mail-failed': 'Email failed to send',
+  'report-late': 'Report overdue',
+  'account-locked': 'Account locked',
 };
 
 /* Which kinds a side can receive, in the order the settings list them. */
@@ -897,7 +897,7 @@ export function commentNotice(inc: Incident, c: Comment, accounts: Account[], ro
       at: c.at,
       kind: 'customer-reply',
       customerId: inc.customerId,
-      title: `${customerName} ตอบในเคส ${inc.id}`,
+      title: `${customerName} replied on incident ${inc.id}`,
       text: c.text,
       href: `#/case/${inc.id}`,
       to: owner ? { accountIds: [owner] } : { resource: 'cases', level: 'edit' },
@@ -908,7 +908,7 @@ export function commentNotice(inc: Incident, c: Comment, accounts: Account[], ro
   if (c.internal) return null;
   const readers = accounts.filter((a) => roles.find((r) => r.id === a.roleId)?.side === 'customer' && a.customers?.includes(inc.customerId)).map((a) => a.id);
   if (!readers.length) return null;
-  return { id: `nt-${c.id}`, at: c.at, kind: 'soc-reply', customerId: inc.customerId, title: `ทีม SOC ตอบในเคส ${inc.id}`, text: c.text, href: `#/case/${inc.id}`, to: { accountIds: readers }, by: c.author, readBy: [] };
+  return { id: `nt-${c.id}`, at: c.at, kind: 'soc-reply', customerId: inc.customerId, title: `SOC team replied on incident ${inc.id}`, text: c.text, href: `#/case/${inc.id}`, to: { accountIds: readers }, by: c.author, readBy: [] };
 }
 
 function seedNotices(): Notice[] {
@@ -934,7 +934,7 @@ function seedNotices(): Notice[] {
           at: start + (over ? sla.target : sla.target * 0.75),
           kind: 'sla-risk',
           customerId: inc.customerId,
-          title: over ? `เคส ${inc.id} เกิน ${which} แล้ว` : `เคส ${inc.id} เหลือเวลา ${which} ไม่ถึง 25%`,
+          title: over ? `Incident ${inc.id} is over ${which}` : `Incident ${inc.id} has under 25% of ${which} left`,
           text: inc.title,
           href: `#/case/${inc.id}`,
           to: { accountIds: [owner] },
@@ -953,7 +953,7 @@ function seedNotices(): Notice[] {
       at: s.at,
       kind: held ? 'mail-held' : 'mail-failed',
       customerId: s.customerId,
-      title: held ? `เมลถึง ${name(s.customerId)} รอตรวจก่อนส่ง` : `ส่งเมลถึง ${name(s.customerId)} ไม่สำเร็จ`,
+      title: held ? `Email to ${name(s.customerId)} awaiting review` : `Email to ${name(s.customerId)} failed to send`,
       text: held ? s.subject : (s.detail ?? s.subject),
       href: '#/deliveries',
       to: { resource: 'deliveries', level: 'edit' },
@@ -970,8 +970,8 @@ function seedNotices(): Notice[] {
       at: issueDueAt(plan, issue),
       kind: 'report-late',
       customerId: issue.customerId,
-      title: `รายงานของ ${name(issue.customerId)} เลยกำหนด`,
-      text: `${plan.name} · ${periodLabel(plan.cadence, issue.periodStart)}`,
+      title: `Report for ${name(issue.customerId)} is overdue`,
+      text: `${plan.name} · ${periodLabel(plan.cadence, issue.periodStart, 'en')}`,
       href: '#/reports',
       to: { resource: 'reports', level: 'edit' },
       by: null,
@@ -988,8 +988,8 @@ function seedNotices(): Notice[] {
       at,
       kind: 'account-locked',
       customerId: null,
-      title: `บัญชี ${a.short} ถูกล็อก`,
-      text: `รหัสผ่านผิด ${a.failedSignIns} ครั้งติดกันจาก ${last?.ip ?? 'ไม่ทราบ'} (${placeOf(last?.ip ?? '').label})`,
+      title: `Account locked: ${a.short}`,
+      text: `${plural(a.failedSignIns, 'wrong password')} in a row from ${last?.ip ?? 'unknown address'} (${placeOf(last?.ip ?? '').label})`,
       href: `#/accounts/${a.id}`,
       to: { resource: 'accounts', level: 'edit' },
       by: null,
@@ -1013,8 +1013,8 @@ export function shortName(full: string): string {
 
 /* Why this choice of customers does not fit the role; null when it does. */
 export function accessProblem(role: AccountRole | undefined, customers: string[] | null): string | null {
-  if (!role) return 'เลือกบทบาท';
-  if (role.side === 'customer' && (customers === null || customers.length === 0)) return 'บทบาทของลูกค้าต้องเลือกลูกค้าอย่างน้อย 1 ราย';
-  if (customers !== null && customers.length === 0) return 'เลือกลูกค้าอย่างน้อย 1 ราย หรือเลือกทุกลูกค้า';
+  if (!role) return 'Choose a role.';
+  if (role.side === 'customer' && (customers === null || customers.length === 0)) return 'A customer role needs at least 1 customer.';
+  if (customers !== null && customers.length === 0) return 'Choose at least 1 customer, or All customers.';
   return null;
 }

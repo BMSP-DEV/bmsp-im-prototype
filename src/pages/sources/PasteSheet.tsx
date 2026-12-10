@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { plural } from '../../lib';
 import { useStore } from '../../store';
 import { nextSourceId, SOURCE_CATEGORY_LABEL } from '../../sources';
 import { Field, ON, Pill, Sheet, type Tone } from '../../ui';
@@ -12,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { blankSource, CATEGORIES, hostKey, ipProblem, KNOWN_PRODUCTS, parseCategory } from './model';
 
 const LIMIT = 500;
-const COLUMNS = ['Host', 'IP', 'OS หรือแพลตฟอร์ม', 'ประเภท', 'Log Source name', 'Resource group'];
+const COLUMNS = ['Host', 'IP', 'OS or platform', 'Type', 'Log source name', 'Resource group'];
 const HEADERS = ['host', 'hostname', 'ชื่อเครื่อง'];
 
 type Kind = 'new' | 'update' | 'skip' | 'invalid';
@@ -21,10 +22,10 @@ type Row = { key: number; line: number; cells: Cells };
 type Verdict = { kind: Kind; text: string; warn: string | null; source?: LogSource };
 
 const VERDICT: Record<Kind, { label: string; tone: Tone }> = {
-  new: { label: 'เพิ่มใหม่', tone: 'green' },
-  update: { label: 'อัปเดตของเดิม', tone: 'blue' },
-  skip: { label: 'ข้าม', tone: 'gray' },
-  invalid: { label: 'ไม่ถูกต้อง', tone: 'red' },
+  new: { label: 'New', tone: 'green' },
+  update: { label: 'Update', tone: 'blue' },
+  skip: { label: 'Skip', tone: 'gray' },
+  invalid: { label: 'Invalid', tone: 'red' },
 };
 
 /* Rows copied from Excel arrive tab-separated, one device a line, in the order of COLUMNS. */
@@ -45,24 +46,24 @@ function check(rows: Row[], customerId: string, sources: LogSource[], names: str
   return rows.map((row, i) => {
     const [host, ip, platform, catText, product, group] = row.cells;
     const none = { warn: null };
-    if (i === 0 && HEADERS.includes(host.toLowerCase())) return { kind: 'skip', text: 'หัวคอลัมน์', ...none };
-    const missing = [!host && 'Host', !platform && 'แพลตฟอร์ม', !catText && 'ประเภท', !product && 'ชื่อ', !group && 'Resource group'].filter(Boolean);
-    if (missing.length) return { kind: 'invalid', text: `ไม่มี ${missing.join(', ')} · ต้องเรียง ${COLUMNS.length} คอลัมน์ตามหัวตาราง`, ...none };
+    if (i === 0 && HEADERS.includes(host.toLowerCase())) return { kind: 'skip', text: 'Header row', ...none };
+    const missing = [!host && 'host', !platform && 'platform', !catText && 'type', !product && 'name', !group && 'resource group'].filter(Boolean);
+    if (missing.length) return { kind: 'invalid', text: `Missing ${missing.join(', ')} · needs ${COLUMNS.length} columns in header order`, ...none };
     const category = parseCategory(catText);
-    if (!category) return { kind: 'invalid', text: `ไม่รู้จักประเภท "${catText}" ใช้ ${CATEGORIES.map((c) => SOURCE_CATEGORY_LABEL[c]).join(', ')}`, ...none };
+    if (!category) return { kind: 'invalid', text: `Unknown type "${catText}". Use ${CATEGORIES.map((c) => SOURCE_CATEGORY_LABEL[c]).join(', ')}`, ...none };
     const ipErr = ipProblem(ip);
     if (ipErr) return { kind: 'invalid', text: ipErr, ...none };
     const key = hostKey(customerId, host);
-    if (first.has(key)) return { kind: 'skip', text: `ซ้ำกับแถวที่ ${rows[first.get(key)!].line}`, ...none };
+    if (first.has(key)) return { kind: 'skip', text: `Duplicate of row ${rows[first.get(key)!].line}`, ...none };
     first.set(key, i);
-    const warn = names.includes(product) ? null : `"${product}" เป็นชื่อใหม่ template rule อาจยังไม่รู้จัก`;
+    const warn = names.includes(product) ? null : `"${product}" is a new name. Template rules may not know it yet.`;
     const existing = sources.find((s) => hostKey(s.customerId, s.host) === key);
-    if (!existing) return { kind: 'new', text: `${product} · ${SOURCE_CATEGORY_LABEL[category]} · รอ log แรก`, warn };
+    if (!existing) return { kind: 'new', text: `${product} · ${SOURCE_CATEGORY_LABEL[category]} · waiting for first log`, warn };
     const next = { ip: ip || null, platform, category, product, resourceGroup: group };
     const changes = (Object.keys(next) as (keyof typeof next)[])
       .filter((k) => (existing[k] ?? '') !== (next[k] ?? ''))
-      .map((k) => `${k === 'resourceGroup' ? 'group' : k === 'category' ? 'ประเภท' : k === 'product' ? 'ชื่อ' : k === 'platform' ? 'แพลตฟอร์ม' : 'IP'} ${k === 'category' ? SOURCE_CATEGORY_LABEL[existing.category] : (existing[k] ?? '—')} → ${k === 'category' ? SOURCE_CATEGORY_LABEL[category] : (next[k] ?? '—')}`);
-    if (!changes.length) return { kind: 'skip', text: 'ตรงกับของเดิมแล้ว', warn: null };
+      .map((k) => `${k === 'resourceGroup' ? 'group' : k === 'category' ? 'type' : k === 'product' ? 'name' : k === 'platform' ? 'platform' : 'IP'} ${k === 'category' ? SOURCE_CATEGORY_LABEL[existing.category] : (existing[k] ?? '—')} → ${k === 'category' ? SOURCE_CATEGORY_LABEL[category] : (next[k] ?? '—')}`);
+    if (!changes.length) return { kind: 'skip', text: 'Already matches the list', warn: null };
     return { kind: 'update', text: changes.join(' · '), warn, source: { ...existing, ...next } };
   });
 }
@@ -84,7 +85,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
   const count = (k: Filter) => (k === 'all' ? verdicts.length : verdicts.filter((v) => v.kind === k).length);
   const toSave = count('new') + count('update');
   const invalid = count('invalid');
-  const inputProblem = !customer ? 'เลือกลูกค้า' : !parsed.length ? 'วางแถวจาก Excel หนึ่งเครื่องต่อบรรทัด' : parsed.length > LIMIT ? `ครั้งละไม่เกิน ${LIMIT} แถว` : null;
+  const inputProblem = !customer ? 'Select a customer' : !parsed.length ? 'Paste rows from Excel, one device per line' : parsed.length > LIMIT ? `Up to ${LIMIT} rows at a time` : null;
 
   const save = () => {
     if (!rows || !customer || invalid || !toSave) return;
@@ -97,7 +98,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
       if (v.kind === 'update' && v.source) out.push({ ...v.source, editedAt: now, editedBy: me.name });
     });
     const undo = saveSources(out);
-    toast(`${customer.name}: ${[count('new') && `เพิ่ม ${count('new')} source`, count('update') && `อัปเดต ${count('update')} source`].filter(Boolean).join(' · ')}`, undo);
+    toast(`${customer.name}: ${[count('new') && `Added ${plural(count('new'), 'source')}`, count('update') && `Updated ${plural(count('update'), 'source')}`].filter(Boolean).join(' · ')}`, undo);
     onSaved(out.map((s) => s.id));
     onClose();
   };
@@ -106,14 +107,14 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
 
   return (
     <Sheet
-      title={rows ? `ตรวจ ${rows.length} แถว` : 'วางหลายรายการ'}
+      title={rows ? `Check ${plural(rows.length, 'row')}` : 'Paste rows'}
       width={rows ? 920 : 640}
       onClose={onClose}
       dirty={Boolean(text.trim())}
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <p className={cn('mr-auto min-w-0 flex-[1_1_240px] text-[13px] leading-5', rows && invalid ? 'text-bad' : 'text-ink-2')} aria-live="polite">
-            {rows ? (invalid ? `ต้องแก้ ${invalid} แถวก่อน ยังไม่มีอะไรถูกบันทึก` : toSave ? 'บันทึกพร้อมกันทั้งชุด ถ้ามีแถวใดไม่ผ่านจะไม่บันทึกเลย' : 'ไม่มีแถวที่ต้องบันทึก') : (inputProblem ?? `${parsed.length} แถว · ${customer!.name}`)}
+            {rows ? (invalid ? `Fix ${plural(invalid, 'row')} first. Nothing has been saved.` : toSave ? 'Saves the whole batch at once. If any row fails, nothing is saved.' : 'No rows to save') : (inputProblem ?? `${plural(parsed.length, 'row')} · ${customer!.name}`)}
           </p>
           {rows ? (
             <>
@@ -125,10 +126,10 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
                   setRows(null);
                 }}
               >
-                กลับไปแก้ข้อความ
+                Back to edit text
               </Button>
               <Button disabled={Boolean(invalid) || !toSave} onClick={save}>
-                บันทึก {toSave} source
+                Save {plural(toSave, 'source')}
               </Button>
             </>
           ) : (
@@ -139,7 +140,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
                 setFilter('all');
               }}
             >
-              ตรวจ {parsed.length} แถว
+              Check {plural(parsed.length, 'row')}
             </Button>
           )}
         </div>
@@ -147,10 +148,10 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
     >
       {!rows ? (
         <FieldGroup className="gap-5 pt-4">
-          <Field label="ลูกค้า">
+          <Field label="Customer">
             <NativeSelect wrapperClassName="w-full" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="" disabled>
-                เลือกลูกค้า
+                Select customer
               </option>
               {inView.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -160,10 +161,10 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
             </NativeSelect>
           </Field>
           <Field
-            label="แถวจาก Excel"
+            label="Rows from Excel"
             hint={
               <>
-                เรียงคอลัมน์: {COLUMNS.join(' · ')} · IP เว้นว่างได้ · host ที่ลูกค้านี้มีอยู่แล้วจะเป็นการอัปเดต ไม่เพิ่มซ้ำ
+                Column order: {COLUMNS.join(' · ')} · IP may be blank · a host this customer already has is updated, not added twice
               </>
             }
           >
@@ -171,7 +172,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
               id="src-paste"
               rows={10}
               className="max-h-[340px] font-mono text-[13px]"
-              placeholder={`ตัวอย่าง${String.fromCharCode(10)}kkf-fgt-br-05\t10.105.0.1\tFortiOS 7.0\tFirewall\tFortiGate\tKKF-FortiGate`}
+              placeholder={`Example${String.fromCharCode(10)}kkf-fgt-br-05\t10.105.0.1\tFortiOS 7.0\tFirewall\tFortiGate\tKKF-FortiGate`}
               value={text}
               spellCheck={false}
               onChange={(e) => setText(e.target.value)}
@@ -181,16 +182,16 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 pt-4 max-md:flex-none">
           <p className="text-[13px] leading-5 text-ink-2">
-            <span className="font-medium text-foreground">{customer!.name}</span> · source ใหม่เริ่มเป็น ยังไม่เคยได้รับ จนกว่า log แรกจะมา
+            <span className="font-medium text-foreground">{customer!.name}</span> · new sources start as Never received until the first log arrives
           </p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="กรองตามผลตรวจ">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by check result">
             {(
               [
-                ['all', 'ทั้งหมด'],
-                ['new', 'เพิ่มใหม่'],
-                ['update', 'อัปเดต'],
-                ['skip', 'ข้าม'],
-                ['invalid', 'ไม่ถูกต้อง'],
+                ['all', 'All'],
+                ['new', 'New'],
+                ['update', 'Update'],
+                ['skip', 'Skip'],
+                ['invalid', 'Invalid'],
               ] as [Filter, string][]
             ).map(([id, label]) => {
               const n = count(id);
@@ -213,12 +214,12 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
             <table className="w-full text-[13px] leading-5">
               <thead className="sticky top-0 bg-card max-md:hidden">
                 <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="h-9 w-12 pl-3 font-medium">แถว</th>
+                  <th className="h-9 w-12 pl-3 font-medium">Row</th>
                   <th className="font-medium">Host · IP</th>
-                  <th className="font-medium">ข้อมูล</th>
-                  <th className="w-[38%] font-medium">ผลตรวจ</th>
+                  <th className="font-medium">Details</th>
+                  <th className="w-[38%] font-medium">Result</th>
                   <th className="w-12">
-                    <span className="sr-only">เอาออก</span>
+                    <span className="sr-only">Remove</span>
                   </th>
                 </tr>
               </thead>
@@ -230,7 +231,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
                       <td className="py-2.5 pl-3 font-mono text-xs text-muted-foreground max-md:hidden">{row.line}</td>
                       <td className="py-2 pr-3 max-md:p-0">
                         <span className="block font-mono break-all">{host || <span className="text-bad">—</span>}</span>
-                        <span className="block font-mono text-xs text-muted-foreground">{ip || 'ไม่มี IP'}</span>
+                        <span className="block font-mono text-xs text-muted-foreground">{ip || 'No IP'}</span>
                       </td>
                       <td className="py-2 pr-3 max-md:col-start-1 max-md:p-0">
                         <span className="block">{[product, cat].filter(Boolean).join(' · ')}</span>
@@ -244,7 +245,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
                         {v.warn && <span className="block text-xs leading-[18px] text-warn">{v.warn}</span>}
                       </td>
                       <td className="py-1.5 pr-2 max-md:col-start-2 max-md:row-start-1 max-md:p-0">
-                        <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`เอาแถวที่ ${row.line} ออก`} onClick={() => setRows((list) => list!.filter((r) => r.key !== row.key))}>
+                        <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`Remove row ${row.line}`} onClick={() => setRows((list) => list!.filter((r) => r.key !== row.key))}>
                           <Trash2 />
                         </Button>
                       </td>
@@ -253,9 +254,9 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
                 })}
               </tbody>
             </table>
-            {!shown.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'ไม่มีแถวในกลุ่มนี้' : 'ไม่เหลือแถวแล้ว กลับไปวางใหม่'}</p>}
+            {!shown.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'No rows with this result' : 'No rows left. Go back and paste again.'}</p>}
           </div>
-          <p className="text-xs leading-[18px] text-muted-foreground">แก้ข้อความที่วางได้ด้วยปุ่ม กลับไปแก้ข้อความ · เอาแถวที่ไม่ต้องการออกได้จากปุ่มถังขยะ</p>
+          <p className="text-xs leading-[18px] text-muted-foreground">Edit the pasted text with Back to edit text · remove unwanted rows with the trash button</p>
         </div>
       )}
     </Sheet>

@@ -47,7 +47,7 @@ export function Bell() {
                     </span>
                     <span className={cn('text-[13px] leading-5', read ? 'text-ink-2' : 'font-medium text-foreground')}>
                       {n.title}
-                      {!read && <span className="sr-only"> ยังไม่อ่าน</span>}
+                      {!read && <span className="sr-only"> (unread)</span>}
                     </span>
                     <span className="line-clamp-2 text-xs leading-[18px] text-muted-foreground">{n.text}</span>
                     {n.customerId && !n.title.includes(customerOf(n.customerId)?.name ?? '\u0000') && <span className="truncate text-xs leading-[18px] text-muted-foreground">{customerOf(n.customerId)?.name}</span>}
@@ -63,7 +63,7 @@ export function Bell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className={cn('relative ml-auto flex-none pointer-coarse:size-11 [.page-bar-tools+&]:ml-0 [&+.live-clock]:ml-1! [&+.live-clock]:border-l [&+.live-clock]:pl-3', open && 'bg-accent')} aria-label={unreadNotices ? `การแจ้งเตือน ยังไม่อ่าน ${unreadNotices}` : 'การแจ้งเตือน'} title="การแจ้งเตือน">
+        <Button variant="ghost" size="icon-sm" className={cn('relative ml-auto flex-none pointer-coarse:size-11 [.page-bar-tools+&]:ml-0 [&+.live-clock]:ml-1! [&+.live-clock]:border-l [&+.live-clock]:pl-3', open && 'bg-accent')} aria-label={unreadNotices ? `Notifications, ${unreadNotices} unread` : 'Notifications'} title="Notifications">
           <BellIcon />
           {unreadNotices > 0 && (
             <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 font-mono text-[10px] leading-none font-medium text-[var(--accent-ink)] ring-2 ring-card pointer-coarse:top-1 pointer-coarse:right-1" data-bell-count aria-hidden="true">
@@ -72,22 +72,22 @@ export function Bell() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="flex max-h-[min(560px,var(--radix-popover-content-available-height))] w-[min(400px,calc(100vw-16px))] flex-col gap-0 overflow-hidden p-0" aria-label="การแจ้งเตือน">
+      <PopoverContent align="end" sideOffset={8} className="flex max-h-[min(560px,var(--radix-popover-content-available-height))] w-[min(400px,calc(100vw-16px))] flex-col gap-0 overflow-hidden p-0" aria-label="Notifications">
         <header className="flex h-12 flex-none items-center gap-2 border-b pr-2 pl-4">
-          <h2 className="text-sm font-semibold">การแจ้งเตือน</h2>
-          {unreadNotices > 0 && <span className="font-mono text-xs text-muted-foreground">ยังไม่อ่าน {unreadNotices}</span>}
+          <h2 className="text-sm font-semibold">Notifications</h2>
+          {unreadNotices > 0 && <span className="font-mono text-xs text-muted-foreground">{unreadNotices} unread</span>}
           <Button variant="ghost" size="sm" className="ml-auto text-ink-2 pointer-coarse:min-h-11" disabled={unreadNotices === 0} onClick={readAllNotices}>
             <CheckCheck />
-            อ่านแล้วทั้งหมด
+            Mark all as read
           </Button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto overscroll-contain pb-1">
-          {group('วันนี้', today)}
-          {group('ก่อนหน้า', earlier)}
+          {group('Today', today)}
+          {group('Earlier', earlier)}
           {notices.length === 0 && (
             <div className="grid justify-items-center gap-1 px-6 py-10 text-center">
-              <p className="text-sm font-medium">ไม่มีการแจ้งเตือน</p>
-              <p className="text-xs leading-[18px] text-muted-foreground">คุณได้รับเฉพาะเรื่องของลูกค้าที่คุณเห็น และชนิดที่เปิดไว้ในบัญชีของฉัน</p>
+              <p className="text-sm font-medium">No notifications</p>
+              <p className="text-xs leading-[18px] text-muted-foreground">You only get notifications for customers you can see, of the kinds turned on in My account.</p>
             </div>
           )}
         </div>
@@ -102,7 +102,7 @@ export function Bell() {
             }}
           >
             <Settings2 />
-            เลือกว่าจะรับเรื่องไหน
+            Choose notifications
           </Button>
         </footer>
       </PopoverContent>

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Check, Copy, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { fmtDate, useMemory } from '../lib';
+import { fmtDate, plural, useMemory } from '../lib';
 import { LOG_SOURCES } from '../mock';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
@@ -20,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Toggle as ToggleChip } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-const KIND_LABEL: Record<TemplateKind, string> = { report: 'รายงาน', email: 'เมล' };
+const KIND_LABEL: Record<TemplateKind, string> = { report: 'report', email: 'email' };
 
 /* Small grey text: a label in front of a row of chips, or a note under a title. */
 const NOTE = 'text-xs leading-[18px] text-muted-foreground';
@@ -136,7 +136,7 @@ export function TemplatesPage() {
     const before = edit.initial;
     const isNew = edit.isNew;
     saveTemplate(saved);
-    toast(isNew ? `สร้าง ${saved.name} แล้ว` : `บันทึก ${saved.name} แล้ว`, () => (isNew ? removeTemplate(saved.id) : saveTemplate(before)));
+    toast(isNew ? `Created ${saved.name}` : `Saved ${saved.name}`, () => (isNew ? removeTemplate(saved.id) : saveTemplate(before)));
     setEdit(null);
     setPending(null);
     setPicked(saved.id);
@@ -157,18 +157,18 @@ export function TemplatesPage() {
   });
   const deleteRule = (rule: TemplateRule) => {
     removeRule(rule.id);
-    toast(`ลบกติกา ${ruleLabel(rule, customers)} แล้ว`, () => saveRule(rule));
+    toast(`Deleted rule ${ruleLabel(rule, customers)}`, () => saveRule(rule));
   };
   const deleteTemplate = (t: Template) => {
     removeTemplate(t.id);
     setPicked(null);
-    toast(`ลบ ${t.name} แล้ว`, () => saveTemplate(t));
+    toast(`Deleted ${t.name}`, () => saveTemplate(t));
   };
 
   const draft = edit?.draft;
   const nameClash = !!draft && templates.some((t) => t.kind === draft.kind && t.id !== draft.id && t.name.trim() === draft.name.trim());
-  const nameError = !draft ? null : !draft.name.trim() ? 'ต้องมีชื่อ' : nameClash ? 'ชื่อนี้มีอยู่แล้ว' : null;
-  const fieldError = draft?.kind === 'report' && !draft.fields?.length ? 'เลือกอย่างน้อย 1 field' : null;
+  const nameError = !draft ? null : !draft.name.trim() ? 'Enter a name.' : nameClash ? 'A template with this name already exists.' : null;
+  const fieldError = draft?.kind === 'report' && !draft.fields?.length ? 'Pick at least 1 field.' : null;
   const canSave = !!edit && (edit.isNew || dirty) && !nameError && !fieldError;
   const previewed = draft ?? shown;
   const report = kind === 'report' ? previewed : resolveTemplate('report', customer, inc.logSource, templates, rules, customers).template;
@@ -180,7 +180,7 @@ export function TemplatesPage() {
       size="sm"
       spacing={1}
       rovingFocus={false}
-      aria-label="ลูกค้าที่ใช้เป็นตัวอย่าง"
+      aria-label="Sample customer"
       className="flex-wrap"
       value={customer.id}
       onValueChange={(id) => id && pickCustomer(id)}
@@ -194,25 +194,25 @@ export function TemplatesPage() {
   );
 
   const badges = edit ? (
-    dirty && <Pill tone="amber">ยังไม่บันทึก</Pill>
+    dirty && <Pill tone="amber">Unsaved</Pill>
   ) : (
     <>
-      {shown.builtIn && <Pill tone="gray">ค่าเริ่มต้น</Pill>}
-      {shown.id === resolved.template.id ? <Pill tone="green">{customer.code} ได้ตัวนี้</Pill> : <Pill tone="gray">ตัวอย่างจากข้อมูล {customer.code}</Pill>}
+      {shown.builtIn && <Pill tone="gray">Default</Pill>}
+      {shown.id === resolved.template.id ? <Pill tone="green">{customer.code} gets this one</Pill> : <Pill tone="gray">Preview with {customer.code} data</Pill>}
     </>
   );
   const note = !edit && shown.note;
 
   return (
     <>
-      <PageBar title="Template">
+      <PageBar title="Templates">
         <Segmented
-          label="ประเภท template"
+          label="Template type"
           value={kind}
           onChange={setKind}
           options={[
-            { id: 'report', label: 'รายงาน' },
-            { id: 'email', label: 'เมล' },
+            { id: 'report', label: 'Report' },
+            { id: 'email', label: 'Email' },
           ]}
         />
       </PageBar>
@@ -223,12 +223,12 @@ export function TemplatesPage() {
             <Card
               variant="pane"
               role="region"
-              aria-label={edit ? 'แก้ template' : 'ตัวอย่าง template'}
+              aria-label={edit ? 'Edit template' : 'Template preview'}
               className={cn('tw @container/tw gap-3.5 pt-4 pb-0', edit && 'shadow-[inset_0_2px_0_var(--accent)]')}
             >
               {/* In a narrow pane the tools move under the title, so a long name keeps its line. */}
               <CardHeader className="tw-head items-start gap-x-3 gap-y-1.5 @max-md/tw:has-data-[slot=card-action]:grid-cols-1">
-                <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">{edit ? (edit.isNew ? `Template ${KIND_LABEL[kind]}ใหม่` : `แก้ ${edit.initial.name}`) : shown.name}</CardTitle>
+                <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">{edit ? (edit.isNew ? `New ${KIND_LABEL[kind]} template` : `Edit ${edit.initial.name}`) : shown.name}</CardTitle>
                 {(badges || note) && (
                   <CardDescription className="flex flex-col items-start gap-1.5">
                     {badges && <span className="inline-flex flex-wrap gap-1.5">{badges}</span>}
@@ -240,10 +240,10 @@ export function TemplatesPage() {
                     <>
                       <Button disabled={!canSave} onClick={() => save()}>
                         <Check {...ICON_SM} />
-                        {edit.isNew ? 'สร้าง template' : 'บันทึก'}
+                        {edit.isNew ? 'Create template' : 'Save'}
                       </Button>
                       <Button variant="outline" onClick={() => guard(() => undefined)}>
-                        ยกเลิก
+                        Cancel
                       </Button>
                     </>
                   ) : (
@@ -251,9 +251,9 @@ export function TemplatesPage() {
                     <>
                       <Button onClick={() => startEdit(shown)}>
                         <Pencil {...ICON_SM} />
-                        แก้ไข
+                        Edit
                       </Button>
-                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`ทำสำเนา ${shown.name}`} title="ทำสำเนา" onClick={() => startNew(shown, `${shown.name} สำเนา`)}>
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Duplicate ${shown.name}`} title="Duplicate" onClick={() => startNew(shown, `${shown.name} copy`)}>
                         <Copy {...ICON_SM} />
                       </Button>
                       {canManage && !shown.builtIn && (
@@ -261,8 +261,8 @@ export function TemplatesPage() {
                           variant="ghost"
                           size="icon-sm"
                           className="text-muted-foreground"
-                          aria-label={uses ? `ลบ ${shown.name} ไม่ได้ ยังมี ${uses} กติกาใช้อยู่` : `ลบ ${shown.name}`}
-                          title={uses ? `ยังมี ${uses} กติกาใช้อยู่` : 'ลบ'}
+                          aria-label={uses ? `Can't delete ${shown.name}. Used by ${plural(uses, 'rule')}.` : `Delete ${shown.name}`}
+                          title={uses ? `Used by ${plural(uses, 'rule')}` : 'Delete'}
                           disabled={uses > 0}
                           onClick={() => deleteTemplate(shown)}
                         >
@@ -278,10 +278,10 @@ export function TemplatesPage() {
               {pending && (
                 <Alert variant="warning" className="tw-pending mx-4 flex w-auto flex-wrap items-center gap-x-3 gap-y-2 [&>svg]:translate-y-0">
                   <AlertTriangle />
-                  <AlertTitle className="flex-1">มีการแก้ที่ยังไม่บันทึก</AlertTitle>
+                  <AlertTitle className="flex-1">You have unsaved changes</AlertTitle>
                   <div className="flex flex-wrap gap-1.5">
                     <Button size="sm" disabled={!canSave} onClick={() => save(pending.run)}>
-                      บันทึกแล้วไปต่อ
+                      Save and continue
                     </Button>
                     <Button
                       variant="outline"
@@ -294,10 +294,10 @@ export function TemplatesPage() {
                         run();
                       }}
                     >
-                      ทิ้งการแก้ไข
+                      Discard changes
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setPending(null)}>
-                      แก้ต่อ
+                      Keep editing
                     </Button>
                   </div>
                 </Alert>
@@ -315,7 +315,7 @@ export function TemplatesPage() {
                   />
                   <div className="tw-edit-preview" aria-live="polite">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <span className={NOTE}>ตัวอย่างจาก</span>
+                      <span className={NOTE}>Preview with</span>
                       {samplePicker}
                     </div>
                     <div className="paper">
@@ -327,11 +327,11 @@ export function TemplatesPage() {
                 <>
                   <div className="tw-context flex flex-col gap-2.5 border-b px-4 pb-3.5">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <span className={NOTE}>ดูกับข้อมูลของ</span>
+                      <span className={NOTE}>View with data from</span>
                       {samplePicker}
                       {kind === 'report' && (
                         <ChipRadio
-                          label={`Log source ของ ${customer.code}`}
+                          label={`${customer.code} log source`}
                           small
                           value={logSource ?? ''}
                           onChange={(source) => {
@@ -356,7 +356,7 @@ export function TemplatesPage() {
                       <TemplatePreview mail={kind === 'email' ? shown : null} report={report} inc={inc} customer={customer} />
                     </div>
                     <p className={NOTE}>
-                      ข้อมูลจากเคส <span className="font-mono">{inc.id}</span> ของ {customer.name}
+                      Data from incident <span className="font-mono">{inc.id}</span> for {customer.name}
                     </p>
                   </div>
                 </>
@@ -364,16 +364,16 @@ export function TemplatesPage() {
             </Card>
 
             {/* ---------- Right: find a template ---------- */}
-            <Card variant="pane" role="region" aria-label={`รายการ template ${KIND_LABEL[kind]}`} className="tl gap-0 border-l py-0 max-[900px]:border-b max-[900px]:border-l-0">
+            <Card variant="pane" role="region" aria-label={`List of ${KIND_LABEL[kind]} templates`} className="tl gap-0 border-l py-0 max-[900px]:border-b max-[900px]:border-l-0">
               <div className="tl-tools flex flex-col gap-2 border-b px-4 pt-4 pb-3">
                 <InputGroup className="pointer-coarse:min-h-11">
                   <InputGroupAddon>
                     <Search />
                   </InputGroupAddon>
-                  <InputGroupInput value={query} placeholder="ค้นหาชื่อ ลูกค้า Log source" aria-label="ค้นหา template" onChange={(e) => setQuery(e.target.value)} />
+                  <InputGroupInput value={query} placeholder="Search name, customer, log source" aria-label="Search templates" onChange={(e) => setQuery(e.target.value)} />
                   {query && (
                     <InputGroupAddon align="inline-end">
-                      <InputGroupButton size="icon-xs" aria-label="ล้างคำค้น" onClick={() => setQuery('')}>
+                      <InputGroupButton size="icon-xs" aria-label="Clear search" onClick={() => setQuery('')}>
                         <X />
                       </InputGroupButton>
                     </InputGroupAddon>
@@ -381,30 +381,30 @@ export function TemplatesPage() {
                 </InputGroup>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <ChipRadio
-                    label="การใช้งาน"
+                    label="Usage"
                     small
                     className="flex-auto"
                     value={usage}
                     onChange={setUsage}
                     options={[
-                      { id: 'all', label: `ทั้งหมด ${ofKind.length}` },
-                      { id: 'used', label: `มีลูกค้าได้ ${ofKind.filter((t) => reachOf(t).length).length}` },
-                      { id: 'unused', label: `ยังไม่มีใครได้ ${ofKind.filter((t) => !reachOf(t).length).length}` },
+                      { id: 'all', label: `All ${ofKind.length}` },
+                      { id: 'used', label: `In use ${ofKind.filter((t) => reachOf(t).length).length}` },
+                      { id: 'unused', label: `Unused ${ofKind.filter((t) => !reachOf(t).length).length}` },
                     ]}
                   />
-                  <MultiMenu label="ลูกค้า" align="right" selected={who} onChange={setWho} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
+                  <MultiMenu label="Customer" align="right" selected={who} onChange={setWho} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={NOTE}>{filtered ? `แสดง ${list.length} จาก ${ofKind.length}` : `${ofKind.length} template`}</span>
+                  <span className={NOTE}>{filtered ? `Showing ${list.length} of ${ofKind.length}` : plural(ofKind.length, 'template')}</span>
                   {filtered && (
                     <Button variant="link" size="inline" onClick={clearFilters}>
-                      ล้างตัวกรอง
+                      Clear filters
                     </Button>
                   )}
                   {canEdit && (
                     <Button variant="outline" size="sm" className="ml-auto" onClick={() => startNew(fallback, '')}>
                       <Plus {...ICON_SM} className="text-muted-foreground" />
-                      สร้าง
+                      Create template
                     </Button>
                   )}
                 </div>
@@ -415,8 +415,8 @@ export function TemplatesPage() {
                 {edit?.isNew && (
                   <Item role="listitem" variant="outline" className="picked flex-col items-start gap-2 rounded-lg border-picked bg-picked p-3">
                     <ItemTitle className="flex-wrap gap-2 [overflow-wrap:anywhere]">
-                      {edit.draft.name.trim() || 'Template ใหม่'}
-                      <Pill tone="amber">ร่าง</Pill>
+                      {edit.draft.name.trim() || 'New template'}
+                      <Pill tone="amber">Draft</Pill>
                     </ItemTitle>
                   </Item>
                 )}
@@ -437,17 +437,17 @@ export function TemplatesPage() {
                       >
                         <span className="inline-flex flex-wrap items-center gap-2 font-medium [overflow-wrap:anywhere] group-hover/select:text-brand">
                           {t.name}
-                          {t.builtIn && <Pill tone="gray">ค่าเริ่มต้น</Pill>}
+                          {t.builtIn && <Pill tone="gray">Default</Pill>}
                         </span>
                         {t.note && <span className="text-[13px] leading-5 text-ink-2">{t.note}</span>}
                       </button>
                       <dl className="flex flex-col gap-1.5">
                         <div className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-2">
-                          <dt className={cn(NOTE, 'pt-1')}>ใช้เมื่อ</dt>
+                          <dt className={cn(NOTE, 'pt-1')}>Used when</dt>
                           <dd className="inline-flex flex-wrap items-center gap-1">
                             {t.builtIn && (
                               <Badge variant="outline" className={cn(DASHED, 'h-7 rounded-md px-2 text-[13px] font-normal text-ink-2')}>
-                                อื่น ๆ ทั้งหมด
+                                Everything else
                               </Badge>
                             )}
                             {rulesOf(t).map((rule) => (
@@ -458,8 +458,8 @@ export function TemplatesPage() {
                               variant="outline"
                               size="icon-xs"
                               className={cn(DASHED, 'size-7 text-muted-foreground hover:border-brand hover:bg-transparent hover:text-brand dark:hover:bg-transparent')}
-                              aria-label={`เพิ่มกติกาให้ ${t.name}`}
-                              title="เพิ่มกติกา"
+                              aria-label={`Add rule for ${t.name}`}
+                              title="Add rule"
                               onClick={() => setRuleDraft(blankRule({ templateId: t.id }))}
                             >
                               <Plus size={14} strokeWidth={1.75} className="size-3.5" />
@@ -468,27 +468,27 @@ export function TemplatesPage() {
                           </dd>
                         </div>
                         <div className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-2">
-                          <dt className={cn(NOTE, 'pt-1')}>ลูกค้าที่ได้</dt>
+                          <dt className={cn(NOTE, 'pt-1')}>Goes to</dt>
                           <dd className="inline-flex min-h-7 flex-wrap items-center gap-1">
                             {got.length ? (
                               <span className="text-[13px] leading-5">{got.map((c) => c.name).join(', ')}</span>
                             ) : (
-                              <span className="text-muted-foreground">ยังไม่มี</span>
+                              <span className="text-muted-foreground">No one yet</span>
                             )}
                           </dd>
                         </div>
                       </dl>
                       <span className={NOTE}>
-                        แก้ล่าสุด {fmtDate(t.updatedAt)} · {t.updatedBy}
+                        Last edited {fmtDate(t.updatedAt)} · {t.updatedBy}
                       </span>
                     </Item>
                   );
                 })}
               </ItemGroup>
               {list.length === 0 && (
-                <EmptyState title="ไม่พบ template" className="px-4 py-6">
+                <EmptyState title="No templates found" className="px-4 py-6">
                   <Button variant="link" size="inline" onClick={clearFilters}>
-                    ล้างตัวกรอง
+                    Clear filters
                   </Button>
                 </EmptyState>
               )}
@@ -558,7 +558,7 @@ function CustomerPicker({ customers, value, onChange, all }: { customers: Custom
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
-          <InputGroupInput value={query} placeholder="ค้นหาลูกค้า" aria-label="ค้นหาลูกค้า" onChange={(e) => setQuery(e.target.value)} />
+          <InputGroupInput value={query} placeholder="Search customers" aria-label="Search customers" onChange={(e) => setQuery(e.target.value)} />
         </InputGroup>
       )}
       {/* On a phone the chips take more rows before they scroll. */}
@@ -567,7 +567,7 @@ function CustomerPicker({ customers, value, onChange, all }: { customers: Custom
         variant="outline"
         spacing={1.5}
         rovingFocus={false}
-        aria-label="ลูกค้า"
+        aria-label="Customer"
         className="max-h-[124px] w-full flex-wrap gap-x-[18px] gap-y-1.5 overflow-auto max-md:max-h-[208px]"
         value={value ?? ALL}
         onValueChange={(v) => v && onChange(v === ALL ? null : v)}
@@ -589,7 +589,7 @@ function CustomerPicker({ customers, value, onChange, all }: { customers: Custom
               ))}
           </span>
         ))}
-        {shown.length === 0 && <span className="text-muted-foreground">ไม่พบลูกค้า</span>}
+        {shown.length === 0 && <span className="text-muted-foreground">No customers found</span>}
       </ToggleGroup>
     </div>
   );
@@ -627,8 +627,8 @@ function RuleChip({ rule, customers, onEdit, onRemove }: { rule: TemplateRule; c
         variant="ghost"
         size="xs"
         className="h-full gap-1.5 rounded-none pr-1 pl-2 text-[13px] font-normal hover:bg-transparent hover:text-brand dark:hover:bg-transparent"
-        aria-label={`แก้กติกา ${label}`}
-        title="แก้กติกา"
+        aria-label={`Edit rule ${label}`}
+        title="Edit rule"
         onClick={onEdit}
       >
         {text}
@@ -637,8 +637,8 @@ function RuleChip({ rule, customers, onEdit, onRemove }: { rule: TemplateRule; c
         variant="ghost"
         size="icon-xs"
         className="h-full w-6 rounded-none text-muted-foreground hover:bg-bad-wash hover:text-bad dark:hover:bg-bad-wash"
-        aria-label={`ลบกติกา ${label}`}
-        title="ลบกติกา"
+        aria-label={`Delete rule ${label}`}
+        title="Delete rule"
         onClick={onRemove}
       >
         <X size={12} strokeWidth={2} />
@@ -718,8 +718,8 @@ function Track({
   const steps: { level: Level; label: ReactNode; text: string; patch: Partial<TemplateRule> }[] = [
     {
       level: 'customer',
-      label: `ลูกค้า ${customer.name}`,
-      text: `ลูกค้า ${customer.name}`,
+      label: `Customer ${customer.name}`,
+      text: `Customer ${customer.name}`,
       patch: { customerId: customer.id },
     },
     { level: 'partner', label: `Partner ${customer.partner}`, text: `Partner ${customer.partner}`, patch: { partner: customer.partner } },
@@ -727,11 +727,11 @@ function Track({
   if (kind === 'report' && logSource) steps.push({ level: 'source', label: logSource, text: `Log source ${logSource}`, patch: { logSource } });
 
   return (
-    <ol className="flex flex-wrap gap-x-[22px] gap-y-1.5" aria-label="ลำดับที่ระบบเลือก template ซ้ายชนะขวา">
+    <ol className="flex flex-wrap gap-x-[22px] gap-y-1.5" aria-label="Template precedence, left wins over right">
       {steps.map((step) => {
         const rule = matches.find((r) => levelOf(r) === step.level) ?? null;
         const state = !rule ? 'none' : rule === winner ? 'win' : 'skip';
-        const says = state === 'win' ? 'ใช้ข้อนี้' : state === 'skip' ? 'ถูกข้าม' : onAddRule ? 'ยังไม่มีกติกา กดเพื่อตั้ง' : 'ยังไม่มีกติกา';
+        const says = state === 'win' ? 'in use' : state === 'skip' ? 'skipped' : onAddRule ? 'no rule yet, select to add one' : 'no rule yet';
         return (
           <TrackStep
             key={step.level}
@@ -743,11 +743,11 @@ function Track({
               rule ? (
                 nameOf(rule.templateId)
               ) : !onAddRule ? (
-                'ไม่มีกติกา'
+                'No rule'
               ) : (
                 <>
                   <Plus size={12} strokeWidth={2} />
-                  ตั้งกติกา
+                  Add rule
                 </>
               )
             }
@@ -756,9 +756,9 @@ function Track({
       })}
       <TrackStep
         state={winner ? 'idle' : 'win'}
-        level="อื่น ๆ ทั้งหมด"
+        level="Default"
         tpl={fallback.name}
-        label={`อื่น ๆ ทั้งหมด ${fallback.name} ${winner ? 'ไม่ถูกใช้' : 'ใช้ข้อนี้'}`}
+        label={`Default ${fallback.name} ${winner ? 'not used' : 'in use'}`}
         onClick={() => onPick(fallback.id)}
       />
     </ol>
@@ -826,7 +826,7 @@ function TemplateForm({
   /* Case data to drop into the text: the row sits under whichever box is being typed in. */
   const tokens = (key: TextKey) =>
     target === key && (
-      <div className="-mt-2 flex flex-wrap gap-1.5" role="group" aria-label="แทรกข้อมูลเคสตรงตำแหน่งเคอร์เซอร์">
+      <div className="-mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Insert incident data at the cursor">
         {PLACEHOLDERS.map((p) => (
           <Button
             key={p.key}
@@ -847,12 +847,12 @@ function TemplateForm({
   return (
     <FieldGroup className="form">
       {isNew && bases.length > 1 && (
-        <Field label="เริ่มจาก">
-          <ChipRadio label="เริ่มจาก template" value={base ?? ''} onChange={startFrom} options={bases.map((t) => ({ id: t.id, label: t.name }))} />
+        <Field label="Start from">
+          <ChipRadio label="Start from template" value={base ?? ''} onChange={startFrom} options={bases.map((t) => ({ id: t.id, label: t.name }))} />
         </Field>
       )}
       <div className="form-2">
-        <Field label="ชื่อ" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
+        <Field label="Name" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
           <Input
             value={draft.name}
             autoFocus={isNew}
@@ -864,22 +864,22 @@ function TemplateForm({
             onBlur={() => setNamed(true)}
           />
         </Field>
-        <Field label="ใช้ทำอะไร">
-          <Input value={draft.note} placeholder="ไม่บังคับ" onChange={(e) => onChange({ note: e.target.value })} />
+        <Field label="Purpose">
+          <Input value={draft.note} placeholder="Optional" onChange={(e) => onChange({ note: e.target.value })} />
         </Field>
       </div>
 
       {draft.kind === 'report' ? (
         <>
-          <Field label="หัวรายงาน">
+          <Field label="Report heading">
             <Input value={draft.heading ?? ''} onChange={(e) => onChange({ heading: e.target.value })} />
           </Field>
-          <Field label={`Field ในตาราง · ${draft.fields?.length ?? 0}`} hint={fieldError ? <span className="text-bad">{fieldError}</span> : undefined}>
+          <Field label={`Table fields · ${draft.fields?.length ?? 0}`} hint={fieldError ? <span className="text-bad">{fieldError}</span> : undefined}>
             <div className="flex flex-col gap-2">
-              <ChipRow label="อยู่ในทุกรายงาน">
-                <span className={ROW_LABEL}>ทุกรายงาน</span>
+              <ChipRow label="In every report">
+                <span className={ROW_LABEL}>Every report</span>
                 {['Incident', 'Detect'].map((name) => (
-                  <Badge key={name} variant="outline" title="อยู่ในทุกรายงาน" className={cn(DASHED, 'h-[30px] gap-1 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground')}>
+                  <Badge key={name} variant="outline" title="In every report" className={cn(DASHED, 'h-[30px] gap-1 rounded-full px-2.5 text-[13px] font-normal text-muted-foreground')}>
                     <Lock size={12} strokeWidth={2} />
                     {name}
                   </Badge>
@@ -904,7 +904,7 @@ function TemplateForm({
         </>
       ) : (
         <>
-          <Field label="หัวเรื่อง">
+          <Field label="Subject">
             <Input
               ref={(el) => {
                 inputs.current.subject = el;
@@ -915,7 +915,7 @@ function TemplateForm({
             />
           </Field>
           {tokens('subject')}
-          <Field label="ข้อความเปิด">
+          <Field label="Opening text">
             <Textarea
               rows={3}
               ref={(el) => {
@@ -928,10 +928,10 @@ function TemplateForm({
           </Field>
           {tokens('opening')}
           <FieldRoot orientation="horizontal" className="justify-between">
-            <FieldTitle className="text-[13px] leading-5 text-ink-2">ตารางรายงาน</FieldTitle>
-            <Toggle checked={draft.includeReport ?? false} label="ใส่ตารางจาก template รายงานในเมล" onChange={(includeReport) => onChange({ includeReport })} />
+            <FieldTitle className="text-[13px] leading-5 text-ink-2">Report table</FieldTitle>
+            <Toggle checked={draft.includeReport ?? false} label="Include the report template table in the email" onChange={(includeReport) => onChange({ includeReport })} />
           </FieldRoot>
-          <Field label="ข้อความปิดท้าย">
+          <Field label="Closing text">
             <Textarea
               rows={2}
               ref={(el) => {
@@ -962,7 +962,7 @@ function RuleSheet({ initial, isNew, onClose }: { initial: TemplateRule; isNew: 
   const options = templates.filter((t) => t.kind === draft.kind).sort((a, b) => Number(a.builtIn) - Number(b.builtIn));
   const empty = !draft.customerId && !draft.partner && !draft.logSource;
   const twin = rules.find((r) => r.id !== draft.id && r.kind === draft.kind && r.customerId === draft.customerId && r.partner === draft.partner && r.logSource === draft.logSource);
-  const error = twin ? 'มีกติกาเงื่อนไขนี้อยู่แล้ว' : null;
+  const error = twin ? 'A rule with these conditions already exists.' : null;
   const reach = empty || error ? [] : ruleReach(draft, customers, templates, [...rules.filter((r) => r.id !== draft.id), draft]);
   /* One line per customer, with the log sources the rule decides for them. */
   const reached = customers
@@ -971,33 +971,33 @@ function RuleSheet({ initial, isNew, onClose }: { initial: TemplateRule; isNew: 
 
   const save = () => {
     saveRule(draft);
-    toast(isNew ? `เพิ่มกติกา ${ruleLabel(draft, customers)} แล้ว` : `บันทึกกติกา ${ruleLabel(draft, customers)} แล้ว`, () => (isNew ? removeRule(draft.id) : saveRule(initial)));
+    toast(isNew ? `Added rule ${ruleLabel(draft, customers)}` : `Saved rule ${ruleLabel(draft, customers)}`, () => (isNew ? removeRule(draft.id) : saveRule(initial)));
     onClose();
   };
 
   return (
     <Sheet
-      title={isNew ? `เพิ่มกติกา${KIND_LABEL[draft.kind]}` : `แก้กติกา${KIND_LABEL[draft.kind]}`}
+      title={isNew ? `Add ${KIND_LABEL[draft.kind]} rule` : `Edit ${KIND_LABEL[draft.kind]} rule`}
       width={600}
       dirty={dirty}
       onClose={onClose}
       footer={
         <>
           <Button size="lg" disabled={(!isNew && !dirty) || empty || !!error} onClick={save}>
-            {isNew ? 'เพิ่มกติกา' : 'บันทึก'}
+            {isNew ? 'Add rule' : 'Save'}
           </Button>
           <Button variant="outline" size="lg" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
         </>
       }
     >
       <FieldGroup>
-        <Field label="ลูกค้า">
+        <Field label="Customer">
           <CustomerPicker
             customers={customers}
             value={draft.customerId}
-            all="ทุกลูกค้า"
+            all="All customers"
             onChange={(customerId) => {
               const next = customers.find((c) => c.id === customerId);
               set({ customerId, partner: customerId ? null : draft.partner, logSource: next && draft.logSource && !next.logSources.includes(draft.logSource) ? null : draft.logSource });
@@ -1009,25 +1009,25 @@ function RuleSheet({ initial, isNew, onClose }: { initial: TemplateRule; isNew: 
             label="Partner"
             value={chosen ? chosen.partner : (draft.partner ?? '')}
             onChange={(partner) => set({ partner: partner || null })}
-            options={[{ id: '', label: 'ทุก Partner', disabled: !!chosen }, ...partners.map((p) => ({ id: p, label: p, disabled: !!chosen }))]}
+            options={[{ id: '', label: 'All partners', disabled: !!chosen }, ...partners.map((p) => ({ id: p, label: p, disabled: !!chosen }))]}
           />
         </Field>
         {draft.kind === 'report' && (
           <Field label="Log source">
-            <ChipRadio label="Log source" value={draft.logSource ?? ''} onChange={(logSource) => set({ logSource: logSource || null })} options={[{ id: '', label: 'ทุก Log source' }, ...sources.map((s) => ({ id: s, label: s }))]} />
+            <ChipRadio label="Log source" value={draft.logSource ?? ''} onChange={(logSource) => set({ logSource: logSource || null })} options={[{ id: '', label: 'All log sources' }, ...sources.map((s) => ({ id: s, label: s }))]} />
           </Field>
         )}
-        <Field label="ใช้ template">
-          <ChipRadio label="ใช้ template" value={draft.templateId} onChange={(templateId) => set({ templateId })} options={options.map((t) => ({ id: t.id, label: t.name }))} />
+        <Field label="Use template">
+          <ChipRadio label="Use template" value={draft.templateId} onChange={(templateId) => set({ templateId })} options={options.map((t) => ({ id: t.id, label: t.name }))} />
         </Field>
 
         {error ? (
           <FieldError className="text-[13px] leading-5">{error}</FieldError>
         ) : (
           <div className="flex flex-col gap-2 rounded-lg bg-surface-2 p-3" aria-live="polite">
-            <span className={NOTE}>มีผลกับ</span>
+            <span className={NOTE}>Applies to</span>
             {empty ? (
-              <span className="text-[13px] leading-5 text-ink-2">เลือกลูกค้า Partner หรือ Log source อย่างน้อย 1 อย่าง</span>
+              <span className="text-[13px] leading-5 text-ink-2">Pick at least one customer, partner or log source.</span>
             ) : reached.length ? (
               <ItemGroup className="gap-1.5">
                 {reached.map(({ customer, sources: list }) => (
@@ -1040,7 +1040,7 @@ function RuleSheet({ initial, isNew, onClose }: { initial: TemplateRule; isNew: 
                 ))}
               </ItemGroup>
             ) : (
-              <span className="text-[13px] leading-5 text-ink-2">ยังไม่มีลูกค้าที่ได้กติกานี้</span>
+              <span className="text-[13px] leading-5 text-ink-2">No customers get this rule yet.</span>
             )}
           </div>
         )}

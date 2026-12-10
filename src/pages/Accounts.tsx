@@ -10,7 +10,7 @@ import { LogTab } from './accounts/Log';
 import { PeopleTab } from './accounts/People';
 import { RolesTab } from './accounts/Roles';
 
-/* บัญชีและสิทธิ์: people, roles and the sign-in log, one tab each. Signing in itself is Keycloak's; this page is the
+/* Users & roles: people, roles and the sign-in log, one tab each. Signing in itself is Keycloak's; this page is the
    admin side IM2 keeps (it calls Keycloak's admin API for invites, locks, 2FA and sessions). Addresses:
    #/accounts, #/accounts/<accountId> (that person selected), #/accounts/roles, #/accounts/log, #/accounts/log/<accountId>. */
 
@@ -30,12 +30,12 @@ export function AccountsPage() {
   return (
     <>
       <PageBar
-        title="บัญชีและสิทธิ์"
+        title="Users & roles"
       >
         {canEdit && (
           <Button
-            aria-label="เชิญผู้ใช้"
-            title="เชิญผู้ใช้"
+            aria-label="Invite user"
+            title="Invite user"
             className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11"
             onClick={() => {
               go('people');
@@ -43,7 +43,7 @@ export function AccountsPage() {
             }}
           >
             <UserPlus />
-            <span className="max-sm:hidden">เชิญผู้ใช้</span>
+            <span className="max-sm:hidden">Invite user</span>
           </Button>
         )}
       </PageBar>
@@ -56,9 +56,9 @@ export function AccountsPage() {
         onChange={go}
         tabs={[
           /* The same number as the sidebar: locked accounts and expired invites. */
-          { id: 'people', label: 'ผู้ใช้', count: accountsToHandle(accounts, now) || undefined },
-          { id: 'roles', label: 'บทบาท' },
-          { id: 'log', label: 'บันทึกการเข้าสู่ระบบ' },
+          { id: 'people', label: 'Users', count: accountsToHandle(accounts, now) || undefined },
+          { id: 'roles', label: 'Roles' },
+          { id: 'log', label: 'Sign-in log' },
         ]}
       />
 

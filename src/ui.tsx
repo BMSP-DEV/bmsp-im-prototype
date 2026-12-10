@@ -110,7 +110,7 @@ export function IconTile({ tone, children, className }: { tone: Tone; children: 
 
 /* People are round, systems are square, so who did what reads at a glance. */
 export function ActorMark({ actor, className }: { actor: string; className?: string }) {
-  if (actor === 'ระบบ') {
+  if (actor === 'System') {
     return (
       <Avatar className={cn('actor-mark size-7 rounded-lg', className)} aria-hidden="true">
         <AvatarFallback className="rounded-[inherit] bg-brand text-[var(--accent-ink)]">
@@ -159,19 +159,19 @@ export function Keycap({ children }: { children: ReactNode }) {
 /* Time left, two lines with a bar, for table rows. Queue cards write the same time as a sentence instead. */
 export function SlaCell({ inc, customer, now }: { inc: Incident; customer: Customer; now: number }) {
   const s = slaOf(inc, customer, now);
-  if (s.phase === 'done') return <span className="muted">ปิดแล้ว</span>;
+  if (s.phase === 'done') return <span className="muted">Closed</span>;
   const breached = s.remaining <= 0;
   const phase = s.phase === 'mttd' ? 'MTTD' : 'MTTR';
   return (
-    <div className={`sla-cell level-${s.paused && !breached ? 'paused' : s.level}`} title={s.paused ? 'หยุดนับระหว่างรอลูกค้าตอบ' : `เป้า ${phase} ${fmtMinutes(s.target / 60000)}`}>
+    <div className={`sla-cell level-${s.paused && !breached ? 'paused' : s.level}`} title={s.paused ? 'Paused while waiting for the customer' : `Target ${phase} ${fmtMinutes(s.target / 60000)}`}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="sla-time">
           {breached ? '+' : ''}
           {fmtClock(s.remaining)}
         </span>
-        <span className="sla-phase">{s.paused ? 'หยุดนับ' : breached ? `เกิน ${phase}` : phase}</span>
+        <span className="sla-phase">{s.paused ? 'Paused' : breached ? `over ${phase}` : phase}</span>
       </div>
-      <Progress className="mt-1" value={breached ? 100 : Math.min(100, s.pct * 100)} indicatorClassName="bg-[var(--level-bar)]" aria-label={`${phase} ใช้ไปแล้ว`} />
+      <Progress className="mt-1" value={breached ? 100 : Math.min(100, s.pct * 100)} indicatorClassName="bg-[var(--level-bar)]" aria-label={`${phase} time used`} />
     </div>
   );
 }
@@ -225,7 +225,7 @@ export function MultiMenu({
   selected: string[];
   onChange: (values: string[]) => void;
   align?: 'left' | 'right';
-  /* Hover text for a label too short to explain itself, such as "ระดับ". */
+  /* Hover text for a label too short to explain itself, such as "Level". */
   title?: string;
   /* A heading row over the options, for a menu whose rows carry columns. */
   head?: ReactNode;
@@ -262,7 +262,7 @@ export function MultiMenu({
         {selected.length > 0 && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => onChange([])}>ล้างตัวเลือก</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange([])}>Clear</DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>
@@ -280,8 +280,8 @@ export function RiskHead({ children }: { children: ReactNode }) {
   return (
     <DropdownMenuLabel inset className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
       <span className="flex-1">{children}</span>
-      <span className={RISK_COL}>เสี่ยง SLA</span>
-      <span className={OPEN_COL}>เปิดอยู่</span>
+      <span className={RISK_COL}>SLA risk</span>
+      <span className={OPEN_COL}>Open</span>
     </DropdownMenuLabel>
   );
 }
@@ -329,12 +329,12 @@ function useDiscardGuard(dirty: boolean, onClose: () => void) {
 function DiscardBar({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   return (
     <div className="flex w-full flex-wrap items-center gap-2" role="alert">
-      <span className="flex-[1_1_200px] font-medium">ถ้าปิดตอนนี้ ข้อมูลที่กรอกไว้จะหาย</span>
+      <span className="flex-[1_1_200px] font-medium">If you close now, what you entered will be lost.</span>
       <Button variant="outline" onClick={onKeep} autoFocus>
-        กรอกต่อ
+        Keep editing
       </Button>
       <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad" onClick={onDiscard}>
-        ทิ้งข้อมูล
+        Discard
       </Button>
     </div>
   );
@@ -364,7 +364,7 @@ export function Sheet({
         <SheetHeader className="h-[60px] flex-none flex-row items-center justify-between gap-2 border-b py-0 pr-3 pl-5">
           <SheetTitle className="text-lg">{title}</SheetTitle>
           <SheetClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="ปิด">
+            <Button variant="ghost" size="icon-sm" aria-label="Close">
               <X />
             </Button>
           </SheetClose>
@@ -414,7 +414,7 @@ export function Modal({
             {subtitle && <DialogDescription className="text-[13px] leading-5">{subtitle}</DialogDescription>}
           </div>
           <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="ปิด">
+            <Button variant="ghost" size="icon-sm" aria-label="Close">
               <X />
             </Button>
           </DialogClose>

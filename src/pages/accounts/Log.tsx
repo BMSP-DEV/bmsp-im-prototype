@@ -12,10 +12,10 @@ import type { AuthEventKind } from '../../types';
 
 type LogKind = 'all' | 'failed' | 'in-out' | 'admin';
 const LOG_KINDS: { id: LogKind; label: string }[] = [
-  { id: 'all', label: 'ทั้งหมด' },
-  { id: 'failed', label: 'ไม่สำเร็จ' },
-  { id: 'in-out', label: 'เข้าและออก' },
-  { id: 'admin', label: 'ผู้ดูแลเปลี่ยน' },
+  { id: 'all', label: 'All' },
+  { id: 'failed', label: 'Failed' },
+  { id: 'in-out', label: 'Sign-in and out' },
+  { id: 'admin', label: 'Admin changes' },
 ];
 const IN_OUT: AuthEventKind[] = ['sign-in', 'sign-out', 'idle-timeout', 'session-expired', 'session-revoked'];
 const FAILED: AuthEventKind[] = ['password-wrong', 'code-wrong', 'locked'];
@@ -51,13 +51,13 @@ export function LogTab({ person }: { person?: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-none flex-wrap items-center gap-2 border-b px-4 py-2.5">
-        <Segmented label="ชนิดของบันทึก" value={kind} options={LOG_KINDS} onChange={setKind} />
+        <Segmented label="Log kind" value={kind} options={LOG_KINDS} onChange={setKind} />
         <label className="sr-only" htmlFor="accounts-log-who">
-          ผู้ใช้หรืออีเมล
+          User or email
         </label>
         <NativeSelect id="accounts-log-who" size="sm" value={who} wrapperClassName="min-w-44 max-md:flex-1" className="pointer-coarse:min-h-11" onChange={(e) => setWho(e.target.value)}>
-          <NativeSelectOption value="">ทุกคน</NativeSelectOption>
-          <NativeSelectOptGroup label="ผู้ใช้">
+          <NativeSelectOption value="">Everyone</NativeSelectOption>
+          <NativeSelectOptGroup label="Users">
             {[...accounts]
               .sort((x, y) => x.short.localeCompare(y.short, 'th'))
               .map((a) => (
@@ -67,7 +67,7 @@ export function LogTab({ person }: { person?: string }) {
               ))}
           </NativeSelectOptGroup>
           {unknown.length > 0 && (
-            <NativeSelectOptGroup label="อีเมลที่ไม่มีบัญชี">
+            <NativeSelectOptGroup label="Emails with no account">
               {unknown.map((m) => (
                 <NativeSelectOption key={m} value={`email:${m}`}>
                   {m}
@@ -78,21 +78,21 @@ export function LogTab({ person }: { person?: string }) {
         </NativeSelect>
         <div className="ml-auto w-56 max-md:w-full" role="search">
           <label className="sr-only" htmlFor="accounts-log-text">
-            ค้นหา IP อุปกรณ์ หรือรายละเอียด
+            Search IP, device or details
           </label>
           <InputGroup className="h-8 pointer-coarse:min-h-11">
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
-            <InputGroupInput id="accounts-log-text" placeholder="IP อุปกรณ์ รายละเอียด" value={text} onChange={(e) => setText(e.target.value)} />
+            <InputGroupInput id="accounts-log-text" placeholder="IP, device, details" value={text} onChange={(e) => setText(e.target.value)} />
           </InputGroup>
         </div>
       </header>
       <p className="flex flex-none items-center gap-3 border-b px-4 py-1.5 text-xs leading-[18px] text-ink-3">
         <span>
-          <span className="font-mono">{list.length}</span> รายการ
+          <span className="font-mono">{list.length}</span> {list.length === 1 ? 'entry' : 'entries'}
         </span>
-        <span>เหตุการณ์เข้าสู่ระบบจาก Keycloak รวมกับการเปลี่ยนของผู้ดูแล เก็บทุกบัญชี รวมบัญชีที่ระงับแล้ว แก้หรือลบไม่ได้</span>
+        <span>Keycloak sign-in events and admin changes for every account, suspended ones included. Entries cannot be edited or deleted.</span>
         {(kind !== 'all' || who || q) && (
           <Button
             variant="link"
@@ -104,11 +104,11 @@ export function LogTab({ person }: { person?: string }) {
               setText('');
             }}
           >
-            ล้างตัวกรอง
+            Clear filters
           </Button>
         )}
       </p>
-      <ol className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]" aria-label="บันทึกการเข้าสู่ระบบ">
+      <ol className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]" aria-label="Sign-in log">
         {list.slice(0, 400).map((e, i) => {
           const day = fmtDate(e.at);
           const head = i === 0 || fmtDate(list[i - 1].at) !== day;
@@ -139,8 +139,8 @@ export function LogTab({ person }: { person?: string }) {
                     ) : e.email ? (
                       <span className="font-mono text-xs">{e.email}</span>
                     ) : null}
-                    {e.actor !== subject?.short && e.actor !== 'ไม่ทราบ' && <span className="text-ink-3">โดย {e.actor}</span>}
-                    {!subject && e.email && <span className="text-xs text-ink-3">ไม่มีบัญชีนี้</span>}
+                    {e.actor !== subject?.short && e.actor !== 'Unknown' && <span className="text-ink-3">by {e.actor}</span>}
+                    {!subject && e.email && <span className="text-xs text-ink-3">No such account</span>}
                   </p>
                   <p className="text-xs leading-[18px] text-ink-3">
                     <span className="font-mono">{e.ip}</span> · <span className={cn(!place.known && 'text-ink-2')}>{place.label}</span> · <span className="font-mono">{e.device}</span>
@@ -153,7 +153,7 @@ export function LogTab({ person }: { person?: string }) {
         })}
         {list.length === 0 && (
           <li>
-            <EmptyState title="ไม่มีบันทึกที่ตรงกับตัวกรอง" />
+            <EmptyState title="No entries match the filters" />
           </li>
         )}
       </ol>

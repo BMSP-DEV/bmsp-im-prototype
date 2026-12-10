@@ -157,7 +157,7 @@ export function SeverityRows({ w, rows }: { w: number; rows: { label: string; co
   const rowH = 22;
   const labelW = 86;
   return (
-    <Frame w={w} h={rows.length * rowH + 4} label="เคสแยกตามระดับ">
+    <Frame w={w} h={rows.length * rowH + 4} label="Cases by severity">
       {rows.map((r, i) => {
         const y = i * rowH + 6;
         const bw = (r.count / max) * Math.max(30, w - labelW - 54);

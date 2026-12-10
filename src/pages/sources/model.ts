@@ -1,4 +1,5 @@
 import { DAY, HOUR, SOURCE_CATEGORY_LABEL, SOURCE_STATUS_LABEL, dayStartOf, daySummary, epsHistory, eventsAt, lastFullDay, lastSeenOf, sourceStatus, type SourceStatus } from '../../sources';
+import { plural } from '../../lib';
 import type { Tone } from '../../ui';
 import type { Customer, LogSource, SourceCategory, UnmappedGroup } from '../../types';
 
@@ -16,15 +17,15 @@ export const STATUS_RANK: Record<SourceStatus, number> = { silent: 0, never: 1, 
 
 /* ---------- The queue ---------- */
 
-/* The bands of ต้องจัดการ, top to bottom. Only the counted ones add up to sourcesToHandle, the sidebar's number; the
+/* The bands of Needs attention, top to bottom. Only the counted ones add up to sourcesToHandle, the sidebar's number; the
    last two stay in sight so the shift can follow up and see why a group was let go. */
 export type Band = 'silent' | 'never' | 'group' | 'told' | 'dismissed';
 export const BAND: Record<Band, { label: string; tone?: string; counted: boolean }> = {
-  silent: { label: 'หยุดส่ง ยังไม่ได้แจ้งลูกค้า', tone: 'band-bad', counted: true },
-  never: { label: 'ยังไม่เคยได้รับ ยังไม่ได้แจ้งลูกค้า', tone: 'band-warn', counted: true },
-  group: { label: 'Resource group ที่ยังไม่ได้ผูก', tone: 'band-warn', counted: true },
-  told: { label: 'แจ้งลูกค้าแล้ว รอ log กลับมา', counted: false },
-  dismissed: { label: 'ตัดสินแล้วว่าไม่ใช่ของลูกค้า', counted: false },
+  silent: { label: 'Offline, customer not told', tone: 'band-bad', counted: true },
+  never: { label: 'Never received, customer not told', tone: 'band-warn', counted: true },
+  group: { label: 'Unbound resource groups', tone: 'band-warn', counted: true },
+  told: { label: 'Customer told, waiting for logs', counted: false },
+  dismissed: { label: 'Ruled not a customer group', counted: false },
 };
 
 export type Row =
@@ -88,7 +89,7 @@ export function customerRows(customers: Customer[], sources: LogSource[], silenc
     const states = mine.map((s) => sourceStatus(s, silenceH, now).status);
     const worst = states.length ? states.reduce((best, st) => (STATUS_RANK[st] < STATUS_RANK[best] ? st : best), 'off' as SourceStatus) : null;
     const count = worst ? states.filter((st) => st === worst).length : 0;
-    const health = !worst ? 'ยังไม่มี source' : worst === 'ok' ? 'ปกติทั้งหมด' : worst === 'off' ? 'ไม่เฝ้าทั้งหมด' : `${SOURCE_STATUS_LABEL[worst]} ${count}`;
+    const health = !worst ? 'No sources yet' : worst === 'ok' ? 'All OK' : worst === 'off' ? 'None monitored' : `${SOURCE_STATUS_LABEL[worst]} ${count}`;
     const history = epsHistory(mine, 30, now);
     return {
       customer,
@@ -111,17 +112,17 @@ export const watchedOn = (sources: LogSource[], dayStart: number) => sources.fil
 
 /* Yesterday against the 30-day average, in words. Colour is reserved for status, so this line stays plain text. */
 export function epsCompare(avg: number, base: number): string {
-  if (base <= 0) return 'ยังไม่มีค่าเฉลี่ย 30 วัน';
+  if (base <= 0) return 'No 30-day average yet';
   const pct = Math.round(((avg - base) / base) * 100);
-  if (Math.abs(pct) < 3) return 'เท่าค่าเฉลี่ย 30 วัน';
-  return `${pct > 0 ? 'สูงกว่า' : 'ต่ำกว่า'}เฉลี่ย 30 วัน ${Math.abs(pct)}%`;
+  if (Math.abs(pct) < 3) return 'At the 30-day average';
+  return `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} the 30-day average`;
 }
 
 export function dayLabel(dayStart: number, now: number): string {
   const today = dayStartOf(now);
-  if (dayStart === today) return 'วันนี้ (ยังไม่จบวัน)';
-  if (dayStart === today - DAY) return 'เมื่อวาน';
-  return `${Math.round((today - dayStart) / DAY)} วันก่อน`;
+  if (dayStart === today) return 'Today (not finished)';
+  if (dayStart === today - DAY) return 'Yesterday';
+  return `${plural(Math.round((today - dayStart) / DAY), 'day')} ago`;
 }
 
 /* ---------- The hour map: one row per source, 24 hourly cells ---------- */
@@ -173,16 +174,16 @@ export const liveFrom = (now: number) => hourFloor(now) - 23 * HOUR;
 export const num = (n: number) => Math.round(n).toLocaleString('en-US');
 /* Big event counts get a short form, with the full number beside it wherever there is room. */
 export function shortNum(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)} พันล้าน`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} ล้าน`;
-  if (n >= 1e4) return `${Math.round(n / 1e3)} พัน`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
   return num(n);
 }
 export const fmtEps = (v: number) => (v >= 100 ? num(v) : v.toFixed(1));
 export const fmtGb = (v: number) => (v >= 10 ? v.toFixed(1) : v.toFixed(2));
 export const hourFloor = (t: number) => Math.floor(t / HOUR) * HOUR;
 export const hourLabel = (t: number) => `${String(new Date(t).getHours()).padStart(2, '0')}:00`;
-export const agoText = (age: string) => (age === '0 นาที' ? 'เมื่อครู่' : `${age}ที่แล้ว`);
+export const agoText = (age: string) => (age === '0 min' ? 'just now' : `${age} ago`);
 
 /* ---------- The register ---------- */
 
@@ -196,16 +197,16 @@ export const hostKey = (customerId: string, host: string) => `${customerId}|${ho
 export function ipProblem(ip: string) {
   const v = ip.trim();
   if (!v) return null;
-  if (v.includes(':')) return /^[0-9a-f:]+$/i.test(v) ? null : 'IPv6 ไม่ถูกรูปแบบ';
+  if (v.includes(':')) return /^[0-9a-f:]+$/i.test(v) ? null : 'Not a valid IPv6 address';
   const parts = v.split('.');
-  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? null : 'IP ไม่ถูกรูปแบบ เช่น 10.20.1.11';
+  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? null : 'Not a valid IP address, e.g. 10.20.1.11';
 }
 
 export function thresholdProblem(text: string) {
   const v = text.trim();
   if (!v) return null;
   const n = Number(v);
-  return Number.isInteger(n) && n >= 1 && n <= MAX_H ? null : `ใส่จำนวนชั่วโมงเต็ม 1 ถึง ${MAX_H}`;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_H ? null : `Enter whole hours from 1 to ${MAX_H}`;
 }
 
 /* A pasted category may be the label (Firewall) or the key (firewall). */
@@ -214,7 +215,7 @@ export function parseCategory(text: string): SourceCategory | null {
   return CATEGORIES.find((c) => c === v || SOURCE_CATEGORY_LABEL[c].toLowerCase() === v) ?? null;
 }
 
-/* A brand-new source: nothing has arrived yet, so it reads as ยังไม่เคยได้รับ until logs come. */
+/* A brand-new source: nothing has arrived yet, so it reads as Never received until logs come. */
 export function blankSource(id: string, by: string, now: number): LogSource {
   return {
     id,
