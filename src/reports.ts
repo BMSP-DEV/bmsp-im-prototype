@@ -1,4 +1,4 @@
-import { fmtDateTime, fmtTime, slaOf, violationState } from './lib';
+import { fmtDateTime, fmtTime, plural, slaOf, violationState } from './lib';
 import { CUSTOMERS } from './mock';
 import { aggregateWindow, ruleFor, samePolicy } from './policies';
 import { DAY, HOUR, MIN, dayStartOf, daySummary, eventsAt, sourceStatus, thresholdOf, type SourceStatus } from './sources';
@@ -36,12 +36,12 @@ import type {
 
 const NOW = Date.now();
 
-export const REPORT_CADENCE_LABEL: Record<ReportCadence, string> = { daily: 'รายวัน', monthly: 'รายเดือน' };
+export const REPORT_CADENCE_LABEL: Record<ReportCadence, string> = { daily: 'Daily', monthly: 'Monthly' };
 export const REPORT_FORMAT_LABEL: Record<ReportFormat, string> = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel' };
-export const REPORT_LANGUAGE_LABEL: Record<ReportLanguage, string> = { th: 'ไทย', en: 'English' };
-export const REPORT_SEND_MODE_LABEL: Record<ReportSendMode, string> = { review: 'ตรวจก่อนส่ง', auto: 'ส่งทันทีเมื่อสร้างเสร็จ' };
+export const REPORT_LANGUAGE_LABEL: Record<ReportLanguage, string> = { th: 'Thai', en: 'English' };
+export const REPORT_SEND_MODE_LABEL: Record<ReportSendMode, string> = { review: 'Review before sending', auto: 'Send as soon as built' };
 /* What an empty hour or day says in the document. It is never filled with an average. */
-export const NO_DATA_LABEL = 'ไม่มีข้อมูล';
+export const NO_DATA_LABEL = 'No data';
 
 /* ---------- Sections ---------- */
 
@@ -120,7 +120,7 @@ export function periodLabel(cadence: ReportCadence, periodStart: number, languag
   return cadence === 'monthly' ? `${TH_MONTH[month]} ${year + 543}` : `${day} ${TH_MONTH[month]} ${year + 543}`;
 }
 
-/* The exact window, last minute included: "09 ธ.ค. 69 07:00 – 10 ธ.ค. 69 06:59". */
+/* The exact window, last minute included: "9 Dec 2026 07:00 – 10 Dec 2026 06:59". */
 export const periodRange = (periodStart: number, periodEnd: number) => `${fmtDateTime(periodStart)} – ${fmtDateTime(periodEnd - MIN)}`;
 
 /* As the old reports numbered them: DDMM and the Buddhist year (09122569); a month is MM and the year (112569). */
@@ -143,11 +143,11 @@ export const planEmails = (plan: ReportPlan, customer: Customer) => [
 
 export type ReportIssueState = 'sent' | 'failed' | 'blocked' | 'input' | 'review';
 export const REPORT_STATE_LABEL: Record<ReportIssueState, string> = {
-  sent: 'ส่งแล้ว',
-  failed: 'ส่งไม่สำเร็จ',
-  blocked: 'สร้างไม่ครบ',
-  input: 'รอเขียน',
-  review: 'รอตรวจและส่ง',
+  sent: 'Sent',
+  failed: 'Failed to send',
+  blocked: 'Incomplete',
+  input: 'To write',
+  review: 'To review',
 };
 
 export type ReportCheckLevel = 'block' | 'warn' | 'info';
@@ -248,7 +248,7 @@ export interface ReportSourceRow {
 export interface ReportSources {
   unit: 'hour' | 'day';
   rows: ReportSourceRow[];
-  /* The Log Source page's "ส่ง x/y": sending is ปกติ or ขาดบางช่วง, out of the watched sources. */
+  /* The Log Source page's sending count: sources sending normally or with gaps, out of the watched sources. */
   sending: number;
   watched: number;
 }
@@ -416,17 +416,17 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
       if (items.length) put('in');
       else {
         put('empty');
-        if (def.required) check('manual-empty', `ยังไม่ได้เขียน${SECTION_CATALOGUE[id].label}`, { sectionId: id });
-        else check('optional-empty', `${SECTION_CATALOGUE[id].label} ว่าง จึงไม่ใส่ในฉบับนี้`, { sectionId: id });
+        if (def.required) check('manual-empty', `${SECTION_CATALOGUE[id].labelEn} not written yet.`, { sectionId: id });
+        else check('optional-empty', `${SECTION_CATALOGUE[id].labelEn} is empty, so it is left out of this edition.`, { sectionId: id });
       }
     } else if (id === 'waf') {
       const link = ctx.wafLinks.find((w) => w.customerId === customer.id);
       if (!link) {
         put('blocked');
-        check('waf-missing', 'ยังไม่ได้เชื่อม WAF ของลูกค้านี้', { sectionId: id });
+        check('waf-missing', "This customer's WAF is not connected yet.", { sectionId: id });
       } else if (link.state === 'error' && link.since < p.end) {
         put('blocked');
-        check('waf-error', `เชื่อม ${link.product} ไม่ได้ตั้งแต่ ${fmtDateTime(link.since)}: ${link.detail}`, { sectionId: id });
+        check('waf-error', `Cannot connect to ${link.product} since ${fmtDateTime(link.since)}: ${link.detail}.`, { sectionId: id });
       } else {
         data.waf = wafIn(link, plan.cadence, p.start, p.end);
         put('in');
@@ -449,9 +449,9 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
   const used = (id: ReportSectionId) => sections.some((s) => s.id === id && s.use === 'in');
   if (ALERT_SECTIONS.some(used)) {
     const pending = alerts().total.pending;
-    if (pending) check('pending-alerts', `Alert ${pending} รายการในรอบนี้ยังรอคัดกรองที่ Violations ตัวเลขอาจเปลี่ยน`, { sectionId: 'alerts', link: { href: '#/violations', label: 'ไปคัดกรอง', customerId: customer.id } });
+    if (pending) check('pending-alerts', `${plural(pending, 'alert')} in this period ${pending === 1 ? 'is' : 'are'} still waiting for triage in Violations. Figures may change.`, { sectionId: 'alerts', link: { href: '#/violations', label: 'Go to Violations', customerId: customer.id } });
     for (const ch of ctx.channels.filter((c) => c.customerId === customer.id && c.error && c.error.since < p.end)) {
-      check('flow-error', `ช่องทาง ${ch.name} ผิดพลาดตั้งแต่ ${fmtDateTime(ch.error!.since)} alert อาจขาด`, { sectionId: 'alerts', link: { href: '#/flow', label: 'ดู Flow Status', customerId: customer.id } });
+      check('flow-error', `Pipeline ${ch.name} has failed since ${fmtDateTime(ch.error!.since)}. Alerts may be missing.`, { sectionId: 'alerts', link: { href: '#/flow', label: 'View flow status', customerId: customer.id } });
     }
   }
   if (used('sources')) {
@@ -459,10 +459,10 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
     const held = heldTo(mine, p.end);
     const silent = plan.cadence === 'daily' ? data.sources!.rows.filter((r) => r.status === 'silent').length : held.filter((s) => s.stoppedAt !== null && s.stoppedAt >= p.start && s.stoppedAt < p.end).length;
     const never = held.filter((s) => s.firstSeenAt === null || s.firstSeenAt >= p.end).length;
-    const parts = [silent && `หยุดส่ง ${silent}`, never && `ยังไม่เคยได้รับ ${never}`].filter(Boolean);
-    if (parts.length) check('sources-stopped', `Log source ${parts.join(' · ')} รายงานระบุไว้แล้ว`, { sectionId: 'sources' });
+    const parts = [silent && `${silent} stopped sending`, never && `${never} never sent anything`].filter(Boolean);
+    if (parts.length) check('sources-stopped', `Log sources: ${parts.join(' · ')}. The report states this.`, { sectionId: 'sources' });
   }
-  if (!planEmails(plan, customer).length) check('no-recipient', 'ยังไม่ได้เลือกผู้รับ');
+  if (!planEmails(plan, customer).length) check('no-recipient', 'No recipients selected.');
 
   return { sections, data, checks };
 }
@@ -539,7 +539,8 @@ function sourcesInMonth(sources: LogSource[], start: number, end: number, silenc
       }
     }
     const st = sourceStatus(s, silenceH, now);
-    return { ...rowBase(s), status: st.status as ReportSourceStatus, text: st.text, got, of };
+    /* `st.text` is English UI text now; a Thai document prints its own status word instead (see Document.tsx). */
+    return { ...rowBase(s), status: st.status as ReportSourceStatus, text: '', got, of };
   });
   return { unit: 'day', rows: sortRows(rows), ...tally(rows) };
 }
@@ -965,7 +966,7 @@ const DAILY_DRAFTS: Draft[] = ['rp-wri-daily', 'rp-mnr-daily', 'rp-tlt-daily', '
       if (kkf) return { ...base, failed: { at: periodEnd + 4 * MIN, detail: '550 5.2.2 Mailbox full: pairoj@klangkhao.example' } };
       return base;
     }
-    return { ...base, sent: kkf ? { at: builtAt + MIN + Math.floor(r('at') * 50) * 1000, by: 'ระบบ' } : { at: periodEnd + 90 * MIN + Math.floor(r('at') * 80) * MIN, by } };
+    return { ...base, sent: kkf ? { at: builtAt + MIN + Math.floor(r('at') * 50) * 1000, by: 'System' } : { at: periodEnd + 90 * MIN + Math.floor(r('at') * 80) * MIN, by } };
   }),
 );
 

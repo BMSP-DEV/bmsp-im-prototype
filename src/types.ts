@@ -415,7 +415,7 @@ export interface LogSource {
 }
 
 /* A resource group the SIEM sends that no log source in the list belongs to. Its alerts cannot be put on a customer
-   (Flow Status shows them as "Resource group ที่ยังไม่ได้ผูก"). */
+   (Flow status lists them as unmapped resource groups). */
 export interface UnmappedGroup {
   resourceGroup: string;
   tenant: string;
@@ -534,7 +534,7 @@ export interface WafLink {
    happen, and a role cannot be granted a level the area does not have. */
 export type AccessLevel = 'none' | 'view' | 'edit' | 'manage';
 
-/* An area a role grants: one page, or the pages that share its data (งาน, เคส and the case page are all `cases`). */
+/* An area a role grants: one page, or the pages that share its data (Queue, Incidents and the incident page are all `cases`). */
 export type ResourceId =
   | 'cases'
   | 'violations'
@@ -638,11 +638,11 @@ export interface AuthEvent {
   accountId: string | null;
   /* As typed, so failed attempts on unknown emails are still readable. */
   email: string;
-  /* Who did it: the account itself, the admin who changed it, or "ระบบ". */
+  /* Who did it: the account itself, the admin who changed it, or "System". */
   actor: string;
   ip: string;
   device: string;
-  /* What changed or why, in words: "SOC analyst → หัวหน้ากะ", or the reason an admin gave. */
+  /* What changed or why, in words: "SOC analyst → Shift lead", or the reason an admin gave. */
   detail?: string;
 }
 

@@ -8,17 +8,17 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = Date.now();
 
-export const POLICY_ACTION_LABEL: Record<PolicyAction, string> = { single: 'เปิดเคส', aggregate: 'รวบเคส', ignore: 'ไม่เปิดเคส' };
+export const POLICY_ACTION_LABEL: Record<PolicyAction, string> = { single: 'Open incident', aggregate: 'Aggregate', ignore: 'Ignore' };
 export const POLICY_ACTION_HINT: Record<PolicyAction, string> = {
-  single: 'เปิด 1 เคสต่อ 1 event',
-  aggregate: 'event ของ Policy และ entity เดียวกันในช่วง SLA รวมเป็นเคสเดียว',
-  ignore: 'ตัดสินแล้วว่าเป็นเสียงรบกวน ไม่เปิดเคสและไม่ขึ้นเป็นข้อแนะนำ',
+  single: 'One incident per event',
+  aggregate: 'Events with the same policy and entity within the SLA window become one incident',
+  ignore: 'Judged as noise. No incident and no suggestion',
 };
 /* A name with no rule: the allowlist opens nothing for it, so it waits for a person in the Violations queue. */
-export const NO_RULE_LABEL = 'ยังไม่ได้ตั้ง';
-export const NO_RULE_HINT = 'ไม่เปิดเคสอัตโนมัติ รอคัดกรองที่หน้า Violations';
+export const NO_RULE_LABEL = 'Not set';
+export const NO_RULE_HINT = 'No automatic incident. Waits for triage in Violations';
 
-export const POLICY_EMAIL_LABEL: Record<PolicyEmail, string> = { default: 'ตามลูกค้า', auto: 'ส่งทันที', review: 'ตรวจก่อนส่ง' };
+export const POLICY_EMAIL_LABEL: Record<PolicyEmail, string> = { default: 'Customer default', auto: 'Send immediately', review: 'Review before sending' };
 
 /* Policy names are compared the way Securonix matching works: exact, but not by letter case. */
 export const policyKey = (name: string) => name.trim().toLowerCase();
@@ -41,17 +41,17 @@ export function outcomeOf(rules: PolicyRule[], customer: Customer, policy: strin
     action,
     /* Only a case that opens sends mail. */
     review: action === 'single' || action === 'aggregate' ? reviewsMail(live, customer) : null,
-    text: action ? POLICY_ACTION_HINT[action] : rule ? 'ปิดใช้งานอยู่ จึงไม่เปิดเคส รอคัดกรองที่หน้า Violations' : NO_RULE_HINT,
+    text: action ? POLICY_ACTION_HINT[action] : rule ? 'Rule is off, so no incident. Waits for triage in Violations' : NO_RULE_HINT,
   };
 }
 
 /* Why a name cannot be saved for this customer, or null. One rule per customer and name covers every action,
    so a name can never be both ignored and opened. */
 export function policyProblem(rules: PolicyRule[], customer: Customer, name: string, exceptId?: string): string | null {
-  if (!name.trim()) return 'ใส่ชื่อ Policy';
+  if (!name.trim()) return 'Enter a policy name.';
   const clash = rules.find((r) => r.id !== exceptId && r.customerId === customer.id && samePolicy(r.policy, name));
   if (!clash) return null;
-  return `"${clash.policy}" ของ ${customer.name} ตั้งเป็น${POLICY_ACTION_LABEL[clash.action]}อยู่แล้ว`;
+  return `"${clash.policy}" already has a rule at ${customer.name}: ${POLICY_ACTION_LABEL[clash.action]}.`;
 }
 
 /* How long a gathering case keeps taking events: the customer's resolution target for the case's severity, in

@@ -1,4 +1,4 @@
-import { fmtAge } from '../../lib';
+import { fmtAge, plural } from '../../lib';
 import { lastSeenOf, SOURCE_STATUS_LABEL } from '../../sources';
 import { Pill } from '../../ui';
 import type { LogSource, UnmappedGroup } from '../../types';
@@ -6,17 +6,17 @@ import { cn } from '@/components/lib/utils';
 import { MiniStrip } from './Heatmap';
 import { agoText, num, STATUS_TONE, type Dismissed, type State } from './model';
 
-/* The cards of ต้องจัดการ, in the style of the Flow Status queue: the first line says what is wrong and since when,
+/* The cards of Needs attention, in the style of the Flow Status queue: the first line says what is wrong and since when,
    the customer's full name closes it, and the host is the card's title. */
 
 export function SourceCard({ id, s, st, now, customer, selected, onOpen }: { id: string; s: LogSource; st: State; now: number; customer: string; selected: boolean; onOpen: () => void }) {
   const seen = lastSeenOf(s, now);
-  /* Told is still a blind spot and still หยุดส่ง, but it no longer waits on the shift, so its line goes quiet. */
+  /* Told is still a blind spot and still offline, but it no longer waits on the shift, so its line goes quiet. */
   const told = Boolean(s.notice);
   const lead =
     st.status === 'silent'
-      ? { text: `หยุดส่ง ${fmtAge(now - (seen ?? now))}`, tone: told ? 'text-ink-2' : 'text-bad' }
-      : { text: `ยังไม่เคยได้รับ · เพิ่ม${now - s.addedAt < 60_000 ? 'เมื่อครู่' : `เมื่อ ${agoText(fmtAge(now - s.addedAt))}`}`, tone: told ? 'text-ink-2' : 'text-warn' };
+      ? { text: `Offline ${fmtAge(now - (seen ?? now))}`, tone: told ? 'text-ink-2' : 'text-bad' }
+      : { text: `Never received · added ${now - s.addedAt < 60_000 ? 'just now' : agoText(fmtAge(now - s.addedAt))}`, tone: told ? 'text-ink-2' : 'text-warn' };
   return (
     <div id={id} className={cn('qi', selected && 'is-selected picked')}>
       <div className="qi-top">
@@ -37,11 +37,11 @@ export function SourceCard({ id, s, st, now, customer, selected, onOpen }: { id:
       </div>
       {(s.notice || s.thresholdH !== null) && (
         <p className="truncate text-xs leading-[18px] text-ink-2">
-          {s.notice && `แจ้งแล้ว ${agoText(fmtAge(now - s.notice.at))} · ${s.notice.by} · ${s.notice.note}`}
+          {s.notice && `Told ${agoText(fmtAge(now - s.notice.at))} · ${s.notice.by} · ${s.notice.note}`}
           {s.notice && s.thresholdH !== null && ' · '}
           {s.thresholdH !== null && (
             <>
-              เกณฑ์หยุดส่งของตัวเอง <span className="font-mono">{s.thresholdH}</span> ชม.
+              Own threshold: offline after <span className="font-mono">{s.thresholdH}</span> h
             </>
           )}
         </p>
@@ -54,9 +54,9 @@ export function GroupCard({ id, g, dismissed, alerts, now, customer, selected, o
   return (
     <div id={id} className={cn('qi', selected && 'is-selected picked', dismissed && !selected && 'opacity-60')}>
       <div className="qi-top">
-        <span className={cn('flex-none text-[13px] leading-5 font-medium', dismissed ? 'text-ink-3' : 'text-warn')}>{dismissed ? 'ไม่ใช่ของลูกค้า' : `ยังไม่ได้ผูก · เห็นครั้งแรก ${agoText(fmtAge(now - g.firstSeenAt))}`}</span>
-        <span className="qi-customer" title={customer ?? `tenant ${g.tenant}`}>
-          {customer ?? 'tenant ใช้ร่วม'}
+        <span className={cn('flex-none text-[13px] leading-5 font-medium', dismissed ? 'text-ink-3' : 'text-warn')}>{dismissed ? 'Not a customer group' : `Unbound · first seen ${agoText(fmtAge(now - g.firstSeenAt))}`}</span>
+        <span className="qi-customer" title={customer ?? `Tenant ${g.tenant}`}>
+          {customer ?? 'Shared tenant'}
         </span>
       </div>
       <button type="button" className="qi-link mt-1 block w-full text-left" aria-current={selected ? 'true' : undefined} onClick={onOpen}>
@@ -68,11 +68,11 @@ export function GroupCard({ id, g, dismissed, alerts, now, customer, selected, o
             (g as Dismissed).note
           ) : (
             <>
-              <span className="font-mono">{g.hosts.length}</span> host · <span className="font-mono">{num(g.events24h)}</span> event ใน 24 ชม.
+              <span className="font-mono">{g.hosts.length}</span> {g.hosts.length === 1 ? 'host' : 'hosts'} · <span className="font-mono">{num(g.events24h)}</span> {g.events24h === 1 ? 'event' : 'events'} in 24 h
             </>
           )}
         </span>
-        {!dismissed && alerts > 0 && <span className="flex-none text-ink-2">alert รอ {alerts}</span>}
+        {!dismissed && alerts > 0 && <span className="flex-none text-ink-2">{plural(alerts, 'alert')} waiting</span>}
       </div>
     </div>
   );

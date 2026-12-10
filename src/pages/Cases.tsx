@@ -10,6 +10,7 @@ import {
   isTyping,
   lettersOff,
   navigate,
+  plural,
   SEVERITY_LABEL,
   SEVERITY_ORDER,
   SLA_BANDS,
@@ -49,10 +50,10 @@ interface Condition {
 }
 
 const OPS: { id: Condition['op']; label: string }[] = [
-  { id: 'contains', label: 'มีคำว่า' },
-  { id: 'equals', label: 'เท่ากับ' },
-  { id: 'not', label: 'ไม่เท่ากับ' },
-  { id: 'starts', label: 'ขึ้นต้นด้วย' },
+  { id: 'contains', label: 'contains' },
+  { id: 'equals', label: 'equals' },
+  { id: 'not', label: 'does not equal' },
+  { id: 'starts', label: 'starts with' },
 ];
 
 interface Column {
@@ -78,7 +79,7 @@ const fieldValue = (inc: Incident, key: string) => inc.groups.flatMap((g) => g.i
 const COLUMNS: Column[] = [
   {
     key: 'title',
-    label: 'เคส',
+    label: 'Incident',
     className: 'cell-title',
     render: (inc, _c, _n, _claim, columns) => (
       <span className="flex min-w-0 items-center gap-3">
@@ -110,24 +111,24 @@ const COLUMNS: Column[] = [
   { key: 'source', label: 'Log source', sub: true, render: () => null },
   {
     key: 'customer',
-    label: 'ลูกค้า',
+    label: 'Customer',
     soc: true,
     className: 'col-customer',
     render: (inc, c, _n, _claim, columns) => <TenantCell customer={c} sub={columns.includes('department') ? c.departments.find((d) => d.id === inc.departmentId)?.name : undefined} />,
   },
-  { key: 'department', label: 'หน่วยงาน', sub: true, render: () => null },
-  { key: 'severity', label: 'ระดับ', sort: 'severity', render: (inc) => <SevTag severity={inc.severity} /> },
-  { key: 'status', label: 'สถานะ', className: 'col-status', render: (inc) => <StatusTag status={inc.status} /> },
+  { key: 'department', label: 'Department', sub: true, render: () => null },
+  { key: 'severity', label: 'Severity', sort: 'severity', render: (inc) => <SevTag severity={inc.severity} /> },
+  { key: 'status', label: 'Status', className: 'col-status', render: (inc) => <StatusTag status={inc.status} /> },
   {
     key: 'assignee',
-    label: 'ผู้รับผิดชอบ',
+    label: 'Owner',
     soc: true,
     className: 'col-assignee',
     render: (inc, _c, _n, claim) =>
       inc.assignee ? (
         <Person name={inc.assignee} />
       ) : !claim ? (
-        <span className="text-muted-foreground">ยังไม่มีผู้รับ</span>
+        <span className="text-muted-foreground">Unassigned</span>
       ) : (
         <Button
           size="xs"
@@ -136,7 +137,7 @@ const COLUMNS: Column[] = [
             claim(inc.id);
           }}
         >
-          รับงาน
+          Assign to me
         </Button>
       ),
   },
@@ -144,14 +145,14 @@ const COLUMNS: Column[] = [
   { key: 'src_ip', label: 'Source IP', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'src_ip')}</span> },
   { key: 'hostname', label: 'Hostname', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'hostname')}</span> },
   { key: 'username', label: 'Username', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'username')}</span> },
-  { key: 'sla', label: 'SLA เหลือ', sort: 'sla', render: (inc, c, now) => <SlaCell inc={inc} customer={c} now={now} /> },
+  { key: 'sla', label: 'SLA left', sort: 'sla', render: (inc, c, now) => <SlaCell inc={inc} customer={c} now={now} /> },
   { key: 'detected', label: 'Detect', sort: 'detected', className: 'col-detected', render: (inc, _c, now) => <span className="font-mono text-muted-foreground">{fmtDetected(inc.detectedAt, now)}</span> },
 ];
 
 const DEFAULT_COLUMNS = COLUMNS.filter((c) => !c.optional).map((c) => c.key);
 
 /* Every stored field can be filtered on, not just the ones shown in the table. */
-const FIELD_CATALOG = [...INCIDENTS[0].groups.flatMap((g) => g.items.map((i) => ({ key: i.key, label: i.label }))), { key: 'parsed_by', label: 'Parse โดย' }];
+const FIELD_CATALOG = [...INCIDENTS[0].groups.flatMap((g) => g.items.map((i) => ({ key: i.key, label: i.label }))), { key: 'parsed_by', label: 'Parsed by' }];
 
 function matches(inc: Incident, c: Condition) {
   const raw = c.field === 'parsed_by' ? inc.parsedBy : fieldValue(inc, c.field);
@@ -174,7 +175,7 @@ function WeekTrend({ points }: { points: WeekPoint[] }) {
   const max = Math.max(...totals);
   const min = Math.min(...totals);
   const from = fmtDayMonth(points[0].start);
-  const compare = diff === 0 ? 'เท่ากับสัปดาห์ก่อน' : `${diff > 0 ? 'มากกว่า' : 'น้อยกว่า'}สัปดาห์ก่อน ${Math.abs(diff)}`;
+  const compare = diff === 0 ? 'same as last week' : `${diff > 0 ? 'up' : 'down'} ${Math.abs(diff)} from last week`;
   /* The line runs from a little under the quietest week, so eight close weeks still show their shape. */
   const floor = min - Math.max(1, max - min) * 0.4;
   const step = (TREND_WIDTH - 8) / last;
@@ -183,25 +184,25 @@ function WeekTrend({ points }: { points: WeekPoint[] }) {
   const line = totals.map((n, i) => `${x(i)},${y(n)}`).join(' ');
   return (
     <div className="ops-trend">
-      <span className="trend-label">เคสใหม่สัปดาห์นี้</span>
+      <span className="trend-label">New incidents this week</span>
       <span className="trend-now">
         <b>{totals[last]}</b>
         {compare}
       </span>
-      <svg className="trend-chart" width={TREND_WIDTH} height={TREND_HEIGHT} role="img" aria-label={`เคสใหม่ต่อสัปดาห์ ${points.length} สัปดาห์ ตั้งแต่ ${from} สัปดาห์นี้ ${totals[last]} เคส ${compare}`}>
+      <svg className="trend-chart" width={TREND_WIDTH} height={TREND_HEIGHT} role="img" aria-label={`New incidents per week, ${points.length} weeks from ${from}. This week: ${plural(totals[last], 'incident')}, ${compare}.`}>
         <polygon points={`${x(0)},${TREND_HEIGHT} ${line} ${x(last)},${TREND_HEIGHT}`} className="trend-area" />
         <polyline points={line} className="trend-stroke" />
         <circle cx={x(last)} cy={y(totals[last])} r={3.5} className="trend-dot" />
         {/* The line carries no scale, so each week answers with its own count when pointed at. */}
         {totals.map((n, i) => (
           <rect key={points[i].start} x={x(i) - step / 2} width={step} height={TREND_HEIGHT} fill="transparent">
-            <title>{`${i === last ? 'สัปดาห์นี้' : `สัปดาห์ ${fmtDayMonth(points[i].start)}`} ${n} เคส`}</title>
+            <title>{`${i === last ? 'This week' : `Week of ${fmtDayMonth(points[i].start)}`}: ${plural(n, 'incident')}`}</title>
           </rect>
         ))}
       </svg>
       <span className="trend-axis" aria-hidden="true">
         <span>{from}</span>
-        <span>สัปดาห์นี้</span>
+        <span>This week</span>
       </span>
     </div>
   );
@@ -309,13 +310,13 @@ export function CasesPage() {
 
   const claim = (id: string) => {
     const before = rows.find((r) => r.id === id);
-    updateIncident(id, (inc) => ({ ...inc, assignee: me.name, status: inc.status === 'new' ? 'investigating' : inc.status }), 'รับงาน');
-    toast('รับงานแล้ว', before ? () => updateIncident(id, () => before) : undefined);
+    updateIncident(id, (inc) => ({ ...inc, assignee: me.name, status: inc.status === 'new' ? 'investigating' : inc.status }), 'Assigned to self');
+    toast('Assigned to you', before ? () => updateIncident(id, () => before) : undefined);
   };
 
   const exportRows = (list: Incident[]) => {
     const fields = downloadCsv(`im2-incidents-${list.length}.csv`, list.map((i) => flattenIncident(i, customerOf(i.customerId))));
-    toast(`ส่งออก ${list.length} เคส ครบ ${fields} field`);
+    toast(`Exported ${plural(list.length, 'incident')} with ${plural(fields, 'field')}`);
   };
 
   const clearFilters = () => {
@@ -335,22 +336,22 @@ export function CasesPage() {
 
   return (
     <>
-      <PageBar title="เคส" meta={<span className="font-mono text-sm text-muted-foreground">{visible.length}</span>}>
+      <PageBar title="Incidents" meta={<span className="font-mono text-sm text-muted-foreground">{visible.length}</span>}>
         <Button variant="outline" aria-pressed={compact} onClick={() => setCompact(!compact)}>
           {compact ? <Maximize2 {...ICON} className="text-muted-foreground" /> : <Minimize2 {...ICON} className="text-muted-foreground" />}
-          {compact ? 'ขยายภาพรวม' : 'ย่อภาพรวม'}
+          {compact ? 'Expand overview' : 'Collapse overview'}
         </Button>
         {canManage && (
           <Button onClick={() => setAdding(true)}>
             <Plus {...ICON} />
-            เพิ่ม Incident
+            Add incident
           </Button>
         )}
       </PageBar>
     <div className="page page-cases">
       {/* The overview: the risk count and its context on one line, the SLA bands under it, the weekly trend beside both. Collapsed, only the line stays. */}
       <div className="cases-hero">
-        <section className={`ops-hero ${compact ? 'is-compact' : ''}`} aria-label="ภาพรวมเคส">
+        <section className={`ops-hero ${compact ? 'is-compact' : ''}`} aria-label="Incident overview">
           <div className="ops-main">
             <div className="ops-head">
               <div className="ops-risk">
@@ -358,31 +359,31 @@ export function CasesPage() {
                   <CountUp value={breached + near} />
                 </span>
                 <span className="ops-risk-text">
-                  <span className="ops-label">เกินหรือใกล้หมด SLA</span>
+                  <span className="ops-label">SLA breached or near breach</span>
                   {/* Shown when the bands are not: collapsed, and on a phone. The counts take the list's SLA colours. */}
-                  <span className="ops-sub" title="ใกล้หมด คือเหลือไม่ถึง 1 ใน 4 ของเวลา SLA">
-                    เกิน <b className={breached ? 'ops-bad' : undefined}>{breached}</b> · ใกล้หมด <b className={near ? 'ops-warn' : undefined}>{near}</b>
+                  <span className="ops-sub" title="Near breach means under a quarter of the SLA time is left.">
+                    Breached <b className={breached ? 'ops-bad' : undefined}>{breached}</b> · Near breach <b className={near ? 'ops-warn' : undefined}>{near}</b>
                   </span>
                 </span>
               </div>
               <dl className="ops-mini">
                 <div>
-                  <dt>เปิดอยู่</dt>
+                  <dt>Open</dt>
                   <dd>
                     <CountUp value={open.length} />
                   </dd>
                 </div>
                 <div>
-                  <dt>วิกฤต</dt>
+                  <dt>Critical</dt>
                   <dd>
                     <CountUp value={countBy('critical')} />
                   </dd>
                 </div>
-                <div title={`14 วันล่าสุด ไม่นับช่วงรอลูกค้า ${fmtMinutes(Math.round(mttr))}`}>
-                  <dt>MTTR เฉลี่ย</dt>
+                <div title={`Last 14 days, excluding time waiting for the customer: ${fmtMinutes(Math.round(mttr))}`}>
+                  <dt>Avg MTTR</dt>
                   <dd>
                     <CountUp value={mttr / 60} decimals={1} />
-                    <small> ชม.</small>
+                    <small> h</small>
                   </dd>
                 </div>
               </dl>
@@ -393,17 +394,17 @@ export function CasesPage() {
         </section>
       </div>
 
-      <Card variant="pane" className="cases-card gap-0 py-0" role="region" aria-label="รายการเคส">
+      <Card variant="pane" className="cases-card gap-0 py-0" role="region" aria-label="Incident list">
         <CardHeader className="cases-head z-[13] flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-b px-4 pt-1 [.border-b]:pb-0">
           <Tabs
             className="min-w-0 max-w-full"
             listClassName="max-w-full overflow-x-auto overflow-y-hidden border-b-0"
             panelId="cases-table"
             tabs={[
-              { id: 'open', label: 'เปิดอยู่', count: open.length },
-              { id: 'waiting', label: isSoc || !can('cases', 'edit') ? 'รอลูกค้าตอบ' : 'รอคุณตอบ', count: visible.filter(viewTest.waiting).length },
-              { id: 'closed', label: 'ปิดแล้ว', count: visible.filter(viewTest.closed).length },
-              { id: 'all', label: 'ทั้งหมด', count: visible.length },
+              { id: 'open', label: 'Open', count: open.length },
+              { id: 'waiting', label: isSoc || !can('cases', 'edit') ? 'Waiting for customer' : 'Waiting for you', count: visible.filter(viewTest.waiting).length },
+              { id: 'closed', label: 'Closed', count: visible.filter(viewTest.closed).length },
+              { id: 'all', label: 'All', count: visible.length },
             ]}
             value={view}
             onChange={(v) => {
@@ -414,17 +415,17 @@ export function CasesPage() {
           />
           <CardAction className="self-end pb-1.5 max-md:w-full max-md:flex-wrap">
             <label className="sr-only" htmlFor="case-text">
-              ค้นหาเคส
+              Search incidents
             </label>
             <InputGroup className="w-[220px] max-[1100px]:w-40 max-md:w-full pointer-coarse:min-h-11">
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
-              <InputGroupInput id="case-text" placeholder="ค้นหาเคส IP Hash" value={text} onChange={(e) => setText(e.target.value)} />
+              <InputGroupInput id="case-text" placeholder="Search incidents, IP, hash" value={text} onChange={(e) => setText(e.target.value)} />
             </InputGroup>
             <Button variant="outline" className={cn((filtersOpen || filterCount > 0) && ON)} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
               <ListFilter {...ICON_SM} className="text-muted-foreground" />
-              ตัวกรอง
+              Filters
               {filterCount > 0 && <span className="font-mono text-xs">{filterCount}</span>}
             </Button>
             <ColumnMenu columns={columns} setColumns={setColumns} />
@@ -436,44 +437,44 @@ export function CasesPage() {
         </CardHeader>
 
         {picked.length > 0 && (
-          <div className={cn(BAR, 'z-[12] bg-surface-2')} role="group" aria-label="เคสที่เลือก">
+          <div className={cn(BAR, 'z-[12] bg-surface-2')} role="group" aria-label="Selected incidents">
             <span className="mr-1 text-[13px]">
-              เลือก <span className="font-mono">{picked.length}</span> เคส
+              <span className="font-mono">{picked.length}</span> selected
             </span>
             {canClaim && (
               <Button variant="outline" size="sm"
                 onClick={() => {
-                  picked.forEach((id) => updateIncident(id, (inc) => ({ ...inc, assignee: me.name, status: inc.status === 'new' ? 'investigating' : inc.status }), 'รับงาน'));
-                  toast(`รับงาน ${picked.length} เคสแล้ว`);
+                  picked.forEach((id) => updateIncident(id, (inc) => ({ ...inc, assignee: me.name, status: inc.status === 'new' ? 'investigating' : inc.status }), 'Assigned to self'));
+                  toast(`Assigned ${plural(picked.length, 'incident')} to you`);
                   setPicked([]);
                 }}
               >
-                รับงานทั้งหมด
+                Assign all to me
               </Button>
             )}
             <Button variant="outline" size="sm" onClick={() => exportRows(rows.filter((r) => picked.includes(r.id)))}>
-              Export ที่เลือก
+              Export selected
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setPicked([])}>
-              ล้าง
+              Clear
             </Button>
           </div>
         )}
 
         {filtersOpen && (
           <div className={cn(BAR, 'z-[12] bg-surface-2')}>
-            {isSoc && <MultiMenu label="ลูกค้า" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />}
-            <MultiMenu label="ระดับ" selected={sev} onChange={setSev} options={SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY_LABEL[s] }))} />
-            <MultiMenu label="สถานะ" selected={statuses} onChange={setStatuses} options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
+            {isSoc && <MultiMenu label="Customer" selected={customerIds} onChange={setCustomerIds} options={customers.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))} />}
+            <MultiMenu label="Severity" selected={sev} onChange={setSev} options={SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY_LABEL[s] }))} />
+            <MultiMenu label="Status" selected={statuses} onChange={setStatuses} options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
             <MultiMenu label="Log source" selected={sources} onChange={setSources} options={LOG_SOURCES.map((s) => ({ value: s, label: s }))} />
-            {isSoc && <MultiMenu label="ผู้รับผิดชอบ" selected={assignees} onChange={setAssignees} options={[{ value: 'none', label: 'ยังไม่มีผู้รับ' }, ...ANALYSTS.map((a) => ({ value: a, label: a }))]} />}
+            {isSoc && <MultiMenu label="Owner" selected={assignees} onChange={setAssignees} options={[{ value: 'none', label: 'Unassigned' }, ...ANALYSTS.map((a) => ({ value: a, label: a }))]} />}
             <Button variant="outline" size="sm" className={cn((deepOpen || conditions.length > 0) && ON)} aria-expanded={deepOpen} onClick={() => setDeepOpen(!deepOpen)}>
-              ตัวกรองเชิงลึก
+              Advanced filters
               {conditions.length > 0 && <span className="font-mono text-xs">{conditions.length}</span>}
             </Button>
             {filtered && (
               <Button variant="link" size="inline" className="ml-1" onClick={clearFilters}>
-                ล้างทั้งหมด
+                Clear all
               </Button>
             )}
           </div>
@@ -490,13 +491,13 @@ export function CasesPage() {
         )}
 
         {conditions.length > 0 && !deepOpen && (
-          <div className={cn(BAR, 'z-[11] gap-2')} aria-label="เงื่อนไขเชิงลึก" role="group">
+          <div className={cn(BAR, 'z-[11] gap-2')} aria-label="Advanced conditions" role="group">
             {conditions.map((c, i) => (
               <Badge variant="secondary" className="h-7 gap-1.5 rounded-md py-0 pr-0.5 pl-2 text-[13px] font-normal" key={`${c.field}-${i}`}>
                 <span className="text-muted-foreground">{FIELD_CATALOG.find((f) => f.key === c.field)?.label}</span>
                 <span className="text-muted-foreground">{OPS.find((o) => o.id === c.op)?.label}</span>
                 <span className="font-mono">{c.value}</span>
-                <Button variant="ghost" size="icon-xs" className="text-muted-foreground hover:bg-line" aria-label="เอาเงื่อนไขนี้ออก" onClick={() => setConditions(conditions.filter((_, j) => j !== i))}>
+                <Button variant="ghost" size="icon-xs" className="text-muted-foreground hover:bg-line" aria-label="Remove this condition" onClick={() => setConditions(conditions.filter((_, j) => j !== i))}>
                   <X />
                 </Button>
               </Badge>
@@ -510,7 +511,7 @@ export function CasesPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="cell-check w-10 max-md:hidden md:z-[11]">
-                  <Checkbox aria-label="เลือกทั้งหมด" checked={allPicked} onCheckedChange={() => setPicked(allPicked ? [] : rows.map((r) => r.id))} />
+                  <Checkbox aria-label="Select all" checked={allPicked} onCheckedChange={() => setPicked(allPicked ? [] : rows.map((r) => r.id))} />
                 </TableHead>
                 {shownColumns.map((col) => (
                   <TableHead
@@ -528,7 +529,7 @@ export function CasesPage() {
                     )}
                   </TableHead>
                 ))}
-                <TableHead className="cell-chevron w-8" aria-label="เปิดเคส" />
+                <TableHead className="cell-chevron w-8" aria-label="Open incident" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -548,7 +549,7 @@ export function CasesPage() {
                           )}
                         >
                           <span className="sticky left-4 inline-block">
-                            {band >= 0 ? SLA_BANDS[band].label : 'ปิดแล้ว'}
+                            {band >= 0 ? SLA_BANDS[band].label : 'Closed'}
                             <span className="ml-2 font-mono font-normal text-muted-foreground">{rowBands.filter((b) => b === band).length}</span>
                           </span>
                         </TableCell>
@@ -562,7 +563,7 @@ export function CasesPage() {
                       onFocus={() => setCursor(index)}
                     >
                       <TableCell className="cell-check h-[60px] w-10 max-md:hidden" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox aria-label={`เลือก ${inc.id}`} checked={picked.includes(inc.id)} onCheckedChange={() => setPicked((list) => (list.includes(inc.id) ? list.filter((v) => v !== inc.id) : [...list, inc.id]))} />
+                        <Checkbox aria-label={`Select ${inc.id}`} checked={picked.includes(inc.id)} onCheckedChange={() => setPicked((list) => (list.includes(inc.id) ? list.filter((v) => v !== inc.id) : [...list, inc.id]))} />
                       </TableCell>
                       {shownColumns.map((col) => (
                         <TableCell key={col.key} className={cn('h-[60px]', col.className, col.key === 'title' && 'max-md:pl-4')}>
@@ -579,10 +580,10 @@ export function CasesPage() {
             </TableBody>
           </Table>
           {rows.length === 0 && (
-            <EmptyState title="ไม่มีเคสตามเงื่อนไขนี้">
+            <EmptyState title="No incidents match these filters">
               {filtered && (
                 <Button variant="link" size="inline" onClick={clearFilters}>
-                  ล้างตัวกรอง
+                  Clear filters
                 </Button>
               )}
             </EmptyState>
@@ -603,11 +604,11 @@ function ColumnMenu({ columns, setColumns }: { columns: string[]; setColumns: (c
       <DropdownMenuTrigger asChild>
         <Button variant="outline">
           <Columns3 {...ICON_SM} className="text-muted-foreground" />
-          คอลัมน์
+          Columns
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">คอลัมน์ที่แสดง · จำแยกตามผู้ใช้</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Shown columns · saved per user</DropdownMenuLabel>
         {toggleable.map((c) => (
           <DropdownMenuCheckboxItem
             key={c.key}
@@ -619,7 +620,7 @@ function ColumnMenu({ columns, setColumns }: { columns: string[]; setColumns: (c
           </DropdownMenuCheckboxItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => setColumns(DEFAULT_COLUMNS)}>กลับเป็นค่าเริ่มต้น</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setColumns(DEFAULT_COLUMNS)}>Reset to default</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -630,8 +631,8 @@ function DeepFilter({ conditions, onApply }: { conditions: Condition[]; onApply:
   const [rows, setRows] = useState(conditions.length ? conditions : [blank]);
   const set = (i: number, patch: Partial<Condition>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
-    <section className="z-[11] flex flex-none flex-col gap-2 border-b bg-surface-2 px-4 py-3" aria-label="ตัวกรองเชิงลึก">
-      <p className="text-xs leading-[18px] text-muted-foreground">ค้นได้ทุก field ที่เก็บในฐานข้อมูล ทุกเงื่อนไขต้องตรงพร้อมกัน</p>
+    <section className="z-[11] flex flex-none flex-col gap-2 border-b bg-surface-2 px-4 py-3" aria-label="Advanced filters">
+      <p className="text-xs leading-[18px] text-muted-foreground">Search any field stored in the database. All conditions must match.</p>
       {rows.map((row, i) => (
         <div className="grid grid-cols-[200px_136px_minmax(0,360px)_32px] items-center gap-2 max-md:grid-cols-[minmax(0,1fr)_32px] max-md:[&>:nth-child(-n+2)]:col-span-full" key={i}>
           <NativeSelect wrapperClassName="w-full" aria-label="Field" value={row.field} onChange={(e) => set(i, { field: e.target.value })}>
@@ -641,25 +642,25 @@ function DeepFilter({ conditions, onApply }: { conditions: Condition[]; onApply:
               </option>
             ))}
           </NativeSelect>
-          <NativeSelect wrapperClassName="w-full" aria-label="เงื่อนไข" value={row.op} onChange={(e) => set(i, { op: e.target.value as Condition['op'] })}>
+          <NativeSelect wrapperClassName="w-full" aria-label="Condition" value={row.op} onChange={(e) => set(i, { op: e.target.value as Condition['op'] })}>
             {OPS.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
               </option>
             ))}
           </NativeSelect>
-          <Input className="font-mono" aria-label="ค่า" value={row.value} onChange={(e) => set(i, { value: e.target.value })} placeholder="ค่า" />
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="ลบเงื่อนไข" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+          <Input className="font-mono" aria-label="Value" value={row.value} onChange={(e) => set(i, { value: e.target.value })} placeholder="Value" />
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Delete condition" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
             <X {...ICON} />
           </Button>
         </div>
       ))}
       <div className="flex items-center gap-4">
         <Button variant="link" size="inline" onClick={() => setRows([...rows, blank])}>
-          เพิ่มเงื่อนไข
+          Add condition
         </Button>
         <Button onClick={() => onApply(rows.filter((r) => r.value.trim()))}>
-          ใช้ตัวกรอง
+          Apply filters
         </Button>
       </div>
     </section>
@@ -714,14 +715,14 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
       syncable: {},
       comments: [],
       deliveries: [],
-      activity: [{ id: `${id}-a0`, at, actor: me.name, text: mode === 'manual' ? 'เพิ่มเคสด้วยมือ' : `นำเข้าจากไฟล์ ${file}` }],
+      activity: [{ id: `${id}-a0`, at, actor: me.name, text: mode === 'manual' ? 'Added incident by hand' : `Imported from file ${file}` }],
     };
   };
 
   const submitManual = () => {
     const inc = makeIncident(title.trim(), severity, 0, customer, departmentId);
     addIncidents([inc]);
-    toast(`เพิ่ม ${inc.id} แล้ว`);
+    toast(`Added ${inc.id}`);
     onClose();
     navigate(`/case/${inc.id}`);
   };
@@ -731,31 +732,31 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
       makeIncident('Imported: Suspicious login from partner network', 'medium', 240000, customers[0], customers[0].departments[0].id),
       makeIncident('Imported: Blocked malware download', 'low', 480000, customers[3], customers[3].departments[0].id),
     ]);
-    toast('นำเข้า 2 เคสแล้ว');
+    toast('Imported 2 incidents');
     onClose();
   };
 
   return (
     <Sheet
-      title="เพิ่ม Incident"
+      title="Add incident"
       onClose={onClose}
       dirty={mode === 'manual' ? Boolean(title.trim() || srcIp.trim() || hostname.trim()) : file !== null}
       footer={
         mode === 'manual' ? (
           <Button size="lg" disabled={!title.trim()} onClick={submitManual}>
-            สร้างเคส
+            Create incident
           </Button>
         ) : (
           <Button size="lg" disabled={!file} onClick={submitImport}>
-            นำเข้า 2 เคส
+            Import 2 incidents
           </Button>
         )
       }
     >
       <Tabs
         tabs={[
-          { id: 'manual', label: 'กรอกเอง' },
-          { id: 'import', label: 'นำเข้าไฟล์' },
+          { id: 'manual', label: 'Enter manually' },
+          { id: 'import', label: 'Import file' },
         ]}
         value={mode}
         onChange={setMode}
@@ -763,7 +764,7 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
       {mode === 'manual' ? (
         <FieldGroup>
           <div className={PAIR}>
-            <Field label="ลูกค้า">
+            <Field label="Customer">
               <NativeSelect wrapperClassName="w-full"
                 value={customerId}
                 onChange={(e) => {
@@ -778,7 +779,7 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="หน่วยงาน">
+            <Field label="Department">
               <NativeSelect wrapperClassName="w-full" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
                 {customer.departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -788,11 +789,11 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
               </NativeSelect>
             </Field>
           </div>
-          <Field label="เรื่อง">
+          <Field label="Title">
             <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
           </Field>
           <div className={PAIR}>
-            <Field label="ความรุนแรง">
+            <Field label="Severity">
               <NativeSelect wrapperClassName="w-full" value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
                 {SEVERITY_ORDER.map((s) => (
                   <option key={s} value={s}>
@@ -823,21 +824,21 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
           {/* The file input stays focusable (sr-only, not hidden), so the drop area works from the keyboard. */}
           <label className="flex h-24 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line-2 bg-card text-[13px] text-ink-2 transition-colors duration-200 hover:bg-surface-2 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50">
             <FileUp {...ICON} className="text-muted-foreground" />
-            {file ?? 'เลือกไฟล์ CSV หรือ Excel'}
+            {file ?? 'Choose a CSV or Excel file'}
             <input type="file" accept=".csv,.xls,.xlsx" className="sr-only" onChange={(e) => setFile(e.target.files?.[0]?.name ?? null)} />
           </label>
           {file && (
             <div className="flex flex-col gap-2">
               <p className="text-[13px] leading-5">
-                ตรวจไฟล์แล้ว นำเข้าได้ <span className="font-mono">2</span> จาก <span className="font-mono">3</span> แถว
+                File checked. <span className="font-mono">2</span> of <span className="font-mono">3</span> rows can be imported.
               </p>
               <Table containerClassName="rounded-lg border bg-card">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="static">แถว</TableHead>
-                    <TableHead className="static">ลูกค้า</TableHead>
-                    <TableHead className="static">เรื่อง</TableHead>
-                    <TableHead className="static">ผล</TableHead>
+                    <TableHead className="static">Row</TableHead>
+                    <TableHead className="static">Customer</TableHead>
+                    <TableHead className="static">Title</TableHead>
+                    <TableHead className="static">Result</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -845,19 +846,19 @@ function AddIncidentSheet({ onClose }: { onClose: () => void }) {
                     <TableCell className="font-mono">2</TableCell>
                     <TableCell className="font-mono">{CUSTOMERS[0].code}</TableCell>
                     <TableCell className="py-2 whitespace-normal">Suspicious login from partner network</TableCell>
-                    <TableCell className="py-2 whitespace-normal">พร้อมนำเข้า</TableCell>
+                    <TableCell className="py-2 whitespace-normal">Ready to import</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell className="font-mono">3</TableCell>
                     <TableCell className="font-mono">{CUSTOMERS[3].code}</TableCell>
                     <TableCell className="py-2 whitespace-normal">Blocked malware download</TableCell>
-                    <TableCell className="py-2 whitespace-normal">พร้อมนำเข้า</TableCell>
+                    <TableCell className="py-2 whitespace-normal">Ready to import</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell className="font-mono">4</TableCell>
-                    <TableCell className="font-mono text-bad">ไม่พบ</TableCell>
+                    <TableCell className="font-mono text-bad">Not found</TableCell>
                     <TableCell className="py-2 whitespace-normal">Unknown source alert</TableCell>
-                    <TableCell className="py-2 whitespace-normal text-bad">ไม่พบรหัสลูกค้า แก้ไขรหัสในไฟล์แล้วนำเข้าใหม่</TableCell>
+                    <TableCell className="py-2 whitespace-normal text-bad">Customer code not found. Fix the code in the file and import again.</TableCell>
                   </TableRow>
                 </TableBody>
               </Table>

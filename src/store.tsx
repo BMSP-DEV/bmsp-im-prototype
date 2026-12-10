@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
 import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
-import { fmtDate, fmtDateTime, useStored } from './lib';
+import { fmtDate, fmtDateTime, plural, useStored } from './lib';
 import {
   ADMIN_EVENTS,
   API_CLIENTS,
@@ -35,7 +35,7 @@ import {
   type NotifyRouteInput,
   type SecuronixToken,
 } from './admin';
-import { accessProblem, ACCOUNTS, atLeast, AUTH_EVENTS, canManageAccounts, commentNotice, DEFAULT_NOTICE_PREFS, fitGrants, LEVEL_LABEL, levelIn, NOTICES, noticesFor, resourceOf, RESOURCES, roleProblems, ROLES, SESSIONS, shortName, SIGN_IN_POLICY, spaced } from './accounts';
+import { accessProblem, ACCOUNTS, atLeast, AUTH_EVENTS, canManageAccounts, commentNotice, DEFAULT_NOTICE_PREFS, fitGrants, LEVEL_LABEL, levelIn, NOTICES, noticesFor, resourceOf, RESOURCES, roleProblems, ROLES, SESSIONS, shortName, SIGN_IN_POLICY } from './accounts';
 import { draftAttempt, judge, needsAction, nextSendId, recipientsFor, SENDS, SMTP_CONFIGS, smtpOf } from './sends';
 import { POLICY_RULES, POLICY_SEEN, ruleFor } from './policies';
 import { CHANNELS, FLOW_ITEMS, nextFlowCaseSeq } from './flows';
@@ -87,7 +87,7 @@ interface Store {
   myRole: AccountRole | undefined;
   /* Does the signed-in role reach this area at this level? Every action that changes data asks the same question. */
   can: (resource: ResourceId, level?: AccessLevel) => boolean;
-  /* The customers the account may see (all of them when its access is "ทุกลูกค้า"). */
+  /* The customers the account may see (all of them when its access is "All customers"). */
   myCustomers: Customer[];
   seesCustomer: (customerId: string) => boolean;
   /* The customers being looked at: the scope picker's choice inside the account's access, never empty. */
@@ -240,7 +240,7 @@ interface Store {
   readAllNotices: () => void;
   noticePrefs: NoticePrefs;
   saveNoticePrefs: (prefs: NoticePrefs) => () => void;
-  /* Admin Console (admin.ts). Every action needs Admin Console at จัดการ, checks it itself and adds a line to
+  /* Admin Console (admin.ts). Every action needs Admin Console at Manage, checks it itself and adds a line to
      adminEvents. Secrets, webhooks and keys are write-only: no action keeps one or gives one back, except a new key,
      returned once so the screen can show it. */
   connections: Connection[];
@@ -385,7 +385,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         undoing.current = false;
       }
     };
-    sonner.success(message, { duration: undo ? 6000 : 3600, action: undo ? { label: 'เลิกทำ', onClick: run } : undefined });
+    sonner.success(message, { duration: undo ? 6000 : 3600, action: undo ? { label: 'Undo', onClick: run } : undefined });
   }, []);
 
   /* Marks the row that just changed, so the eye finds it when the list comes back. */
@@ -538,10 +538,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const cfg = smtps.find((x) => x.id === id) as SmtpConfig;
       const expired = cfg.secretExpiresAt !== null && cfg.secretExpiresAt < Date.now();
       const result = expired
-        ? { ok: false, text: `Microsoft 365 ไม่ให้ token: client secret หมดอายุ (AADSTS7000222)` }
+        ? { ok: false, text: `Microsoft 365 refused a token: client secret expired (AADSTS7000222)` }
         : cfg.kind === 'o365'
-          ? { ok: true, text: `ได้ token และเปิดกล่องเมล ${cfg.from} ได้` }
-          : { ok: true, text: `เชื่อมต่อ ${cfg.host}:${cfg.port} และยืนยันตัวตนผ่าน` };
+          ? { ok: true, text: `Got a token and opened mailbox ${cfg.from}` }
+          : { ok: true, text: `Connected to ${cfg.host}:${cfg.port} and authenticated` };
       setSmtps((list) => list.map((x) => (x.id === id ? { ...x, lastTest: { at: Date.now(), ...result } } : x)));
       return result;
     },
@@ -608,10 +608,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mail = templates.find((t) => t.id === input.emailTemplateId);
       deliverToCase(
         attempt,
-        `ส่ง PDF ถึง ${recipients.map((r) => r.name).join(', ')} · รายงาน ${report?.name} · เมล ${mail?.name}${input.mailEdit ? ' แก้ข้อความเฉพาะครั้งนี้' : ''}`,
+        `Sent PDF to ${recipients.map((r) => r.name).join(', ')} · Report ${report?.name} · Email ${mail?.name}${input.mailEdit ? ' (text edited for this send only)' : ''}`,
         { mailEdit: input.mailEdit, manual: !!input.pdfByHand },
       );
-      if (attempt.state === 'failed') updateIncident(inc.id, (x) => x, `ส่งเมลไม่สำเร็จ: ${attempt.detail}`);
+      if (attempt.state === 'failed') updateIncident(inc.id, (x) => x, `Failed to send email: ${attempt.detail}`);
       return attempt;
     },
     [customers, deliverToCase, incidents, logAttempt, me.name, smtps, templates, updateIncident],
@@ -636,9 +636,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const next = rerun(prev, { review: { by: me.name, at: Date.now(), note: '' } });
       setSends((list) => list.map((x) => (x.id === id ? next : x)));
       const inc = incidents.find((i) => i.id === next.incidentId);
-      if (next.state === 'sent' && inc && !inc.assignee) updateIncident(inc.id, (x) => ({ ...x, assignee: me.name }), 'รับงาน');
-      deliverToCase(next, `ตรวจและส่งเมลที่ระบบเตรียมไว้ถึง ${next.recipients.map((r) => r.name).join(', ')}`);
-      if (next.state === 'failed') updateIncident(next.incidentId, (x) => x, `ตรวจเมลแล้วแต่ส่งไม่สำเร็จ: ${next.detail}`);
+      if (next.state === 'sent' && inc && !inc.assignee) updateIncident(inc.id, (x) => ({ ...x, assignee: me.name }), 'Assigned to self');
+      deliverToCase(next, `Reviewed and sent the prepared email to ${next.recipients.map((r) => r.name).join(', ')}`);
+      if (next.state === 'failed') updateIncident(next.incidentId, (x) => x, `Reviewed the email but it failed to send: ${next.detail}`);
       return next;
     },
     [allSends, deliverToCase, incidents, me.name, rerun, updateIncident],
@@ -650,7 +650,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const before = incidents.find((i) => i.id === prev.incidentId) as Incident;
       const at = Date.now();
       setSends((list) => list.map((x) => (x.id === id ? { ...x, state: 'rejected', review: { by: me.name, at, note } } : x)));
-      updateIncident(prev.incidentId, (x) => x, `ไม่ส่งเมลที่ระบบเตรียมไว้${note ? `: ${note}` : ''}`);
+      updateIncident(prev.incidentId, (x) => x, `Did not send the prepared email${note ? `: ${note}` : ''}`);
       return () => {
         setSends((list) => list.map((x) => (x.id === id ? prev : x)));
         restoreCase(before);
@@ -664,8 +664,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const prev = allSends.find((x) => x.id === id) as SendAttempt;
       const next = rerun(prev, { id: nextSendId(), channel: 'manual', by: me.name, retryOf: prev.id, review: undefined, supersededBy: undefined });
       logAttempt(next);
-      deliverToCase(next, `ส่งเมลใหม่แทนครั้งที่${prev.state === 'unknown' ? 'ไม่รู้ผล' : 'ไม่สำเร็จ'} ถึง ${next.recipients.map((r) => r.name).join(', ')}`);
-      if (next.state === 'failed') updateIncident(next.incidentId, (x) => x, `ส่งเมลใหม่ไม่สำเร็จ: ${next.detail}`);
+      deliverToCase(next, `Resent the ${prev.state === 'unknown' ? 'email with an unknown result' : 'failed email'} to ${next.recipients.map((r) => r.name).join(', ')}`);
+      if (next.state === 'failed') updateIncident(next.incidentId, (x) => x, `Resend failed: ${next.detail}`);
       return next;
     },
     [allSends, deliverToCase, logAttempt, me.name, rerun, updateIncident],
@@ -678,7 +678,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const at = Date.now();
       const next: SendAttempt = { ...prev, state: 'sent', review: { by: me.name, at, note } };
       setSends((list) => list.map((x) => (x.id === id ? next : x)));
-      deliverToCase(next, `ยืนยันว่าลูกค้าได้รับเมล ${prev.id} แล้ว${note ? `: ${note}` : ''}`);
+      deliverToCase(next, `Confirmed the customer received email ${prev.id}${note ? `: ${note}` : ''}`);
       return () => {
         setSends((list) => list.map((x) => (x.id === id ? prev : x)));
         restoreCase(before);
@@ -808,7 +808,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         hours[hours.length - 1] = h;
         return { ...c, lastRunAt: now, lastOkAt: now, cursorAt: now, hours };
       });
-      return { ok: true, text: missed > ch.everyMin ? `อ่านย้อน ${missed} นาทีที่ค้าง ได้ ${caught} event` : 'ทำงานแล้ว ไม่มีช่วงที่ค้าง' };
+      return { ok: true, text: missed > ch.everyMin ? `Caught up on a ${missed}-min backlog: ${plural(caught, 'event')}.` : 'Ran. No backlog.' };
     },
     [allChannels, patchChannel],
   );
@@ -855,8 +855,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         caseId: null,
         raw: { eventid: item.siemRef, policyname: item.policy, resourcegroupname: item.resourceGroup },
       };
-      const inc = incidentFromViolations([v], customer, by ?? 'ระบบ', caseId);
-      const activity = [{ ...inc.activity[0], text: by ? `เปิดเคสจาก Flow Status: ${item.detail}` : 'ระบบเปิดเคสหลังลองใหม่จาก Flow Status' }];
+      const inc = incidentFromViolations([v], customer, by ?? 'System', caseId);
+      const activity = [{ ...inc.activity[0], text: by ? `Opened incident from Flow status: ${item.detail}` : 'Opened incident after a retry from Flow status' }];
       setIncidents((list) => [{ ...inc, title: item.policy, assignee: by, activity }, ...list]);
       return caseId;
     },
@@ -872,8 +872,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return { ok: false, text: ch.error.text };
       }
       const caseId = caseFromFlow(item, null);
-      setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, attempts: x.attempts + 1, outcome: { by: me.name, at: Date.now(), caseId, note: 'ลองใหม่สำเร็จ' } } : x)));
-      return { ok: true, text: `เปิดเคส ${caseId} แล้ว`, caseId };
+      setFlowItems((list) => list.map((x) => (x.id === id ? { ...x, attempts: x.attempts + 1, outcome: { by: me.name, at: Date.now(), caseId, note: 'Retry succeeded' } } : x)));
+      return { ok: true, text: `Opened incident ${caseId}.`, caseId };
     },
     [allChannels, allFlowItems, caseFromFlow, me.name],
   );
@@ -953,15 +953,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const to = planEmails(plan, customer);
       setReportIssues((all) => all.map((x) => (x.id === issue.id ? { ...x, failed: null, sent: { at: now, by: me.name, to, file: reportFileName(plan, x, customer) } } : x)));
-      return { ok: true, text: `ส่ง ${issue.id} ถึง ${to.length} ที่อยู่แล้ว` };
+      return { ok: true, text: `Sent ${issue.id} to ${plural(to.length, 'address', 'addresses')}.` };
     },
     [allReportPlans, customers, me.name, reportCtx],
   );
   const sendIssue = useCallback(
     (issueId: string) => {
       const issue = allReportIssues.find((x) => x.id === issueId) as ReportIssue;
-      if (issue.sent) return { ok: false, text: 'ฉบับนี้ส่งไปแล้ว' };
-      if (issue.failed) return { ok: false, text: 'ครั้งก่อนส่งไม่สำเร็จ ให้ลองส่งใหม่' };
+      if (issue.sent) return { ok: false, text: 'This edition was already sent.' };
+      if (issue.failed) return { ok: false, text: 'The last send failed. Use Retry instead.' };
       return deliver(issue);
     },
     [allReportIssues, deliver],
@@ -969,7 +969,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const retryIssue = useCallback(
     (issueId: string) => {
       const issue = allReportIssues.find((x) => x.id === issueId) as ReportIssue;
-      return issue.sent ? { ok: false, text: 'ฉบับนี้ส่งไปแล้ว' } : deliver(issue);
+      return issue.sent ? { ok: false, text: 'This edition was already sent.' } : deliver(issue);
     },
     [allReportIssues, deliver],
   );
@@ -994,9 +994,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [me.name, here],
   );
-  const refuse = (need: AccessLevel, area: ResourceId = 'accounts'): Done => ({ ok: false, text: `บัญชีของคุณไม่มีสิทธิ์${LEVEL_LABEL[need]}${spaced(resourceOf(area).label)}`.trimEnd() });
+  const refuse = (need: AccessLevel, area: ResourceId = 'accounts'): Done => ({ ok: false, text: `Your account does not have ${LEVEL_LABEL[need]} permission for ${resourceOf(area).label}.` });
   const patchAccount = useCallback((id: string, fn: (a: Account) => Account) => setAccounts((list) => list.map((a) => (a.id === id ? fn(a) : a))), []);
-  const nameOfCustomers = useCallback((ids: string[] | null) => (ids === null ? 'ทุกลูกค้า' : ids.map((id) => customers.find((c) => c.id === id)?.name ?? id).join(', ')), [customers]);
+  const nameOfCustomers = useCallback((ids: string[] | null) => (ids === null ? 'All customers' : ids.map((id) => customers.find((c) => c.id === id)?.name ?? id).join(', ')), [customers]);
   /* People who can still manage accounts. There is always at least one. */
   const managers = useCallback((list: Account[], roleList: AccountRole[]) => list.filter((a) => a.status === 'active' && canManageAccounts(roleList.find((r) => r.id === a.roleId))), []);
   const accountOf = useCallback((id: string) => accounts.find((a) => a.id === id), [accounts]);
@@ -1007,13 +1007,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const name = input.name.trim();
       const email = input.email.trim().toLowerCase();
       const target = roles.find((r) => r.id === input.roleId);
-      if (!name) return { ok: false, text: 'ใส่ชื่อและนามสกุล' };
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, text: 'อีเมลไม่ถูกต้อง' };
+      if (!name) return { ok: false, text: 'Enter first and last name.' };
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, text: 'Email address is not valid.' };
       const same = accounts.find((a) => a.email === email);
-      if (same) return { ok: false, text: `${email} เป็นบัญชีของ ${same.name} อยู่แล้ว` };
+      if (same) return { ok: false, text: `${email} already belongs to ${same.name}.` };
       const problem = accessProblem(target, input.customers);
-      if (problem || !target) return { ok: false, text: problem ?? 'เลือกบทบาท' };
-      if (canManageAccounts(target) && !can('accounts', 'manage')) return { ok: false, text: 'เชิญคนเข้าบทบาทที่จัดการบัญชีได้ ต้องเป็นผู้มีสิทธิ์จัดการบัญชีและสิทธิ์' };
+      if (problem || !target) return { ok: false, text: problem ?? 'Choose a role.' };
+      if (canManageAccounts(target) && !can('accounts', 'manage')) return { ok: false, text: 'Only someone with Manage on Users & roles can invite people to a role that manages accounts.' };
       const now = Date.now();
       const a: Account = {
         id: `a-${now.toString(36)}`,
@@ -1038,10 +1038,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return {
         ok: true,
         id: a.id,
-        text: `ส่งคำเชิญถึง ${email} แล้ว ลิงก์ใช้ได้ ${SIGN_IN_POLICY.inviteHours} ชั่วโมง`,
+        text: `Sent an invitation to ${email}. The link works for ${SIGN_IN_POLICY.inviteHours} h.`,
         undo: () => {
           setAccounts((list) => list.filter((x) => x.id !== a.id));
-          logAuth('invite-cancelled', a, { detail: 'เลิกทำการเชิญ' });
+          logAuth('invite-cancelled', a, { detail: 'Undid the invitation' });
         },
       };
     },
@@ -1052,12 +1052,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const a = accountOf(id);
-      if (!a || a.status !== 'invited') return { ok: false, text: 'บัญชีนี้ตอบรับคำเชิญแล้ว' };
+      if (!a || a.status !== 'invited') return { ok: false, text: 'This account already accepted the invitation.' };
       const now = Date.now();
       const invite = { sentAt: now, expiresAt: now + SIGN_IN_POLICY.inviteHours * 60 * MINUTE, by: me.name };
       patchAccount(id, (x) => ({ ...x, invite }));
-      logAuth('invited', a, { detail: 'ส่งคำเชิญอีกครั้ง ลิงก์เดิมใช้ไม่ได้แล้ว' });
-      return { ok: true, text: `ส่งคำเชิญถึง ${a.email} อีกครั้งแล้ว ลิงก์เดิมใช้ไม่ได้แล้ว` };
+      logAuth('invited', a, { detail: 'Resent the invitation. The old link no longer works.' });
+      return { ok: true, text: `Resent the invitation to ${a.email}. The old link no longer works.` };
     },
     [can, accountOf, me.name, patchAccount, logAuth],
   );
@@ -1066,15 +1066,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const a = accountOf(id);
-      if (!a || a.status !== 'invited') return { ok: false, text: 'ยกเลิกได้เฉพาะบัญชีที่ยังไม่ตอบรับคำเชิญ' };
+      if (!a || a.status !== 'invited') return { ok: false, text: 'Only an invitation that has not been accepted can be canceled.' };
       setAccounts((list) => list.filter((x) => x.id !== id));
       logAuth('invite-cancelled', a);
       return {
         ok: true,
-        text: `ยกเลิกคำเชิญของ ${a.email} แล้ว`,
+        text: `Canceled the invitation for ${a.email}.`,
         undo: () => {
           setAccounts((list) => [...list, a]);
-          logAuth('invited', a, { detail: 'เลิกทำการยกเลิก ใช้ลิงก์เดิม' });
+          logAuth('invited', a, { detail: 'Undid the cancellation. The old link works again.' });
         },
       };
     },
@@ -1085,10 +1085,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string, patch: AccountPatch): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const before = accountOf(id);
-      if (!before) return { ok: false, text: 'ไม่พบบัญชีนี้' };
+      if (!before) return { ok: false, text: 'Account not found.' };
       const after: Account = { ...before, ...patch };
       if (patch.name !== undefined) {
-        if (!after.name.trim()) return { ok: false, text: 'ใส่ชื่อและนามสกุล' };
+        if (!after.name.trim()) return { ok: false, text: 'Enter first and last name.' };
         after.name = after.name.trim();
         after.short = shortName(after.name);
       }
@@ -1097,10 +1097,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const problem = accessProblem(target, after.customers);
       if (problem) return { ok: false, text: problem };
       if (after.roleId !== before.roleId && !can('accounts', 'manage') && (canManageAccounts(target) || canManageAccounts(roles.find((r) => r.id === before.roleId)))) {
-        return { ok: false, text: 'ให้หรือถอดบทบาทที่จัดการบัญชีได้ ต้องเป็นผู้มีสิทธิ์จัดการบัญชีและสิทธิ์' };
+        return { ok: false, text: 'Only someone with Manage on Users & roles can give or remove a role that manages accounts.' };
       }
       const nextList = accounts.map((a) => (a.id === id ? after : a));
-      if (managers(accounts, roles).length && !managers(nextList, roles).length) return { ok: false, text: 'ต้องมีผู้จัดการบัญชีและสิทธิ์อย่างน้อย 1 คน' };
+      if (managers(accounts, roles).length && !managers(nextList, roles).length) return { ok: false, text: 'At least one person must be able to manage Users & roles.' };
       setAccounts(nextList);
       const lines: string[] = [];
       const roleMoved = after.roleId !== before.roleId;
@@ -1108,21 +1108,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (roleMoved) {
         const was = roles.find((r) => r.id === before.roleId)?.name ?? before.roleId;
         logAuth('role-changed', after, { detail: `${was} → ${target?.name}` });
-        lines.push(`บทบาทเป็น ${target?.name}`);
+        lines.push(`role set to ${target?.name}`);
       }
       if (accessMoved) {
         logAuth('access-changed', after, { detail: `${nameOfCustomers(before.customers)} → ${nameOfCustomers(after.customers)}` });
-        lines.push(`เห็น ${nameOfCustomers(after.customers)}`);
+        lines.push(`customer access set to ${nameOfCustomers(after.customers)}`);
       }
-      if (after.name !== before.name || after.title !== before.title) lines.push('ชื่อและตำแหน่ง');
+      if (after.name !== before.name || after.title !== before.title) lines.push('name and title updated');
       return {
         ok: true,
-        text: lines.length ? `${after.short}: ${lines.join(' · ')}${roleMoved || accessMoved ? ' มีผลกับคลิกถัดไปของเขา' : ''}` : 'ไม่มีอะไรเปลี่ยน',
+        text: lines.length ? `${after.short}: ${lines.join(' · ')}${roleMoved || accessMoved ? '. Takes effect on their next click.' : ''}` : 'No changes',
         undo: lines.length
           ? () => {
               setAccounts((list) => list.map((a) => (a.id === id ? before : a)));
-              if (roleMoved) logAuth('role-changed', before, { detail: `เลิกทำ: ${target?.name} → ${roles.find((r) => r.id === before.roleId)?.name}` });
-              if (accessMoved) logAuth('access-changed', before, { detail: `เลิกทำ: ${nameOfCustomers(after.customers)} → ${nameOfCustomers(before.customers)}` });
+              if (roleMoved) logAuth('role-changed', before, { detail: `Undone: ${target?.name} → ${roles.find((r) => r.id === before.roleId)?.name}` });
+              if (accessMoved) logAuth('access-changed', before, { detail: `Undone: ${nameOfCustomers(after.customers)} → ${nameOfCustomers(before.customers)}` });
             }
           : undefined,
       };
@@ -1135,7 +1135,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ended = sessions.filter((s) => s.accountId === accountId && s.id !== keep);
       if (!ended.length) return 0;
       setSessions((list) => list.filter((s) => !(s.accountId === accountId && s.id !== keep)));
-      logAuth('session-revoked', accountOf(accountId) ?? null, { detail: `${ended.length === 1 ? ended[0].device : `${ended.length} อุปกรณ์`} · ${why}` });
+      logAuth('session-revoked', accountOf(accountId) ?? null, { detail: `${ended.length === 1 ? ended[0].device : plural(ended.length, 'device')} · ${why}` });
       return ended.length;
     },
     [sessions, accountOf, logAuth],
@@ -1145,21 +1145,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string, note: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const before = accountOf(id);
-      if (!before) return { ok: false, text: 'ไม่พบบัญชีนี้' };
-      if (id === account.id) return { ok: false, text: 'ระงับบัญชีของตัวเองไม่ได้' };
-      if (!note.trim()) return { ok: false, text: 'ใส่เหตุผล เพื่อให้คนที่มาเปิดใช้อีกครั้งรู้ว่าทำไม' };
+      if (!before) return { ok: false, text: 'Account not found.' };
+      if (id === account.id) return { ok: false, text: 'You cannot suspend your own account.' };
+      if (!note.trim()) return { ok: false, text: 'Enter a reason, so whoever reactivates it knows why.' };
       const nextList = accounts.map((a) => (a.id === id ? { ...a, status: 'suspended' as const } : a));
-      if (!managers(nextList, roles).length) return { ok: false, text: 'ต้องมีผู้จัดการบัญชีและสิทธิ์อย่างน้อย 1 คน' };
+      if (!managers(nextList, roles).length) return { ok: false, text: 'At least one person must be able to manage Users & roles.' };
       const suspended = { at: Date.now(), by: me.name, note: note.trim() };
       patchAccount(id, (a) => ({ ...a, status: 'suspended', suspended }));
       logAuth('suspended', before, { detail: note.trim() });
-      const n = endSessions(id, null, 'ระงับบัญชี');
+      const n = endSessions(id, null, 'Account suspended');
       return {
         ok: true,
-        text: `ระงับ ${before.short} แล้ว${n ? ` และให้ออกจากระบบ ${n} อุปกรณ์` : ''}`,
+        text: `Suspended ${before.short}${n ? ` and signed them out of ${plural(n, 'device')}` : ''}.`,
         undo: () => {
           patchAccount(id, (a) => ({ ...a, status: before.status, suspended: before.suspended }));
-          logAuth('restored', before, { detail: 'เลิกทำการระงับ' });
+          logAuth('restored', before, { detail: 'Undid the suspension' });
         },
       };
     },
@@ -1170,15 +1170,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const before = accountOf(id);
-      if (!before || before.status !== 'suspended') return { ok: false, text: 'บัญชีนี้ไม่ได้ถูกระงับ' };
+      if (!before || before.status !== 'suspended') return { ok: false, text: 'This account is not suspended.' };
       patchAccount(id, (a) => ({ ...a, status: 'active', suspended: undefined, failedSignIns: 0, lockedUntil: null }));
       logAuth('restored', before);
       return {
         ok: true,
-        text: `เปิดใช้ ${before.short} อีกครั้งแล้ว`,
+        text: `Reactivated ${before.short}.`,
         undo: () => {
           patchAccount(id, () => before);
-          logAuth('suspended', before, { detail: 'เลิกทำการเปิดใช้' });
+          logAuth('suspended', before, { detail: 'Undid the reactivation' });
         },
       };
     },
@@ -1189,10 +1189,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const before = accountOf(id);
-      if (!before) return { ok: false, text: 'ไม่พบบัญชีนี้' };
+      if (!before) return { ok: false, text: 'Account not found.' };
       patchAccount(id, (a) => ({ ...a, failedSignIns: 0, lockedUntil: null }));
       logAuth('unlocked', before);
-      return { ok: true, text: `ปลดล็อก ${before.short} แล้ว เข้าสู่ระบบได้ทันที` };
+      return { ok: true, text: `Unlocked ${before.short}. They can sign in now.` };
     },
     [can, accountOf, patchAccount, logAuth],
   );
@@ -1201,13 +1201,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string, note: string): Done => {
       if (!can('accounts', 'edit')) return refuse('edit');
       const before = accountOf(id);
-      if (!before) return { ok: false, text: 'ไม่พบบัญชีนี้' };
-      if (id === account.id) return { ok: false, text: 'รีเซ็ต 2FA ของตัวเองไม่ได้ ให้ผู้ดูแลคนอื่นทำ' };
-      if (!note.trim()) return { ok: false, text: 'บันทึกว่ายืนยันตัวตนอย่างไร เช่น โทรกลับเบอร์ในทะเบียน' };
+      if (!before) return { ok: false, text: 'Account not found.' };
+      if (id === account.id) return { ok: false, text: 'You cannot reset your own 2FA. Ask another admin.' };
+      if (!note.trim()) return { ok: false, text: 'Record how you verified their identity, e.g. called back the number on file.' };
       patchAccount(id, (a) => ({ ...a, twoFactorSince: null }));
       logAuth('two-factor-reset', before, { detail: note.trim() });
-      const n = endSessions(id, null, 'รีเซ็ต 2FA');
-      return { ok: true, text: `รีเซ็ต 2FA ของ ${before.short} แล้ว${n ? ` ให้ออกจากระบบ ${n} อุปกรณ์` : ''} เขาจะตั้งใหม่ตอนเข้าสู่ระบบครั้งถัดไป` };
+      const n = endSessions(id, null, '2FA reset');
+      return { ok: true, text: `Reset 2FA for ${before.short}${n ? ` and signed them out of ${plural(n, 'device')}` : ''}. They will set it up again at their next sign-in.` };
     },
     [can, accountOf, account.id, patchAccount, logAuth, endSessions],
   );
@@ -1222,12 +1222,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const revokeSession = useCallback(
     (sid: string): Done => {
       const s = sessions.find((x) => x.id === sid);
-      if (!s) return { ok: false, text: 'อุปกรณ์นี้ออกจากระบบไปแล้ว' };
-      if (sid === sessionId) return { ok: false, text: 'นี่คือเครื่องที่คุณใช้อยู่ ออกจากระบบจากเมนูบัญชีแทน' };
+      if (!s) return { ok: false, text: 'This device is already signed out.' };
+      if (sid === sessionId) return { ok: false, text: 'This is the device you are using. Sign out from the account menu instead.' };
       if (s.accountId !== account.id && !can('accounts', 'edit')) return refuse('edit');
       setSessions((list) => list.filter((x) => x.id !== sid));
       logAuth('session-revoked', accountOf(s.accountId) ?? null, { detail: `${s.device} · ${s.ip}` });
-      return { ok: true, text: `ให้ ${s.device} ออกจากระบบแล้ว` };
+      return { ok: true, text: `Signed out ${s.device}.` };
     },
     [sessions, account.id, can, logAuth, accountOf, sessionId],
   );
@@ -1236,8 +1236,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (accountId: string): Done => {
       const own = accountId === account.id;
       if (!own && !can('accounts', 'edit')) return refuse('edit');
-      const n = endSessions(accountId, own ? sessionId : null, own ? 'ออกจากอุปกรณ์อื่นทั้งหมด' : 'ผู้ดูแลสั่ง');
-      return { ok: true, text: n ? `ให้ออกจากระบบ ${n} อุปกรณ์แล้ว` : 'ไม่มีอุปกรณ์อื่นที่เข้าสู่ระบบอยู่' };
+      const n = endSessions(accountId, own ? sessionId : null, own ? 'Signed out of all other devices' : 'By an admin');
+      return { ok: true, text: n ? `Signed out of ${plural(n, 'device')}.` : 'No other devices are signed in.' };
     },
     [account.id, can, endSessions, sessionId],
   );
@@ -1246,25 +1246,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (input: AccountRole): Done => {
       if (!can('accounts', 'manage')) return refuse('manage');
       const before = roles.find((r) => r.id === input.id);
-      if (before?.builtIn) return { ok: false, text: `บทบาท ${before.name} มากับระบบ แก้ไม่ได้ ทำสำเนาแล้วแก้สำเนาแทน` };
+      if (before?.builtIn) return { ok: false, text: `Role ${before.name} is built in and cannot be edited. Duplicate it and edit the copy.` };
       const members = accounts.filter((a) => a.roleId === input.id);
       if (before && before.side !== input.side && members.length) {
-        return { ok: false, text: `มีผู้ใช้ ${members.length} คนในบทบาทนี้ ย้ายไปบทบาทอื่นก่อนจึงเปลี่ยนเป็นบทบาทของ${input.side === 'customer' ? 'ลูกค้า' : 'ทีม SOC'}ได้` };
+        return { ok: false, text: `This role has ${plural(members.length, 'user')}. Move them to another role before making it a ${input.side === 'customer' ? 'customer' : 'SOC team'} role.` };
       }
       const role: AccountRole = { ...input, name: input.name.trim(), description: input.description.trim(), grants: fitGrants(input.grants, input.side), builtIn: false, updatedAt: Date.now(), updatedBy: me.name };
       const problems = roleProblems(role, roles);
       if (problems.length) return { ok: false, text: problems[0] };
       const nextRoles = before ? roles.map((r) => (r.id === role.id ? role : r)) : [...roles, role];
-      if (!managers(accounts, nextRoles).length) return { ok: false, text: 'ต้องมีผู้จัดการบัญชีและสิทธิ์อย่างน้อย 1 คน' };
+      if (!managers(accounts, nextRoles).length) return { ok: false, text: 'At least one person must be able to manage Users & roles.' };
       setRoles(nextRoles);
       const changes = before ? RESOURCES.filter((d) => before.grants[d.id] !== role.grants[d.id]).map((d) => `${d.label} ${LEVEL_LABEL[before.grants[d.id]]} → ${LEVEL_LABEL[role.grants[d.id]]}`) : [];
-      logAuth('role-saved', null, { email: '', detail: before ? `${role.name}: ${changes.join(', ') || 'ชื่อและคำอธิบาย'}` : `สร้างบทบาท ${role.name}` });
+      logAuth('role-saved', null, { email: '', detail: before ? `${role.name}: ${changes.join(', ') || 'name and description'}` : `Created role ${role.name}` });
       return {
         ok: true,
-        text: before ? `บันทึกบทบาท ${role.name} แล้ว มีผลกับผู้ใช้ ${members.length} คนทันที` : `สร้างบทบาท ${role.name} แล้ว`,
+        text: before ? `Saved role ${role.name}. It applies to ${plural(members.length, 'user')} now.` : `Created role ${role.name}.`,
         undo: () => {
           setRoles((list) => (before ? list.map((r) => (r.id === role.id ? before : r)) : list.filter((r) => r.id !== role.id)));
-          logAuth(before ? 'role-saved' : 'role-removed', null, { email: '', detail: `เลิกทำ: ${role.name}` });
+          logAuth(before ? 'role-saved' : 'role-removed', null, { email: '', detail: `Undone: ${role.name}` });
         },
       };
     },
@@ -1275,18 +1275,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (id: string): Done => {
       if (!can('accounts', 'manage')) return refuse('manage');
       const r = roles.find((x) => x.id === id);
-      if (!r) return { ok: false, text: 'ไม่พบบทบาทนี้' };
-      if (r.builtIn) return { ok: false, text: `บทบาท ${r.name} มากับระบบ ลบไม่ได้` };
+      if (!r) return { ok: false, text: 'Role not found.' };
+      if (r.builtIn) return { ok: false, text: `Role ${r.name} is built in and cannot be deleted.` };
       const members = accounts.filter((a) => a.roleId === id);
-      if (members.length) return { ok: false, text: `มีผู้ใช้ ${members.length} คนในบทบาท ${r.name} ย้ายไปบทบาทอื่นก่อน` };
+      if (members.length) return { ok: false, text: `Role ${r.name} has ${plural(members.length, 'user')}. Move them to another role first.` };
       setRoles((list) => list.filter((x) => x.id !== id));
       logAuth('role-removed', null, { email: '', detail: r.name });
       return {
         ok: true,
-        text: `ลบบทบาท ${r.name} แล้ว`,
+        text: `Deleted role ${r.name}.`,
         undo: () => {
           setRoles((list) => [...list, r]);
-          logAuth('role-saved', null, { email: '', detail: `เลิกทำการลบ ${r.name}` });
+          logAuth('role-saved', null, { email: '', detail: `Undid deleting ${r.name}` });
         },
       };
     },
@@ -1355,7 +1355,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [me.name],
   );
   const patchConnection = useCallback((id: string, fn: (c: Connection) => Connection) => setConnections((list) => list.map((c) => (c.id === id ? fn(c) : c))), []);
-  const noConnection: Done = { ok: false, text: 'ไม่พบการเชื่อมต่อนี้' };
+  const noConnection: Done = { ok: false, text: 'Connection not found.' };
   const WEBHOOK = /^https:\/\/\S+$/;
 
   const testConnection = useCallback(
@@ -1365,8 +1365,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!c) return noConnection;
       const check = simulateCheck(c, faults[id] ?? null, Date.now());
       patchConnection(id, (x) => ({ ...x, checks: [check, ...x.checks].slice(0, CHECKS_KEPT) }));
-      logAdmin('connection-tested', id, c.name, check.ok ? `ผ่าน · ${check.ms} ms` : `ไม่ผ่าน: ${check.text}`);
-      return { ok: check.ok, text: `${c.name} ${check.ok ? 'ผ่าน' : 'ไม่ผ่าน'}: ${check.text}` };
+      logAdmin('connection-tested', id, c.name, check.ok ? `Passed · ${check.ms} ms` : `Failed: ${check.text}`);
+      return { ok: check.ok, text: `${c.name} ${check.ok ? 'passed' : 'failed'}: ${check.text}` };
     },
     [can, connections, faults, patchConnection, logAdmin],
   );
@@ -1376,15 +1376,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = connections.find((x) => x.id === id);
       if (!c) return noConnection;
-      if (!value.trim()) return { ok: false, text: `ใส่${spaced(c.secretLabel)}ใหม่` };
+      if (!value.trim()) return { ok: false, text: `Enter a new ${c.secretLabel}.` };
       const now = Date.now();
-      if (expiresAt !== null && expiresAt <= now) return { ok: false, text: 'วันหมดอายุต้องเป็นวันในอนาคต' };
+      if (expiresAt !== null && expiresAt <= now) return { ok: false, text: 'Expiry date must be in the future.' };
       const broken = ['failing', 'expired'].includes(connectionState(c, now));
       /* Only when and by whom: the value itself goes to the service and is never kept here. */
       patchConnection(id, (x) => ({ ...x, secretSetAt: now, secretSetBy: me.name, secretExpiresAt: expiresAt, updatedAt: now, updatedBy: me.name }));
       clearFault(id);
-      logAdmin('connection-secret', id, c.name, `ตั้ง${spaced(c.secretLabel)}ใหม่ · ${expiresAt === null ? 'ไม่มีวันหมดอายุ' : `หมดอายุ ${fmtDate(expiresAt)}`}`);
-      return { ok: true, text: `เปลี่ยน${spaced(c.secretLabel)}ของ ${c.name} แล้ว${broken ? ' ทดสอบอีกครั้งเพื่อยืนยันว่าใช้ได้' : ''}` };
+      logAdmin('connection-secret', id, c.name, `Set a new ${c.secretLabel} · ${expiresAt === null ? 'No expiry' : `Expires ${fmtDate(expiresAt)}`}`);
+      return { ok: true, text: `Changed the ${c.secretLabel} for ${c.name}.${broken ? ' Test again to confirm it works.' : ''}` };
     },
     [can, connections, me.name, patchConnection, clearFault, logAdmin],
   );
@@ -1394,17 +1394,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = connections.find((x) => x.id === id);
       if (!c) return noConnection;
-      if (on === !c.disabled) return { ok: true, text: `${c.name} ${on ? 'เปิด' : 'ปิด'}อยู่แล้ว` };
-      if (!on && !note.trim()) return { ok: false, text: 'ใส่เหตุผลที่ปิด เพื่อให้คนที่มาเจอรู้ว่าทำไม' };
+      if (on === !c.disabled) return { ok: true, text: `${c.name} is already ${on ? 'on' : 'off'}.` };
+      if (!on && !note.trim()) return { ok: false, text: 'Enter a reason for turning it off, so others know why.' };
       const now = Date.now();
       patchConnection(id, (x) => ({ ...x, disabled: on ? null : { at: now, by: me.name, note: note.trim() }, updatedAt: now, updatedBy: me.name }));
-      logAdmin(on ? 'connection-enabled' : 'connection-disabled', id, c.name, note.trim() || 'เปิดใช้อีกครั้ง');
+      logAdmin(on ? 'connection-enabled' : 'connection-disabled', id, c.name, note.trim() || 'Turned back on');
       return {
         ok: true,
-        text: on ? `เปิด ${c.name} แล้ว` : `ปิด ${c.name} แล้ว ${c.usedBy.map((u) => u.label).join(', ')} จะไม่ได้ข้อมูลจากระบบนี้`,
+        text: on ? `Turned on ${c.name}.` : `Turned off ${c.name}. ${c.usedBy.map((u) => u.label).join(', ')} will get no data from it.`,
         undo: () => {
           patchConnection(id, (x) => ({ ...x, disabled: c.disabled, updatedAt: c.updatedAt, updatedBy: c.updatedBy }));
-          logAdmin(on ? 'connection-disabled' : 'connection-enabled', id, c.name, `เลิกทำการ${on ? 'เปิด' : 'ปิด'}`);
+          logAdmin(on ? 'connection-disabled' : 'connection-enabled', id, c.name, `Undid turning ${on ? 'on' : 'off'}`);
         },
       };
     },
@@ -1418,25 +1418,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!c) return noConnection;
       const url = fields.url.trim();
       const account = fields.account.trim();
-      if (!/^https:\/\/[^\s/]+/.test(url)) return { ok: false, text: 'ที่อยู่ต้องขึ้นต้นด้วย https://' };
-      const lines = [url !== c.url && `ที่อยู่ ${c.url} → ${url}`, account !== c.account && `บัญชี ${c.account || '-'} → ${account || '-'}`].filter((x): x is string => !!x);
-      if (!lines.length) return { ok: true, text: 'ไม่มีอะไรเปลี่ยน' };
+      if (!/^https:\/\/[^\s/]+/.test(url)) return { ok: false, text: 'The URL must start with https://' };
+      const lines = [url !== c.url && `URL ${c.url} → ${url}`, account !== c.account && `Account ${c.account || '-'} → ${account || '-'}`].filter((x): x is string => !!x);
+      if (!lines.length) return { ok: true, text: 'No changes' };
       const now = Date.now();
       patchConnection(id, (x) => ({ ...x, url, account, updatedAt: now, updatedBy: me.name }));
       logAdmin('connection-saved', id, c.name, lines.join(' · '));
       return {
         ok: true,
-        text: `บันทึก ${c.name} แล้ว ทดสอบเพื่อยืนยันว่ายังเชื่อมต่อได้`,
+        text: `Saved ${c.name}. Test it to confirm it still connects.`,
         undo: () => {
           patchConnection(id, (x) => ({ ...x, url: c.url, account: c.account, updatedAt: c.updatedAt, updatedBy: c.updatedBy }));
-          logAdmin('connection-saved', id, c.name, `เลิกทำ: ${lines.join(' · ')}`);
+          logAdmin('connection-saved', id, c.name, `Undone: ${lines.join(' · ')}`);
         },
       };
     },
     [can, connections, me.name, patchConnection, logAdmin],
   );
 
-  const noChannel: Done = { ok: false, text: 'ไม่พบช่องนี้' };
+  const noChannel: Done = { ok: false, text: 'Channel not found.' };
 
   const testNotifyChannel = useCallback(
     (id: string): Done => {
@@ -1445,8 +1445,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!ch) return noChannel;
       const post = simulatePost(ch, faults[id] ?? null, Date.now());
       setNotifyChannels((list) => list.map((x) => (x.id === id ? { ...x, lastPost: post } : x)));
-      logAdmin('notify-tested', id, ch.name, post.ok ? 'ผ่าน' : `ไม่ผ่าน: ${post.text}`);
-      return { ok: post.ok, text: post.ok ? post.text : `${ch.name} ไม่ผ่าน: ${post.text}` };
+      logAdmin('notify-tested', id, ch.name, post.ok ? 'Passed' : `Failed: ${post.text}`);
+      return { ok: post.ok, text: post.ok ? post.text : `${ch.name} failed: ${post.text}` };
     },
     [can, notifyChannels, faults, logAdmin],
   );
@@ -1456,13 +1456,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const ch = notifyChannels.find((x) => x.id === id);
       if (!ch) return noChannel;
-      if (ch.kind !== 'teams') return { ok: false, text: `${ch.name} เป็นกล่องเมล ไม่มี webhook` };
-      if (!WEBHOOK.test(url.trim())) return { ok: false, text: 'ลิงก์ webhook ต้องขึ้นต้นด้วย https://' };
+      if (ch.kind !== 'teams') return { ok: false, text: `${ch.name} is a mailbox and has no webhook.` };
+      if (!WEBHOOK.test(url.trim())) return { ok: false, text: 'The webhook URL must start with https://' };
       const now = Date.now();
       setNotifyChannels((list) => list.map((x) => (x.id === id ? { ...x, setAt: now, setBy: me.name } : x)));
       clearFault(id);
-      logAdmin('notify-webhook', id, ch.name, 'ตั้ง webhook ใหม่');
-      return { ok: true, text: `เปลี่ยน webhook ของ ${ch.name} แล้ว ส่งการ์ดทดสอบเพื่อยืนยัน` };
+      logAdmin('notify-webhook', id, ch.name, 'Set a new webhook');
+      return { ok: true, text: `Changed the webhook for ${ch.name}. Send a test card to confirm.` };
     },
     [can, notifyChannels, me.name, clearFault, logAdmin],
   );
@@ -1471,51 +1471,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (input: NotifyChannelInput): Done & { id?: string } => {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const name = input.name.trim();
-      if (!name) return { ok: false, text: 'ตั้งชื่อช่อง' };
+      if (!name) return { ok: false, text: 'Name the channel.' };
       const before = input.id ? notifyChannels.find((x) => x.id === input.id) : undefined;
       if (input.id && !before) return noChannel;
-      if (before && before.kind !== input.kind) return { ok: false, text: 'เปลี่ยนชนิดของช่องไม่ได้ เพิ่มช่องใหม่แทน' };
-      if (notifyChannels.some((x) => x.id !== input.id && x.name.trim().toLowerCase() === name.toLowerCase())) return { ok: false, text: `มีช่องชื่อ “${name}” แล้ว` };
+      if (before && before.kind !== input.kind) return { ok: false, text: 'A channel kind cannot change. Add a new channel instead.' };
+      if (notifyChannels.some((x) => x.id !== input.id && x.name.trim().toLowerCase() === name.toLowerCase())) return { ok: false, text: `A channel named “${name}” already exists.` };
       const now = Date.now();
       const id = before?.id ?? `nc-${now.toString(36)}`;
       const lines: string[] = [];
-      if (before && before.name !== name) lines.push(`ชื่อ ${before.name} → ${name}`);
-      if (before && before.enabled !== input.enabled) lines.push(input.enabled ? 'เปิด' : 'ปิด');
+      if (before && before.name !== name) lines.push(`Name ${before.name} → ${name}`);
+      if (before && before.enabled !== input.enabled) lines.push(input.enabled ? 'Turned on' : 'Turned off');
       let next: NotifyChannel;
       let webhook = '';
       if (input.kind === 'teams') {
         webhook = input.webhook?.trim() ?? '';
-        if (!before && !webhook) return { ok: false, text: 'วางลิงก์ webhook ของช่อง Teams' };
-        if (webhook && !WEBHOOK.test(webhook)) return { ok: false, text: 'ลิงก์ webhook ต้องขึ้นต้นด้วย https://' };
-        if (before && webhook) lines.push('ตั้ง webhook ใหม่');
+        if (!before && !webhook) return { ok: false, text: 'Paste the webhook URL of the Teams channel.' };
+        if (webhook && !WEBHOOK.test(webhook)) return { ok: false, text: 'The webhook URL must start with https://' };
+        if (before && webhook) lines.push('Set a new webhook');
         next = { id, kind: 'teams', name, enabled: input.enabled, setAt: webhook || !before ? now : before.setAt, setBy: webhook || !before ? me.name : before.setBy, lastPost: before?.lastPost ?? null };
       } else {
         const address = input.address.trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, text: 'อีเมลไม่ถูกต้อง' };
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, text: 'Email address is not valid.' };
         const kept = before?.kind === 'mailbox' && before.address === address ? before : null;
-        if (before && !kept) lines.push(`ที่อยู่ ${before.kind === 'mailbox' ? before.address : ''} → ${address}`);
+        if (before && !kept) lines.push(`Address ${before.kind === 'mailbox' ? before.address : ''} → ${address}`);
         next = { id, kind: 'mailbox', name, address, enabled: input.enabled, setAt: kept ? kept.setAt : now, setBy: kept ? kept.setBy : me.name, lastPost: before?.lastPost ?? null };
       }
-      if (before && !lines.length) return { ok: true, id, text: 'ไม่มีอะไรเปลี่ยน' };
+      if (before && !lines.length) return { ok: true, id, text: 'No changes' };
       setNotifyChannels((list) => (before ? list.map((x) => (x.id === id ? next : x)) : [...list, next]));
       if (webhook) clearFault(id);
-      logAdmin('notify-channel-saved', id, name, before ? lines.join(' · ') : `เพิ่มช่อง ${NOTIFY_CHANNEL_KIND_LABEL[next.kind]}`);
+      logAdmin('notify-channel-saved', id, name, before ? lines.join(' · ') : `Added ${NOTIFY_CHANNEL_KIND_LABEL[next.kind]} channel`);
       const routed = notifyRoutes.filter((r) => r.channelId === id && r.enabled).length;
-      const test = next.kind === 'teams' ? 'ส่งการ์ดทดสอบเพื่อยืนยัน' : 'ส่งเมลทดสอบเพื่อยืนยัน';
+      const test = next.kind === 'teams' ? 'Send a test card to confirm.' : 'Send a test email to confirm.';
       return {
         ok: true,
         id,
         text: !before
-          ? `เพิ่มช่อง ${name} แล้ว ${test}`
+          ? `Added channel ${name}. ${test}`
           : before.enabled && !input.enabled && routed
-            ? `ปิดช่อง ${name} แล้ว ${routed} เส้นทางจะไม่ส่งเข้าช่องนี้จนกว่าจะเปิดอีกครั้ง`
-            : `บันทึก ${name} แล้ว`,
+            ? `Turned off channel ${name}. ${plural(routed, 'route')} will not send to it until it is turned back on.`
+            : `Saved ${name}.`,
         /* A replaced webhook cannot come back: the old one is gone. */
         undo: webhook && before
           ? undefined
           : () => {
               setNotifyChannels((list) => (before ? list.map((x) => (x.id === id ? before : x)) : list.filter((x) => x.id !== id)));
-              logAdmin(before ? 'notify-channel-saved' : 'notify-channel-removed', id, name, before ? `เลิกทำ: ${lines.join(' · ')}` : 'เลิกทำการเพิ่มช่อง');
+              logAdmin(before ? 'notify-channel-saved' : 'notify-channel-removed', id, name, before ? `Undone: ${lines.join(' · ')}` : 'Undid adding the channel');
             },
       };
     },
@@ -1528,16 +1528,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ch = notifyChannels.find((x) => x.id === id);
       if (!ch) return noChannel;
       const routed = notifyRoutes.filter((r) => r.channelId === id).length;
-      if (routed) return { ok: false, text: `ยังมี ${routed} เส้นทางที่ส่งเข้า ${ch.name} ย้ายหรือลบเส้นทางเหล่านั้นก่อน` };
+      if (routed) return { ok: false, text: `${ch.name} still receives ${plural(routed, 'route')}. Move or delete them first.` };
       const index = notifyChannels.indexOf(ch);
       setNotifyChannels((list) => list.filter((x) => x.id !== id));
       logAdmin('notify-channel-removed', id, ch.name, NOTIFY_CHANNEL_KIND_LABEL[ch.kind]);
       return {
         ok: true,
-        text: `ลบช่อง ${ch.name} แล้ว`,
+        text: `Deleted channel ${ch.name}.`,
         undo: () => {
           setNotifyChannels((list) => [...list.slice(0, index), ch, ...list.slice(index)]);
-          logAdmin('notify-channel-saved', id, ch.name, 'เลิกทำการลบ');
+          logAdmin('notify-channel-saved', id, ch.name, 'Undid the delete');
         },
       };
     },
@@ -1551,10 +1551,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const next: NotifyRoute[] = [];
       for (const [i, r] of input.entries()) {
         const def = NOTIFY_EVENTS.find((e) => e.id === r.event);
-        if (!def) return { ok: false, text: 'ไม่รู้จักเรื่องที่จะแจ้ง' };
+        if (!def) return { ok: false, text: 'Unknown alert type.' };
         const ch = notifyChannels.find((c) => c.id === r.channelId);
-        if (!ch) return { ok: false, text: `${def.label}: เลือกช่องที่จะส่ง` };
-        if (r.customers !== 'all' && !r.customers.length) return { ok: false, text: `${def.label} → ${ch.name}: เลือกลูกค้าอย่างน้อย 1 ราย หรือเลือกทุกลูกค้า` };
+        if (!ch) return { ok: false, text: `${def.label}: choose a channel.` };
+        if (r.customers !== 'all' && !r.customers.length) return { ok: false, text: `${def.label} → ${ch.name}: choose at least one customer, or All customers.` };
         next.push({
           id: r.id ?? `nr-${now.toString(36)}-${i}`,
           event: r.event,
@@ -1571,28 +1571,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const b = before.find((x) => x.id === r.id);
         return b && JSON.stringify(b) !== JSON.stringify(r);
       }).length;
-      if (!added && !removed && !changed) return { ok: true, text: 'ไม่มีอะไรเปลี่ยน' };
-      const summary = `${[added && `เพิ่ม ${added}`, changed && `แก้ ${changed}`, removed && `ลบ ${removed}`].filter(Boolean).join(' · ')} เส้นทาง`;
+      if (!added && !removed && !changed) return { ok: true, text: 'No changes' };
+      const summary = `${[added && `${added} added`, changed && `${changed} edited`, removed && `${removed} deleted`].filter(Boolean).join(' · ')}`;
       setNotifyRoutes(next);
-      logAdmin('notify-routes-saved', null, 'เส้นทางแจ้งเตือน', summary);
+      logAdmin('notify-routes-saved', null, 'Alert routes', summary);
       return {
         ok: true,
-        text: `บันทึกเส้นทางแจ้งเตือนแล้ว: ${summary}`,
+        text: `Saved alert routes: ${summary}.`,
         undo: () => {
           setNotifyRoutes(before);
-          logAdmin('notify-routes-saved', null, 'เส้นทางแจ้งเตือน', `เลิกทำ: ${summary}`);
+          logAdmin('notify-routes-saved', null, 'Alert routes', `Undone: ${summary}`);
         },
       };
     },
     [can, notifyChannels, notifyRoutes, logAdmin],
   );
 
-  const noKey: Done = { ok: false, text: 'ไม่พบคีย์นี้' };
+  const noKey: Done = { ok: false, text: 'Key not found.' };
   const ownerProblem = useCallback(
     (owner: string) => {
       const a = accounts.find((x) => x.id === owner);
       const side = roles.find((r) => r.id === a?.roleId)?.side;
-      return a && a.status === 'active' && side === 'soc' ? null : 'ผู้รับผิดชอบต้องเป็นบัญชีทีม SOC ที่ใช้งานอยู่';
+      return a && a.status === 'active' && side === 'soc' ? null : 'The owner must be an active SOC team account.';
     },
     [accounts, roles],
   );
@@ -1606,7 +1606,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
   const scopesText = (scopes: ApiClient['scopes']) => API_SCOPES.filter((s) => scopes.includes(s.id)).map((s) => s.label).join(', ');
   const keyCustomersText = (customers: ApiClient['customers']) => nameOfCustomers(customers === 'all' ? null : customers);
-  const expiresText = (at: number | null) => (at === null ? 'ไม่มีวันหมดอายุ' : `หมดอายุ ${fmtDate(at)}`);
+  const expiresText = (at: number | null) => (at === null ? 'No expiry' : `Expires ${fmtDate(at)}`);
 
   const createApiClient = useCallback(
     (input: ApiClientInput): Done & { id?: string; secret?: string } => {
@@ -1618,8 +1618,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const key = newApiKey();
       const client: ApiClient = { ...clean, id: `key-${now.toString(36)}`, keyPrefix: key.prefix, createdAt: now, createdBy: me.name, lastUsed: null, calls24h: 0, denied24h: 0, revoked: null, rotation: null };
       setApiClients((list) => [client, ...list]);
-      logAdmin('key-created', client.id, client.name, `${scopesText(client.scopes)} · ${keyCustomersText(client.customers)} · ${client.rateLimit} ครั้งต่อนาที · ${expiresText(client.expiresAt)}`);
-      return { ok: true, id: client.id, secret: key.secret, text: `ออกคีย์ให้ ${client.name} แล้ว คัดลอกเก็บไว้ตอนนี้ ปิดแล้วจะดูอีกไม่ได้` };
+      logAdmin('key-created', client.id, client.name, `${scopesText(client.scopes)} · ${keyCustomersText(client.customers)} · ${client.rateLimit} calls/min ·${expiresText(client.expiresAt)}`);
+      return { ok: true, id: client.id, secret: key.secret, text: `Issued a key for ${client.name}. Copy it now. Once you close this, it cannot be shown again.` };
     },
     [can, apiClients, ownerProblem, me.name, logAdmin, nameOfCustomers],
   );
@@ -1629,18 +1629,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = apiClients.find((x) => x.id === id);
       if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'คีย์นี้ยกเลิกแล้ว ออกคีย์ใหม่แทน' };
-      if (!Number.isInteger(overlapHours) || overlapHours < 0 || overlapHours > ROTATE_OVERLAP_MAX_H) return { ok: false, text: `คีย์เดิมใช้ต่อได้ 0 ถึง ${ROTATE_OVERLAP_MAX_H} ชั่วโมง` };
+      if (c.revoked) return { ok: false, text: 'This key is revoked. Issue a new key instead.' };
+      if (!Number.isInteger(overlapHours) || overlapHours < 0 || overlapHours > ROTATE_OVERLAP_MAX_H) return { ok: false, text: `The old key can stay valid for 0 to ${ROTATE_OVERLAP_MAX_H} h.` };
       const key = newApiKey();
       const now = Date.now();
       /* A key still in the overlap of an earlier rotation stops now: only the newest earlier key carries on. */
       const rotation = overlapHours ? { oldPrefix: c.keyPrefix, oldUntil: now + overlapHours * 3_600_000 } : null;
       setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keyPrefix: key.prefix, rotation } : x)));
-      logAdmin('key-rotated', id, c.name, `คีย์ใหม่ ${key.prefix} · คีย์เดิม ${c.keyPrefix} ${rotation ? `ใช้ได้อีก ${overlapHours} ชั่วโมง` : 'ใช้ไม่ได้ทันที'}`);
+      logAdmin('key-rotated', id, c.name, `New key ${key.prefix} · old key ${c.keyPrefix} ${rotation ? `works ${overlapHours} h more` : 'stopped at once'}`);
       return {
         ok: true,
         secret: key.secret,
-        text: `ออกคีย์ใหม่ให้ ${c.name} แล้ว ${rotation ? `คีย์เดิมใช้ได้ถึง ${fmtDateTime(rotation.oldUntil)}` : 'คีย์เดิมใช้ไม่ได้แล้ว'} คัดลอกคีย์ใหม่ตอนนี้ ปิดแล้วจะดูอีกไม่ได้`,
+        text: `Issued a new key for ${c.name}. ${rotation ? `The old key works until ${fmtDateTime(rotation.oldUntil)}.` : 'The old key no longer works.'} Copy the new key now. Once you close this, it cannot be shown again.`,
       };
     },
     [can, apiClients, logAdmin],
@@ -1651,7 +1651,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = apiClients.find((x) => x.id === id);
       if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'คีย์ที่ยกเลิกแล้วแก้ไม่ได้' };
+      if (c.revoked) return { ok: false, text: 'A revoked key cannot be edited.' };
       const now = Date.now();
       const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ApiClientPatch;
       const was: ApiClientInput = { name: c.name, owner: c.owner, purpose: c.purpose, customers: c.customers, scopes: c.scopes, rateLimit: c.rateLimit, expiresAt: c.expiresAt };
@@ -1661,23 +1661,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ownerName = (accountId: string) => accounts.find((a) => a.id === accountId)?.short ?? accountId;
       const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
       const lines = [
-        after.name !== was.name && `ชื่อ ${was.name} → ${after.name}`,
-        after.owner !== was.owner && `ผู้รับผิดชอบ ${ownerName(was.owner)} → ${ownerName(after.owner)}`,
-        after.purpose !== was.purpose && 'ใช้ทำอะไร',
-        !same(after.customers, was.customers) && `ลูกค้า ${keyCustomersText(was.customers)} → ${keyCustomersText(after.customers)}`,
-        !same(after.scopes, was.scopes) && `สิ่งที่ทำได้: ${scopesText(was.scopes)} → ${scopesText(after.scopes)}`,
-        after.rateLimit !== was.rateLimit && `จำกัด ${was.rateLimit} → ${after.rateLimit} ครั้งต่อนาที`,
+        after.name !== was.name && `Name ${was.name} → ${after.name}`,
+        after.owner !== was.owner && `Owner ${ownerName(was.owner)} → ${ownerName(after.owner)}`,
+        after.purpose !== was.purpose && 'Purpose',
+        !same(after.customers, was.customers) && `Customers ${keyCustomersText(was.customers)} → ${keyCustomersText(after.customers)}`,
+        !same(after.scopes, was.scopes) && `Permissions: ${scopesText(was.scopes)} → ${scopesText(after.scopes)}`,
+        after.rateLimit !== was.rateLimit && `Rate limit ${was.rateLimit} → ${after.rateLimit} calls/min`,
         after.expiresAt !== was.expiresAt && `${expiresText(was.expiresAt)} → ${expiresText(after.expiresAt)}`,
       ].filter((x): x is string => !!x);
-      if (!lines.length) return { ok: true, text: 'ไม่มีอะไรเปลี่ยน' };
+      if (!lines.length) return { ok: true, text: 'No changes' };
       setApiClients((list) => list.map((x) => (x.id === id ? { ...x, ...after } : x)));
       logAdmin('key-updated', id, after.name, lines.join(' · '));
       return {
         ok: true,
-        text: `บันทึก ${after.name} แล้ว มีผลกับการเรียกครั้งถัดไป`,
+        text: `Saved ${after.name}. It applies from the next call.`,
         undo: () => {
           setApiClients((list) => list.map((x) => (x.id === id ? { ...x, ...was } : x)));
-          logAdmin('key-updated', id, c.name, `เลิกทำ: ${lines.join(' · ')}`);
+          logAdmin('key-updated', id, c.name, `Undone: ${lines.join(' · ')}`);
         },
       };
     },
@@ -1690,16 +1690,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const c = apiClients.find((x) => x.id === id);
       if (!c) return noKey;
       const rotation = c.rotation;
-      if (!rotation || !oldKeyLive(c, Date.now())) return { ok: false, text: 'ไม่มีคีย์เดิมที่ยังใช้ได้' };
+      if (!rotation || !oldKeyLive(c, Date.now())) return { ok: false, text: 'There is no old key still in use.' };
       setApiClients((list) => list.map((x) => (x.id === id ? { ...x, rotation: null } : x)));
-      logAdmin('key-old-ended', id, c.name, `คีย์เดิม ${rotation.oldPrefix} หยุดก่อนกำหนด ${fmtDateTime(rotation.oldUntil)}`);
+      logAdmin('key-old-ended', id, c.name, `Old key ${rotation.oldPrefix} stopped before ${fmtDateTime(rotation.oldUntil)}`);
       return {
         ok: true,
-        text: `คีย์เดิม ${rotation.oldPrefix}… ของ ${c.name} ใช้ไม่ได้แล้ว รับเฉพาะคีย์ใหม่`,
+        text: `Old key ${rotation.oldPrefix}… for ${c.name} no longer works. Only the new key is accepted.`,
         undo: () => {
           if (rotation.oldUntil <= Date.now()) return;
           setApiClients((list) => list.map((x) => (x.id === id && !x.revoked ? { ...x, rotation } : x)));
-          logAdmin('key-old-ended', id, c.name, `เลิกทำ: คีย์เดิม ${rotation.oldPrefix} ใช้ได้ถึง ${fmtDateTime(rotation.oldUntil)} ตามเดิม`);
+          logAdmin('key-old-ended', id, c.name, `Undone: old key ${rotation.oldPrefix} works until ${fmtDateTime(rotation.oldUntil)} as before`);
         },
       };
     },
@@ -1711,17 +1711,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = apiClients.find((x) => x.id === id);
       if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'คีย์นี้ยกเลิกไปแล้ว' };
-      if (!note.trim()) return { ok: false, text: 'บอกว่าระบบนี้เรียกเมื่อไร เพื่อให้คนที่มาดูทีหลังรู้ว่าทำไมเก็บไว้' };
+      if (c.revoked) return { ok: false, text: 'This key is already revoked.' };
+      if (!note.trim()) return { ok: false, text: 'Say when this system calls, so whoever looks later knows why it was kept.' };
       const kept = c.keptAt;
       setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keptAt: Date.now() } : x)));
       logAdmin('key-kept', id, c.name, note.trim());
       return {
         ok: true,
-        text: `เก็บคีย์ของ ${c.name} ไว้ ถ้าไม่มีการเรียกอีก ${UNUSED_DAYS} วัน จะเตือนอีกครั้ง`,
+        text: `Kept the key for ${c.name}. If it goes unused for another ${plural(UNUSED_DAYS, 'day')}, you will be warned again.`,
         undo: () => {
           setApiClients((list) => list.map((x) => (x.id === id ? { ...x, keptAt: kept } : x)));
-          logAdmin('key-kept', id, c.name, 'เลิกทำ');
+          logAdmin('key-kept', id, c.name, 'Undone');
         },
       };
     },
@@ -1733,11 +1733,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can('admin', 'manage')) return refuse('manage', 'admin');
       const c = apiClients.find((x) => x.id === id);
       if (!c) return noKey;
-      if (c.revoked) return { ok: false, text: 'คีย์นี้ยกเลิกไปแล้ว' };
-      if (!note.trim()) return { ok: false, text: 'ใส่เหตุผลที่ยกเลิก เพื่อให้เจ้าของระบบรู้ว่าทำไม' };
+      if (c.revoked) return { ok: false, text: 'This key is already revoked.' };
+      if (!note.trim()) return { ok: false, text: 'Enter a reason for revoking, so the system owner knows why.' };
       setApiClients((list) => list.map((x) => (x.id === id ? { ...x, revoked: { at: Date.now(), by: me.name, note: note.trim() }, rotation: null } : x)));
       logAdmin('key-revoked', id, c.name, note.trim());
-      return { ok: true, text: `ยกเลิกคีย์ของ ${c.name} แล้ว การเรียกด้วยคีย์นี้ถูกปฏิเสธตั้งแต่ตอนนี้ และเปิดคืนไม่ได้` };
+      return { ok: true, text: `Revoked the key for ${c.name}. Calls with it are refused from now on, and it cannot be restored.` };
     },
     [can, apiClients, me.name, logAdmin],
   );
@@ -1745,17 +1745,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /* Each analyst's own Securonix token (requirement 14). */
   const mySoc = role === 'soc';
   const myToken = mySoc ? (securonixTokens[account.id] ?? null) : null;
-  const socOnly: Done = { ok: false, text: 'Token Securonix มีเฉพาะบัญชีทีม SOC' };
+  const socOnly: Done = { ok: false, text: 'Only SOC team accounts have a Securonix token.' };
 
   const saveMyToken = useCallback(
     (value: string, expiresAt: number): Done => {
       if (!mySoc) return socOnly;
-      if (!value.trim()) return { ok: false, text: 'วาง Token ที่สร้างจาก Securonix' };
+      if (!value.trim()) return { ok: false, text: 'Paste the token generated in Securonix.' };
       const now = Date.now();
-      if (!(expiresAt > now)) return { ok: false, text: 'วันหมดอายุต้องเป็นวันในอนาคต' };
+      if (!(expiresAt > now)) return { ok: false, text: 'Expiry date must be in the future.' };
       const had = !!securonixTokens[account.id];
       setTokens((all) => ({ ...all, [account.id]: { setAt: now, expiresAt, lastUsedAt: null, lastCheck: null } }));
-      return { ok: true, text: `${had ? 'เปลี่ยน' : 'บันทึก'} Token แล้ว ใช้ได้ถึง ${fmtDate(expiresAt)} ทดสอบเพื่อยืนยันว่า Securonix รับ` };
+      return { ok: true, text: `${had ? 'Changed' : 'Saved'} the token. It is valid until ${fmtDate(expiresAt)}. Test it to confirm Securonix accepts it.` };
     },
     [mySoc, securonixTokens, account.id],
   );
@@ -1764,11 +1764,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!mySoc) return socOnly;
     const id = account.id;
     const before = securonixTokens[id];
-    if (!before) return { ok: false, text: 'ยังไม่มี Token' };
+    if (!before) return { ok: false, text: 'No token yet.' };
     setTokens((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)));
     return {
       ok: true,
-      text: 'ลบ Token แล้ว ปิดเคสบน Securonix ไม่ได้จนกว่าจะใส่ Token ใหม่',
+      text: 'Deleted the token. Incidents cannot be closed on Securonix until you add a new one.',
       undo: () => setTokens((all) => ({ ...all, [id]: before })),
     };
   }, [mySoc, securonixTokens, account.id]);
@@ -1776,14 +1776,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const testMyToken = useCallback((): Done => {
     if (!mySoc) return socOnly;
     const t = securonixTokens[account.id];
-    if (!t) return { ok: false, text: 'ยังไม่มี Token ใส่ Token ก่อนแล้วจึงทดสอบ' };
+    if (!t) return { ok: false, text: 'No token yet. Add a token before testing.' };
     const now = Date.now();
     const siem = connections.find((c) => c.kind === 'securonix');
     const result = siem?.disabled
-      ? { ok: false, text: 'การเชื่อมต่อ Securonix ปิดอยู่ ขอให้ผู้ดูแล Admin Console เปิดก่อน' }
+      ? { ok: false, text: 'The Securonix connection is off. Ask an Admin Console admin to turn it on.' }
       : t.expiresAt <= now
-        ? { ok: false, text: '401 Unauthorized: Token หมดอายุ' }
-        : { ok: true, text: `Securonix รับ Token นี้ ปิดเคสในชื่อ ${securonixUser(account.email)} ได้` };
+        ? { ok: false, text: '401 Unauthorized: token expired' }
+        : { ok: true, text: `Securonix accepted this token. Incidents can be closed as ${securonixUser(account.email)}.` };
     setTokens((all) => ({ ...all, [account.id]: { ...t, lastCheck: { at: now, ...result } } }));
     return result;
   }, [mySoc, securonixTokens, account.id, account.email, connections]);

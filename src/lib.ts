@@ -2,26 +2,29 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { Customer, Incident, Severity, Status, Violation, ViolationSeverity } from './types';
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
-  critical: 'วิกฤต',
-  high: 'สูง',
-  medium: 'กลาง',
-  low: 'ต่ำ',
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
 };
 export const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low'];
 
 export const STATUS_LABEL: Record<Status, string> = {
-  new: 'ใหม่',
-  investigating: 'กำลังตรวจสอบ',
-  sent: 'ส่งลูกค้าแล้ว',
-  waiting: 'รอลูกค้าตอบ',
-  closed: 'ปิดเคส',
+  new: 'New',
+  investigating: 'Investigating',
+  sent: 'Sent to customer',
+  waiting: 'Waiting for customer',
+  closed: 'Closed',
 };
 export const STATUS_ORDER: Status[] = ['new', 'investigating', 'sent', 'waiting', 'closed'];
 
 /* ---------- Time format ---------- */
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/* "1 incident", "3 incidents": every count shown with a noun goes through here. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 export function fmtClock(ms: number): string {
   const total = Math.floor(Math.abs(ms) / 1000);
@@ -29,20 +32,20 @@ export function fmtClock(ms: number): string {
   const hours = Math.floor(total / 3600) % 24;
   const minutes = Math.floor(total / 60) % 60;
   const seconds = total % 60;
-  if (days > 0) return `${days} วัน ${pad(hours)}:${pad(minutes)}`;
+  if (days > 0) return `${days}d ${pad(hours)}:${pad(minutes)}`;
   if (hours > 0) return `${hours}:${pad(minutes)}:${pad(seconds)}`;
   return `${pad(minutes)}:${pad(seconds)}`;
 }
 
 export function fmtMinutes(min: number): string {
-  if (min < 60) return `${Math.round(min * 10) / 10} นาที`;
+  if (min < 60) return `${Math.round(min * 10) / 10} min`;
   const days = Math.floor(min / 1440);
   const hours = Math.floor((min % 1440) / 60);
   const rest = Math.round(min % 60);
   const parts: string[] = [];
-  if (days) parts.push(`${days} วัน`);
-  if (hours) parts.push(`${hours} ชม.`);
-  if (rest) parts.push(`${rest} นาที`);
+  if (days) parts.push(plural(days, 'day'));
+  if (hours) parts.push(`${hours} h`);
+  if (rest) parts.push(`${rest} min`);
   return parts.join(' ');
 }
 
@@ -54,13 +57,13 @@ export function fmtTime(ts: number, seconds = false): string {
 
 export function fmtDate(ts: number): string {
   const d = new Date(ts);
-  return `${pad(d.getDate())} ${THAI_MONTHS[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /* Day and month only, for the ends of a short time axis. */
 export function fmtDayMonth(ts: number): string {
   const d = new Date(ts);
-  return `${d.getDate()} ${THAI_MONTHS[d.getMonth()]}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
 export function fmtDateTime(ts: number): string {
@@ -70,14 +73,14 @@ export function fmtDateTime(ts: number): string {
 /* A case detected earlier than today shows its date too, so the queue never reads as today. */
 export function fmtDetected(ts: number, now: number): string {
   const sameDay = new Date(ts).toDateString() === new Date(now).toDateString();
-  return sameDay ? fmtTime(ts) : `${new Date(ts).getDate()} ${THAI_MONTHS[new Date(ts).getMonth()]} ${fmtTime(ts)}`;
+  return sameDay ? fmtTime(ts) : `${new Date(ts).getDate()} ${MONTHS[new Date(ts).getMonth()]} ${fmtTime(ts)}`;
 }
 
 export function fmtAge(ms: number): string {
   const min = Math.max(0, Math.floor(ms / 60000));
-  if (min < 60) return `${min} นาที`;
+  if (min < 60) return `${min} min`;
   const hours = Math.floor(min / 60);
-  return hours < 24 ? `${hours} ชม.` : `${Math.floor(hours / 24)} วัน`;
+  return hours < 24 ? `${hours} h` : plural(Math.floor(hours / 24), 'day');
 }
 
 /* ---------- Charts ---------- */
@@ -176,10 +179,10 @@ export function pausedTotal(inc: Incident, now: number): number {
 
 /* Lists read top to bottom as these bands. A paused clock is not urgent, so it comes last. */
 export const SLA_BANDS = [
-  { label: 'เกิน SLA', tone: 'bad' },
-  { label: 'ใกล้หมด', tone: 'warn' },
-  { label: 'อยู่ในเวลา', tone: 'ok' },
-  { label: 'หยุดนับ รอลูกค้าตอบ', tone: 'paused' },
+  { label: 'SLA breached', tone: 'bad' },
+  { label: 'Near breach', tone: 'warn' },
+  { label: 'On track', tone: 'ok' },
+  { label: 'Paused, waiting for customer', tone: 'paused' },
 ] as const;
 
 export function slaBand(s: SlaState): number {
@@ -191,11 +194,11 @@ export function slaBand(s: SlaState): number {
 /* A customer's open cases in words, in the bands' own names: what a screen reader says on the rows of
    the customer menu and of the queue's customer filter. A count of zero is left out, not read as "0". */
 export function slaRiskText(breached: number, near: number, open: number): string {
-  if (!open) return 'ไม่มีเคสเปิดอยู่';
+  if (!open) return 'No open incidents';
   const risk: string[] = [];
-  if (breached) risk.push(`${SLA_BANDS[0].label} ${breached} เคส`);
-  if (near) risk.push(`${SLA_BANDS[1].label} ${near} เคส`);
-  return [...(risk.length ? risk : ['ไม่มีเคสเสี่ยง SLA']), `เปิดอยู่ ${open} เคส`].join(' · ');
+  if (breached) risk.push(`${SLA_BANDS[0].label}: ${breached}`);
+  if (near) risk.push(`${SLA_BANDS[1].label}: ${near}`);
+  return [...(risk.length ? risk : ['No SLA risk']), `${plural(open, 'open incident')}`].join(' · ');
 }
 
 /* ---------- Hooks ---------- */
@@ -404,11 +407,11 @@ export function fileSize(bytes: number): string {
 /* ---------- Violations ---------- */
 
 export const VIOLATION_SEVERITY_ORDER: ViolationSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
-export const VIOLATION_SEVERITY_LABEL: Record<ViolationSeverity, string> = { ...SEVERITY_LABEL, info: 'ข้อมูล' };
+export const VIOLATION_SEVERITY_LABEL: Record<ViolationSeverity, string> = { ...SEVERITY_LABEL, info: 'Info' };
 
 /* Where a violation stands is derived, never stored twice: a case wins over an ack. */
 export type ViolationState = 'pending' | 'acked' | 'case';
-export const VIOLATION_STATE_LABEL: Record<ViolationState, string> = { pending: 'รอคัดกรอง', acked: 'Ack แล้ว', case: 'เปิดเคสแล้ว' };
+export const VIOLATION_STATE_LABEL: Record<ViolationState, string> = { pending: 'To triage', acked: 'Acked', case: 'Incident opened' };
 export function violationState(v: Violation): ViolationState {
   if (v.caseId) return 'case';
   return v.ack ? 'acked' : 'pending';

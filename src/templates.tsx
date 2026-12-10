@@ -17,7 +17,7 @@ export function matchingRules(kind: TemplateKind, customer: Customer, logSource:
 
 export function ruleLabel(r: Pick<TemplateRule, 'customerId' | 'partner' | 'logSource'>, customers: Customer[]) {
   const parts: string[] = [];
-  if (r.customerId) parts.push(`ลูกค้า ${customers.find((c) => c.id === r.customerId)?.code ?? r.customerId}`);
+  if (r.customerId) parts.push(`Customer ${customers.find((c) => c.id === r.customerId)?.code ?? r.customerId}`);
   if (r.partner) parts.push(`Partner ${r.partner}`);
   if (r.logSource) parts.push(`Log source ${r.logSource}`);
   return parts.join(' + ');
@@ -33,7 +33,7 @@ export function resolveTemplate(kind: TemplateKind, customer: Customer, logSourc
   const fallback = templates.find((t) => t.kind === kind && t.builtIn) as Template;
   const rule = matchingRules(kind, customer, logSource, rules)[0] ?? null;
   const template = (rule && templates.find((t) => t.id === rule.templateId)) || fallback;
-  return { template, rule, reason: rule ? `ตามกติกา ${ruleLabel(rule, customers)}` : 'ค่าเริ่มต้น ไม่มีกติกาไหนตรง' };
+  return { template, rule, reason: rule ? `By rule ${ruleLabel(rule, customers)}` : 'Default, no rule matches' };
 }
 
 /* Which customers and log sources a rule actually decides, after more specific rules have taken theirs. */
@@ -54,12 +54,12 @@ export const FIELD_GROUPS = INCIDENTS[0].groups.map((g) => ({ title: g.title, it
 export const FIELD_LABEL: Record<string, string> = Object.fromEntries(FIELD_GROUPS.flatMap((g) => g.items.map((i) => [i.key, i.label])));
 
 export const PLACEHOLDERS = [
-  { key: 'incident_id', label: 'เลขเคส' },
-  { key: 'title', label: 'ชื่อเรื่อง' },
-  { key: 'customer_code', label: 'รหัสลูกค้า' },
-  { key: 'customer_name', label: 'ชื่อลูกค้า' },
-  { key: 'severity', label: 'ระดับ' },
-  { key: 'detected_at', label: 'เวลา Detect' },
+  { key: 'incident_id', label: 'Incident no.' },
+  { key: 'title', label: 'Title' },
+  { key: 'customer_code', label: 'Customer code' },
+  { key: 'customer_name', label: 'Customer name' },
+  { key: 'severity', label: 'Severity' },
+  { key: 'detected_at', label: 'Detected at' },
 ];
 
 export function fill(text: string | undefined, inc: Incident, customer: Customer) {
@@ -110,7 +110,7 @@ export function TemplatePreview({ mail, report, inc, customer }: { mail: Templat
     <div className="mail">
       <p className="mail-subject">{fill(mail.subject, inc, customer)}</p>
       {mail.opening && <p className="mail-text">{fill(mail.opening, inc, customer)}</p>}
-      {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className="sub">ไม่ใส่ตารางในตัวเมล รายละเอียดอยู่ใน PDF ที่แนบ</p>}
+      {mail.includeReport ? <ReportTable report={report} inc={inc} /> : <p className="sub">No table in the email body. Details are in the attached PDF.</p>}
       {mail.closing && <p className="mail-text">{fill(mail.closing, inc, customer)}</p>}
     </div>
   );

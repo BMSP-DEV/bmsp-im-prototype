@@ -9,20 +9,20 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = Date.now();
 
-export const CHANNEL_SOURCE_LABEL = { cyware_webhook: 'Cyware ส่งเข้ามา', securonix_pull: 'IM2 ดึงจาก Securonix' } as const;
+export const CHANNEL_SOURCE_LABEL = { cyware_webhook: 'Cyware webhook', securonix_pull: 'Securonix pull' } as const;
 
 export const FLOW_CAUSE_LABEL: Record<FlowCause, string> = {
-  'siem-error': 'Securonix ตอบผิดพลาด',
-  'ticket-collision': 'เลข Ticket ชนกัน',
-  unmapped: 'Resource group ที่ยังไม่ได้ผูก',
-  'no-entity': 'หา entity ไม่ได้',
+  'siem-error': 'Securonix returned an error',
+  'ticket-collision': 'Ticket number clash',
+  unmapped: 'Unbound resource group',
+  'no-entity': 'No entity found',
 };
 /* What a person does about it. The first two clear by trying again; the other two need a decision. */
 export const FLOW_CAUSE_FIX: Record<FlowCause, string> = {
-  'siem-error': 'ลองใหม่เมื่อ Securonix กลับมาตอบปกติ',
-  'ticket-collision': 'ลองใหม่ ระบบจะขอเลข Ticket ใหม่',
-  unmapped: 'ถ้าเป็นของลูกค้ารายนี้ เปิดเคสให้ ถ้าไม่ใช่ ปล่อยไปพร้อมเหตุผล',
-  'no-entity': 'ไม่รู้ว่าจะรวบเข้ากับเคสไหน เปิดเป็นเคสเดี่ยว หรือปล่อยไปพร้อมเหตุผล',
+  'siem-error': 'Retry once Securonix responds normally again.',
+  'ticket-collision': 'Retry. The system will request a new ticket number.',
+  unmapped: 'If it belongs to this customer, open an incident. If not, let it go with a reason.',
+  'no-entity': 'No way to tell which incident to aggregate it into. Open it as a single incident, or let it go with a reason.',
 };
 export const retriable = (cause: FlowCause) => cause === 'siem-error' || cause === 'ticket-collision';
 
@@ -30,14 +30,14 @@ export const retriable = (cause: FlowCause) => cause === 'siem-error' || cause =
 export const flowOpen = (x: FlowItem) => !x.outcome;
 
 export type ChannelHealth = 'ok' | 'late' | 'failing' | 'off';
-export const CHANNEL_HEALTH_LABEL: Record<ChannelHealth, string> = { ok: 'ปกติ', late: 'ไม่ทำงานตามรอบ', failing: 'ผิดพลาด', off: 'ปิดอยู่' };
+export const CHANNEL_HEALTH_LABEL: Record<ChannelHealth, string> = { ok: 'Healthy', late: 'Late', failing: 'Failing', off: 'Off' };
 
 /* A run counts as late once two rounds have passed without one. */
 export function channelHealth(ch: IngestChannel, now = Date.now()): { health: ChannelHealth; text: string } {
-  if (!ch.enabled) return { health: 'off', text: 'ปิดอยู่ ไม่รับ event และไม่เปิดเคส' };
-  if (ch.error) return { health: 'failing', text: `ผิดพลาดตั้งแต่ ${fmtTime(ch.error.since)} อ่าน event ถึง ${fmtTime(ch.cursorAt)}` };
-  if (now - ch.lastRunAt > ch.everyMin * 2 * MIN) return { health: 'late', text: `ไม่ได้ทำงานมา ${fmtAge(now - ch.lastRunAt)} รอบละ ${ch.everyMin} นาที` };
-  return { health: 'ok', text: `ทำงานล่าสุด ${fmtTime(ch.lastRunAt)} รอบละ ${ch.everyMin} นาที` };
+  if (!ch.enabled) return { health: 'off', text: 'Off. Not taking events or opening incidents.' };
+  if (ch.error) return { health: 'failing', text: `Failing since ${fmtTime(ch.error.since)}. Events read up to ${fmtTime(ch.cursorAt)}.` };
+  if (now - ch.lastRunAt > ch.everyMin * 2 * MIN) return { health: 'late', text: `No run for ${fmtAge(now - ch.lastRunAt)}. Runs every ${ch.everyMin} min.` };
+  return { health: 'ok', text: `Last ran ${fmtTime(ch.lastRunAt)}. Runs every ${ch.everyMin} min.` };
 }
 
 /* Time not read yet. The next good run catches it up. */

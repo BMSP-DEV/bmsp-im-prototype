@@ -51,8 +51,8 @@ export function App() {
   const caseId = page === 'case' || page === 'work' ? route[1] : undefined;
   const caseTitle = caseId ? visible.find((i) => i.id === caseId)?.title : undefined;
   useEffect(() => {
-    const names: Record<string, string> = { me: 'บัญชีของฉัน', accounts: 'บัญชีและสิทธิ์', work: 'งาน', cases: 'เคส', case: 'เคส', sla: 'SLA และ KPI', violations: 'Violations', customers: 'ลูกค้า', templates: 'Template', ioc: 'IoC', deliveries: 'ประวัติการส่ง', senders: 'ผู้ส่งเมล', policy: 'Auto Incident Policy', flow: 'Flow Status', sources: 'Log Source', reports: 'รายงาน', admin: 'Admin Console' };
-    document.title = [caseId && caseTitle ? `${caseId} ${caseTitle}` : null, names[page] ?? 'งาน', 'IM2'].filter(Boolean).join(' · ');
+    const names: Record<string, string> = { me: 'My account', accounts: 'Users & roles', work: 'Queue', cases: 'Incidents', case: 'Incident', sla: 'SLA & KPI', violations: 'Violations', customers: 'Customers', templates: 'Templates', ioc: 'IoC', deliveries: 'Outbox', senders: 'Mail senders', policy: 'Auto Incident Policy', flow: 'Flow status', sources: 'Log sources', reports: 'Reports', admin: 'Admin Console' };
+    document.title = [caseId && caseTitle ? `${caseId} ${caseTitle}` : null, names[page] ?? 'Queue', 'IM2'].filter(Boolean).join(' · ');
   }, [page, caseId, caseTitle]);
 
   useEffect(() => {
@@ -76,7 +76,7 @@ export function App() {
     <TooltipProvider delayDuration={300}>
       <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen} className="app" style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
         <button className="skip-link" onClick={() => document.getElementById('main')?.focus()}>
-          ข้ามไปเนื้อหาหลัก
+          Skip to main content
         </button>
         <AppSidebar page={page === 'case' ? 'cases' : page} />
         <SidebarInset className="main bg-card" id="main" tabIndex={-1}>
@@ -110,7 +110,7 @@ export function App() {
   );
 }
 
-/* Prototype stand-in for Keycloak. In the product, ออกจากระบบ goes to Keycloak's logout and the next visit to its
+/* Prototype stand-in for Keycloak. In the product, Sign out goes to Keycloak's logout and the next visit to its
    sign-in page; IM2 draws neither. Nothing of IM2 shows here: no names, no counts. */
 function SignedOut() {
   const { account, switchAccount, can } = useStore();
@@ -118,8 +118,8 @@ function SignedOut() {
     <main className="grid min-h-svh place-items-center bg-background p-6">
       <div className="grid max-w-sm justify-items-center gap-3 text-center">
         <Mark />
-        <h1 className="mt-2 text-lg leading-7 font-medium">ออกจากระบบแล้ว</h1>
-        <p className="text-sm leading-[22px] text-ink-2">ในระบบจริง หน้าเข้าสู่ระบบเป็นของ Keycloak ซึ่งใช้ร่วมกับระบบอื่นของ SOC</p>
+        <h1 className="mt-2 text-lg leading-7 font-medium">Signed out</h1>
+        <p className="text-sm leading-[22px] text-ink-2">In the real system, the sign-in page belongs to Keycloak, shared with the other SOC systems.</p>
         <Button
           variant="outline"
           className="mt-2 pointer-coarse:min-h-11"
@@ -128,7 +128,7 @@ function SignedOut() {
             navigate(`/${homeFor(can)?.to ?? 'work'}`);
           }}
         >
-          เข้าสู่ระบบอีกครั้ง (ต้นแบบ)
+          Sign in again (prototype)
         </Button>
       </div>
     </main>
@@ -145,11 +145,11 @@ function NoAccess({ label }: { label: string }) {
       <div className="grid flex-1 place-items-center p-6">
         <div className="grid max-w-sm justify-items-center gap-3 text-center">
           <ShieldOff className="size-6 text-muted-foreground" aria-hidden="true" />
-          <h2 className="text-base font-medium">บัญชีนี้ไม่มีสิทธิ์เปิด {label}</h2>
-          <p className="text-sm text-muted-foreground">บทบาท {myRole?.name ?? 'ของคุณ'} ไม่เห็นเมนูนี้ ถ้าต้องใช้ ขอผู้ดูแลบัญชีและสิทธิ์</p>
+          <h2 className="text-base font-medium">This account can't open {label}</h2>
+          <p className="text-sm text-muted-foreground">{myRole ? `The ${myRole.name} role` : 'Your role'} doesn't see this menu. If you need it, ask an admin who manages Users & roles.</p>
           {home && (
             <Button variant="outline" onClick={() => navigate(`/${home.to}`)}>
-              ไปที่ {home.label}
+              Go to {home.label}
             </Button>
           )}
         </div>
@@ -161,7 +161,7 @@ function NoAccess({ label }: { label: string }) {
 function CasePage({ id }: { id: string }) {
   return (
     <>
-      <PageBar title={id} crumbs={[{ label: 'เคส', href: '#/cases' }]} />
+      <PageBar title={id} crumbs={[{ label: 'Incidents', href: '#/cases' }]} />
       <div className="case-page">
         <CasePanel key={id} id={id} mode="page" />
       </div>

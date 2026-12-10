@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ListTree, Plus, Send } from 'lucide-react';
-import { fmtAge, fmtDateTime, hasOpenLayer, isTyping, lettersOff, useMemory, useNow, useWidth } from '../lib';
+import { fmtAge, fmtDateTime, hasOpenLayer, isTyping, lettersOff, plural, useMemory, useNow, useWidth } from '../lib';
 import { adviceDraft, normalizeSections, planEmails, reportFileName, SECTION_CATALOGUE, SECTION_ORDER, sectionAllowed } from '../reports';
 import { PageBar } from '../shell';
 import { useStore } from '../store';
@@ -18,9 +18,9 @@ import { Strip } from './reports/Strip';
 import { Written, dropDraft, type Kind } from './reports/Written';
 import { buildEditions, byUrgency, dueText, outlineRows, printed, useMinWidth, withContent } from './reports/model';
 
-/* รายงาน, direction C: the report desk. The strip on top is the pile of editions waiting, most urgent first and its
+/* Reports, direction C: the report desk. The strip on top is the pile of editions waiting, most urgent first and its
    count is the sidebar's. Under it the desk has three columns: the plan's outline on the left, the customer's
-   document in the middle as A4 pages, and ตรวจก่อนส่ง on the right with the one action that changes with the state.
+   document in the middle as A4 pages, and the pre-send check on the right with the one action that changes with the state.
    The analyst finishes one edition and hands over to the next, which is how the old morning routine actually ran —
    except that nothing here is typed in by hand and nothing missing is filled in. */
 
@@ -110,11 +110,11 @@ export function ReportsPage() {
     return (
       <>
         <Bar waiting={0} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} />
-        <EmptyState title="ยังไม่มีแผนรายงานของลูกค้าที่กำลังดู">
+        <EmptyState title="No report plans for the customers in view yet">
           {canPlan && (
             <Button variant="outline" size="sm" onClick={() => setPlanSheet({ plan: null })}>
               <Plus {...ICON_SM} />
-              เพิ่มแผนรายงาน
+              Add report plan
             </Button>
           )}
         </EmptyState>
@@ -134,7 +134,7 @@ export function ReportsPage() {
 
   const savePlan = (next: ReportPlan, what: string) => {
     const undo = store.saveReportPlan(next);
-    toast(`${what} · มีผลทุกฉบับต่อจากนี้`, undo);
+    toast(`${what}. Applies to all future editions.`, undo);
   };
 
   const act: OutlineActions = {
@@ -145,12 +145,12 @@ export function ReportsPage() {
     },
     skip: (id, skip) => {
       const undo = store.skipIssueSection(sel.issue.id, id, skip);
-      /* A section label can end in Latin letters, so it is quoted rather than run into the Thai sentence. */
-      toast(skip ? `ข้าม “${SECTION_CATALOGUE[id].label}” ในฉบับนี้ เอกสารระบุไว้ว่าขาดส่วนนี้` : `เอา “${SECTION_CATALOGUE[id].label}” กลับเข้าฉบับนี้แล้ว`, undo);
+      /* A section label is quoted so it reads as a name inside the sentence. */
+      toast(skip ? `Skipped “${SECTION_CATALOGUE[id].labelEn}” in this edition. The document states that this section is missing.` : `Put “${SECTION_CATALOGUE[id].labelEn}” back into this edition.`, undo);
     },
     setOn: (id, on) => {
       const sections = normalizeSections(plan.sections).map((s) => (s.id === id ? { ...s, on } : s));
-      savePlan({ ...plan, sections }, `${on ? 'เปิด' : 'ปิด'} “${SECTION_CATALOGUE[id].label}” ในแผน ${plan.name}`);
+      savePlan({ ...plan, sections }, `Turned ${on ? 'on' : 'off'} “${SECTION_CATALOGUE[id].labelEn}” in plan ${plan.name}`);
     },
     move: (id, by) => {
       const sections = normalizeSections(plan.sections);
@@ -159,7 +159,7 @@ export function ReportsPage() {
       if (at < 1 || to2 < 1 || to2 >= sections.length) return;
       const next = [...sections];
       [next[at], next[to2]] = [next[to2], next[at]];
-      savePlan({ ...plan, sections: next }, `ย้าย “${SECTION_CATALOGUE[id].label}” ${by < 0 ? 'ขึ้น' : 'ลง'} ในแผน ${plan.name}`);
+      savePlan({ ...plan, sections: next }, `Moved “${SECTION_CATALOGUE[id].labelEn}” ${by < 0 ? 'up' : 'down'} in plan ${plan.name}`);
     },
     openPlan: () => setPlanSheet({ plan }),
   };
@@ -171,7 +171,7 @@ export function ReportsPage() {
         : { intel: items as unknown as ReportIntelItem[], advice: sel.issue.inputs.advice };
     const undo = store.saveIssueInputs(sel.issue.id, inputs);
     setWriting(null);
-    toast(`บันทึก “${SECTION_CATALOGUE[kind].label}” ${items.length} ข้อของ ${sel.customer.name} แล้ว`, undo);
+    toast(`Saved ${plural(items.length, 'item')} in “${SECTION_CATALOGUE[kind].labelEn}” for ${sel.customer.name}.`, undo);
   };
 
   const sendAct = {
@@ -179,9 +179,9 @@ export function ReportsPage() {
     retry: () => setAsking('retry'),
     rebuild: () => {
       const undo = store.rebuildIssue(sel.issue.id);
-      toast(`ดึงข้อมูลใหม่ของฉบับ ${sel.periodText} แล้ว`, undo);
+      toast(`Refreshed the data for the ${sel.periodText} edition.`, undo);
     },
-    download: () => toast(`เตรียมไฟล์ ${file} ไว้แล้ว ต้นแบบนี้ยังไม่สร้างไฟล์จริง`),
+    download: () => toast(`Prepared ${file}. This prototype does not create real files yet.`),
     write: () => act.write('advice'),
     skipWaf: (id: 'waf') => act.skip(id, true),
     openPlan: () => setPlanSheet({ plan }),
@@ -213,7 +213,7 @@ export function ReportsPage() {
         className="flex min-h-0 flex-1 flex-col max-md:overflow-y-auto md:grid"
         style={{ gridTemplateColumns: wide ? '292px minmax(0, 1fr) 356px' : '300px minmax(0, 1fr)' }}
       >
-        <Card variant="pane" className="min-h-0 gap-0 overflow-hidden border-r py-0 max-md:flex-none max-md:border-r-0 max-md:border-b" role="region" aria-label={wide || leftTab === 'outline' ? 'ส่วนของรายงาน' : 'ตรวจก่อนส่ง'}>
+        <Card variant="pane" className="min-h-0 gap-0 overflow-hidden border-r py-0 max-md:flex-none max-md:border-r-0 max-md:border-b" role="region" aria-label={wide || leftTab === 'outline' ? 'Report sections' : 'Pre-send check'}>
           {phone ? (
             preflight
           ) : wide ? (
@@ -222,13 +222,13 @@ export function ReportsPage() {
             <>
               <div className="flex-none border-b p-2">
                 <Segmented
-                  label="มุมมองคอลัมน์ซ้าย"
+                  label="Left column view"
                   className="w-full"
                   value={leftTab}
                   onChange={setLeftTab}
                   options={[
-                    { id: 'outline', label: 'โครงเรื่อง' },
-                    { id: 'checks', label: `ตรวจก่อนส่ง ${sel.checks.length}` },
+                    { id: 'outline', label: 'Outline' },
+                    { id: 'checks', label: `Pre-send check ${sel.checks.length}` },
                   ]}
                 />
               </div>
@@ -237,7 +237,7 @@ export function ReportsPage() {
           )}
         </Card>
 
-        <section className="flex min-h-0 flex-col bg-background max-md:flex-none" aria-label="เอกสาร">
+        <section className="flex min-h-0 flex-col bg-background max-md:flex-none" aria-label="Document">
           <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b bg-card px-4 py-2">
             <div className="min-w-0 flex-[1_1_220px]">
               <h2 className="truncate text-[15px] leading-6 font-medium" title={sel.customer.name}>
@@ -250,7 +250,7 @@ export function ReportsPage() {
             <StateTag e={sel} />
             {sel.overdue && (
               <Pill tone="amber" className="font-medium text-warn">
-                เลยกำหนด {fmtAge(now - sel.dueAt)}
+                Overdue by {fmtAge(now - sel.dueAt)}
               </Pill>
             )}
             {!sel.overdue && <span className={cn(NOTE, 'hidden truncate lg:inline')}>{dueText(sel, now)}</span>}
@@ -261,7 +261,7 @@ export function ReportsPage() {
                 trigger={
                   <Button variant="outline" size="sm" className="ml-auto pointer-coarse:min-h-11">
                     <ListTree {...ICON_SM} className="muted" />
-                    ส่วนของรายงาน
+                    Report sections
                   </Button>
                 }
               >
@@ -278,19 +278,19 @@ export function ReportsPage() {
                 {sel.issue.sent ? (
                   nextWaiting && (
                     <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setSelId(nextWaiting.issue.id)}>
-                      เปิดฉบับถัดไป
+                      Open next edition
                     </Button>
                   )
                 ) : sel.state === 'review' || sel.issue.failed ? (
                   canWrite && (
                   <Button size="sm" className="pointer-coarse:min-h-11" onClick={sel.issue.failed ? sendAct.retry : sendAct.send}>
                     <Send {...ICON_SM} />
-                    {sel.issue.failed ? 'ส่งอีกครั้ง' : 'ส่งรายงาน'}
+                    {sel.issue.failed ? 'Resend' : 'Send report'}
                   </Button>
                   )
                 ) : (
                   <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setLeftTab('checks')}>
-                    ดูสิ่งที่ต้องแก้ <span className="font-mono">{sel.checks.filter((c) => c.level === 'block').length}</span>
+                    View blockers <span className="font-mono">{sel.checks.filter((c) => c.level === 'block').length}</span>
                   </Button>
                 )}
               </span>
@@ -316,7 +316,6 @@ export function ReportsPage() {
                         draftKey={`${sel.issue.id}:${kind}`}
                         items={kind === 'advice' ? sel.issue.inputs.advice : sel.issue.inputs.intel}
                         previous={kind === 'advice' ? adviceDraft(sel.issue, reportIssues) : null}
-                        language={plan.language}
                         onSave={(items) => saveWritten(kind, items)}
                         onClose={() => setWriting(null)}
                       />
@@ -334,12 +333,12 @@ export function ReportsPage() {
                           setWriting(kind);
                         }}
                       >
-                        {plan.language === 'en' ? 'Write this section' : 'เขียนส่วนนี้'}
+                        Write this section
                       </Button>
                       )}
                       {sel.issue.editedBy && (
                         <span className="text-[11px] leading-4 text-[color:var(--text-3)]">
-                          {plan.language === 'en' ? 'Last written by' : 'แก้ล่าสุดโดย'} {sel.issue.editedBy}
+                          Last written by {sel.issue.editedBy}
                           {sel.issue.editedAt ? ` · ${fmtDateTime(sel.issue.editedAt)}` : ''}
                         </span>
                       )}
@@ -352,7 +351,7 @@ export function ReportsPage() {
         </section>
 
         {wide && (
-          <Card variant="pane" className="min-h-0 gap-0 overflow-hidden border-l py-0" role="region" aria-label="ตรวจก่อนส่ง">
+          <Card variant="pane" className="min-h-0 gap-0 overflow-hidden border-l py-0" role="region" aria-label="Pre-send check">
             {preflight}
           </Card>
         )}
@@ -362,13 +361,13 @@ export function ReportsPage() {
 
       {asking && (
         <Modal
-          title={asking === 'retry' ? `ส่ง ${plan.name} อีกครั้ง?` : `ส่ง ${plan.name} ถึง ${sel.customer.name}?`}
-          subtitle={`${sel.periodText} · ${to.length} ที่อยู่`}
+          title={asking === 'retry' ? `Resend ${plan.name}?` : `Send ${plan.name} to ${sel.customer.name}?`}
+          subtitle={`${sel.periodText} · ${plural(to.length, 'address', 'addresses')}`}
           onClose={() => setAsking(null)}
           footer={
             <>
               <Button variant="ghost" onClick={() => setAsking(null)}>
-                ยกเลิก
+                Cancel
               </Button>
               <Button
                 onClick={() => {
@@ -378,7 +377,7 @@ export function ReportsPage() {
                 }}
               >
                 <Send {...ICON_SM} />
-                {asking === 'retry' ? 'ส่งอีกครั้ง' : 'ส่งรายงาน'}
+                {asking === 'retry' ? 'Resend' : 'Send report'}
               </Button>
             </>
           }
@@ -391,8 +390,8 @@ export function ReportsPage() {
             ))}
           </ul>
           <p className="font-mono text-[13px] leading-5 break-all text-ink-2">{file}</p>
-          <p className="text-sm leading-[22px]">ส่งแล้วเรียกคืนไม่ได้ และฉบับนี้จะแก้ไม่ได้อีก</p>
-          {asking === 'retry' && sel.issue.failed && <p className={NOTE}>ครั้งก่อนไม่สำเร็จ: {sel.issue.failed.detail}</p>}
+          <p className="text-sm leading-[22px]">Once sent, it cannot be recalled and this edition can no longer be edited.</p>
+          {asking === 'retry' && sel.issue.failed && <p className={NOTE}>Last attempt failed: {sel.issue.failed.detail}</p>}
         </Modal>
       )}
     </>
@@ -402,17 +401,17 @@ export function ReportsPage() {
 function Bar({ waiting, onAdd }: { waiting: number; onAdd: (() => void) | null }) {
   return (
     <PageBar
-      title="รายงาน"
+      title="Reports"
       meta={
-        <span className="ml-1 font-mono text-sm text-muted-foreground max-sm:hidden" title="ฉบับที่ต้องจัดการ">
+        <span className="ml-1 font-mono text-sm text-muted-foreground max-sm:hidden" title="Editions that need attention">
           {waiting}
         </span>
       }
     >
       {onAdd && (
-        <Button variant="outline" aria-label="เพิ่มแผนรายงาน" title="เพิ่มแผนรายงาน" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onAdd}>
+        <Button variant="outline" aria-label="Add report plan" title="Add report plan" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onAdd}>
           <Plus {...ICON} />
-          <span className="max-sm:hidden">เพิ่มแผน</span>
+          <span className="max-sm:hidden">Add plan</span>
         </Button>
       )}
     </PageBar>
@@ -425,6 +424,6 @@ function addSection(plan: ReportPlan, savePlan: (next: ReportPlan, what: string)
   const options = SECTION_ORDER.filter((id) => !listed.has(id) && sectionAllowed(id, plan.cadence, plan.format));
   return {
     options,
-    add: (id: ReportSectionId) => savePlan({ ...plan, sections: [...normalizeSections(plan.sections), { id, on: true }] }, `เพิ่ม${SECTION_CATALOGUE[id].label}ในแผน ${plan.name}`),
+    add: (id: ReportSectionId) => savePlan({ ...plan, sections: [...normalizeSections(plan.sections), { id, on: true }] }, `Added “${SECTION_CATALOGUE[id].labelEn}” to plan ${plan.name}`),
   };
 }

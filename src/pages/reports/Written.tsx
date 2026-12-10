@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { plural } from '../../lib';
 import { ICON_SM } from '../../ui';
 import type { ReportAdviceItem, ReportIntelItem } from '../../types';
 import { cn } from '@/components/lib/utils';
@@ -12,15 +13,15 @@ import { Button } from '@/components/ui/button';
 export type Kind = 'advice' | 'intel';
 
 type Item = Record<string, string>;
-const FIELDS: Record<Kind, { key: string; label: string; labelEn: string; lines: number; hint?: string }[]> = {
+const FIELDS: Record<Kind, { key: string; label: string; lines: number; hint?: string }[]> = {
   advice: [
-    { key: 'title', label: 'หัวข้อ', labelEn: 'Topic', lines: 1 },
-    { key: 'detail', label: 'สิ่งที่พบ', labelEn: 'What was seen', lines: 2 },
-    { key: 'advice', label: 'คำแนะนำ', labelEn: 'Recommendation', lines: 2 },
+    { key: 'title', label: 'Topic', lines: 1 },
+    { key: 'detail', label: 'What was seen', lines: 2 },
+    { key: 'advice', label: 'Recommendation', lines: 2 },
   ],
   intel: [
-    { key: 'finding', label: 'สิ่งที่พบ', labelEn: 'Finding', lines: 2 },
-    { key: 'status', label: 'การดำเนินการ', labelEn: 'Action taken', lines: 1 },
+    { key: 'finding', label: 'Finding', lines: 2 },
+    { key: 'status', label: 'Action taken', lines: 1 },
   ],
 };
 const BLANK: Record<Kind, Item> = { advice: { title: '', detail: '', advice: '' }, intel: { finding: '', status: '' } };
@@ -38,7 +39,6 @@ export function Written({
   draftKey,
   items,
   previous,
-  language,
   onSave,
   onClose,
 }: {
@@ -47,7 +47,6 @@ export function Written({
   items: (ReportAdviceItem | ReportIntelItem)[];
   /* The previous edition's recommendations, when there are any to start from. */
   previous: ReportAdviceItem[] | null;
-  language: 'th' | 'en';
   onSave: (items: Item[]) => void;
   onClose: () => void;
 }) {
@@ -60,14 +59,13 @@ export function Written({
   };
   const set = (i: number, key: string, value: string) => put(list.map((x, j) => (i === j ? { ...x, [key]: value } : x)));
   const filled = list.filter((x) => fields.some((f) => (x[f.key] ?? '').trim()));
-  const en = language === 'en';
 
   return (
-    <section className={cn('mt-4 border-t pt-4', 'border-[color:var(--line-2)]')} aria-label={en ? 'Write this section' : 'เขียนส่วนนี้'}>
+    <section className={cn('mt-4 border-t pt-4', 'border-[color:var(--line-2)]')} aria-label="Write this section">
       <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="text-[12.5px] leading-5 font-semibold text-[color:var(--text)]">{en ? 'Write this section' : 'เขียนส่วนนี้'}</h3>
+        <h3 className="text-[12.5px] leading-5 font-semibold text-[color:var(--text)]">Write this section</h3>
         <p className="min-w-0 flex-1 text-[11px] leading-4 text-[color:var(--text-3)]">
-          {en ? 'Only what you write here goes to the customer. Nothing is filled in for you.' : 'เฉพาะข้อความที่เขียนที่นี่จะไปถึงลูกค้า ระบบไม่เติมข้อความแทน'}
+          Only what you write here goes to the customer. Nothing is filled in for you.
         </p>
         {previous && previous.length > 0 && (
           <Button
@@ -76,7 +74,7 @@ export function Written({
             className="border-[color:var(--line-2)] bg-transparent text-[color:var(--text)] hover:bg-[var(--surface-2)] hover:text-[color:var(--text)] pointer-coarse:min-h-11"
             onClick={() => put(previous.map((x) => ({ ...x }) as unknown as Item))}
           >
-            {en ? 'Start from the last issue' : 'เริ่มจากฉบับก่อน'}
+            Start from last edition
           </Button>
         )}
       </header>
@@ -88,7 +86,7 @@ export function Written({
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               {fields.map((f, fi) => (
                 <label key={f.key} className="flex flex-col gap-1">
-                  <span className="text-[10.5px] leading-4 text-[color:var(--text-3)]">{en ? f.labelEn : f.label}</span>
+                  <span className="text-[10.5px] leading-4 text-[color:var(--text-3)]">{f.label}</span>
                   {f.lines > 1 ? (
                     <textarea
                       autoFocus={i === 0 && fi === 0}
@@ -111,7 +109,7 @@ export function Written({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`${en ? 'Remove item' : 'ลบข้อ'} ${i + 1}`}
+              aria-label={`Delete item ${i + 1}`}
               className="mt-5 flex-none text-[color:var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[color:var(--text)] pointer-coarse:size-11"
               onClick={() => put(list.length > 1 ? list.filter((_, j) => j !== i) : [{ ...BLANK[kind] }])}
             >
@@ -129,10 +127,10 @@ export function Written({
           onClick={() => put([...list, { ...BLANK[kind] }])}
         >
           <Plus {...ICON_SM} />
-          {en ? 'Add an item' : 'เพิ่มข้อ'}
+          Add item
         </Button>
         <span className="mr-auto font-mono text-[11px] text-[color:var(--text-3)]">
-          {filled.length} {en ? 'items' : 'ข้อ'}
+          {plural(filled.length, 'item')}
         </span>
         <Button
           variant="ghost"
@@ -143,7 +141,7 @@ export function Written({
             onClose();
           }}
         >
-          {en ? 'Cancel' : 'ยกเลิก'}
+          Cancel
         </Button>
         <Button
           size="sm"
@@ -154,7 +152,7 @@ export function Written({
             onSave(filled.map((x) => Object.fromEntries(fields.map((f) => [f.key, (x[f.key] ?? '').trim()]))));
           }}
         >
-          {en ? 'Save' : 'บันทึก'}
+          Save
         </Button>
       </div>
     </section>

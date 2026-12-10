@@ -47,25 +47,25 @@ export const STATE_TONE: Record<ReportIssueState, Tone> = {
 
 /* What the state means for the person reading the strip, in one short line. */
 export const STATE_WHY: Record<ReportIssueState, string> = {
-  sent: 'ส่งถึงลูกค้าแล้ว',
-  failed: 'เมลไม่ถึงลูกค้า ต้องส่งอีกครั้ง',
-  blocked: 'ดึงข้อมูลบางส่วนไม่ได้ จึงยังสร้างไม่ครบ',
-  input: 'ต้องเขียนข้อสังเกตและคำแนะนำก่อนส่ง',
-  review: 'ข้อมูลครบแล้ว รอคนตรวจและกดส่ง',
+  sent: 'Sent to the customer.',
+  failed: 'Not delivered. Resend it.',
+  blocked: 'Some data is missing, so the report is incomplete.',
+  input: 'Write the observations and recommendations before sending.',
+  review: 'All data is in. Review it and send.',
 };
 
 /* How a section ends up in this edition, in the outline's words. */
 export const USE_LABEL: Record<ReportSectionUse, string> = {
-  in: 'อยู่ในฉบับนี้',
-  off: 'ปิดในแผน',
-  skipped: 'ข้ามในฉบับนี้',
-  empty: 'ยังไม่ได้เขียน',
-  blocked: 'สร้างไม่ได้',
+  in: 'In this edition',
+  off: 'Off in plan',
+  skipped: 'Skipped in this edition',
+  empty: 'Not written yet',
+  blocked: 'Cannot build',
 };
 
 export interface OutlineRow extends ReportSection {
-  /* The Thai name, whatever language the document is in: the desk around the document stays Thai. */
-  thaiLabel: string;
+  /* The English name, whatever language the document is in: the desk around the document is in English. */
+  uiLabel: string;
   fixed: boolean;
   required: boolean;
   /* Off because the plan turned it off, rather than because this cadence or format never prints it. */
@@ -84,7 +84,7 @@ export function outlineRows(e: Edition): OutlineRow[] {
     const mine = content.checks.filter((c) => c.sectionId === s.id);
     return {
       ...s,
-      thaiLabel: def.label,
+      uiLabel: def.labelEn,
       fixed: def.fixed,
       required: def.required,
       offInPlan: s.use === 'off' && sectionAllowed(s.id, e.plan.cadence, e.plan.format),
@@ -114,7 +114,7 @@ export function buildEditions(plans: ReportPlan[], issues: ReportIssue[], custom
       checks: content?.checks ?? [],
       dueAt: issueDueAt(plan, issue),
       overdue: issueOverdue(plan, issue, now),
-      periodText: periodLabel(plan.cadence, issue.periodStart, 'th'),
+      periodText: periodLabel(plan.cadence, issue.periodStart, 'en'),
       waiting: !issue.sent && issue.periodEnd <= now,
     });
   }
@@ -131,17 +131,17 @@ export function withContent(e: Edition, ctx: ReportCtx, now: number): Edition {
 /* The order the desk hands them over: late first, then by the time each is due. */
 export const byUrgency = (a: Edition, z: Edition) => Number(a.overdue !== true) - Number(z.overdue !== true) || a.dueAt - z.dueAt || a.customer.name.localeCompare(z.customer.name);
 
-/* "เลยกำหนด 2 ชม." or "ส่งภายใน 10 ธ.ค. 69 10:00". */
+/* "Overdue by 2 h" or "Due 10 Dec 2026 10:00". */
 export const dueText = (e: Edition, now: number) =>
-  e.issue.sent ? `ส่งเมื่อ ${fmtDateTime(e.issue.sent.at)}` : e.overdue ? `เลยกำหนด ${fmtAge(now - e.dueAt)}` : `กำหนดส่ง ${fmtDateTime(e.dueAt)}`;
+  e.issue.sent ? `Sent ${fmtDateTime(e.issue.sent.at)}` : e.overdue ? `Overdue by ${fmtAge(now - e.dueAt)}` : `Due ${fmtDateTime(e.dueAt)}`;
 
 /* A time today reads as a clock; an older one carries its date. */
 export const stamp = (at: number, now: number) => (new Date(at).toDateString() === new Date(now).toDateString() ? fmtTime(at) : `${fmtDate(at)} ${fmtTime(at)}`);
 
 export const CHECK_GROUPS = [
-  { level: 'block' as const, title: 'ต้องแก้ก่อนส่ง', empty: 'ไม่มีอะไรขัดการส่ง' },
-  { level: 'warn' as const, title: 'ตัวเลขอาจเปลี่ยน', empty: '' },
-  { level: 'info' as const, title: 'รายงานระบุไว้แล้ว', empty: '' },
+  { level: 'block' as const, title: 'Fix before sending', empty: 'Nothing blocks sending' },
+  { level: 'warn' as const, title: 'Figures may change', empty: '' },
+  { level: 'info' as const, title: 'Stated in the report', empty: '' },
 ];
 
 /* The desk has three columns on a wide screen, two at 1024 and one on a phone, so the layout is decided here once

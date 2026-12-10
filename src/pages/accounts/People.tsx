@@ -8,18 +8,18 @@ import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/compon
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { ACCOUNT_STATE_LABEL, accessLabel, accessProblem, accountState, AUTH_EVENT_LABEL, authEventTone, canManageAccounts, DORMANT_DAYS, isDormant, KEYCLOAK_ACCOUNT_URL, placeOf, ROLE_SIDE_LABEL, type AccountState } from '../../accounts';
-import { fmtAge, fmtDateTime, fmtTime, hasOpenLayer, isTyping, lettersOff, replaceRoute, useMemory, useNow } from '../../lib';
+import { fmtAge, fmtDateTime, fmtTime, hasOpenLayer, isTyping, lettersOff, plural, replaceRoute, useMemory, useNow } from '../../lib';
 import { useStore, type Done } from '../../store';
 import { EmptyState, Field, Keycap, Modal, MultiMenu, ON, Sheet } from '../../ui';
 import type { Account, AccountRole, AccountSession, RoleSide } from '../../types';
 import { ago, CustomerPicker, customerNames, Fact, fmtCountdown, fmtWhen, LINK, NOTE, PersonCell, Refusal, roleOf, Section, StateTag, TOUCH } from './shared';
 
 type Band = 'todo' | RoleSide;
-const BAND_LABEL: Record<Band, string> = { todo: 'ต้องจัดการ', soc: ROLE_SIDE_LABEL.soc, customer: ROLE_SIDE_LABEL.customer };
+const BAND_LABEL: Record<Band, string> = { todo: 'Needs attention', soc: ROLE_SIDE_LABEL.soc, customer: ROLE_SIDE_LABEL.customer };
 const needsHand = (s: AccountState) => s === 'locked' || s === 'invite-expired';
 type StateFilter = AccountState | 'dormant';
 const STATE_FILTERS: StateFilter[] = ['locked', 'invite-expired', 'invited', 'setup-2fa', 'active', 'dormant', 'suspended'];
-const DORMANT_LABEL = `ไม่ได้เข้าเกิน ${DORMANT_DAYS} วัน`;
+const DORMANT_LABEL = `Not signed in for ${DORMANT_DAYS}+ days`;
 
 export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInvite }: { pick?: string; canEdit: boolean; onShowLog: (accountId: string) => void; onShowRole: (roleId: string) => void; invite: boolean; setInvite: (open: boolean) => void }) {
   const { accounts, roles, customers } = useStore();
@@ -91,25 +91,25 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
 
   return (
     <div className={cn('grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] max-xl:grid-cols-[minmax(0,1fr)_380px] max-md:block max-md:overflow-auto', phoneDetail && 'has-detail')}>
-      <section className="flex min-h-0 min-w-0 flex-col border-r max-md:border-r-0 max-md:in-[.has-detail]:hidden" aria-label="รายชื่อผู้ใช้">
+      <section className="flex min-h-0 min-w-0 flex-col border-r max-md:border-r-0 max-md:in-[.has-detail]:hidden" aria-label="User list">
         <div className="flex flex-none flex-wrap items-center gap-2 border-b px-4 py-2" role="search">
           <label className="sr-only" htmlFor="people-text">
-            ค้นหาชื่อ อีเมล บทบาท หรือลูกค้า
+            Search name, email, role or customer
           </label>
           <InputGroup className={cn('h-8 w-64 max-md:w-full', TOUCH)}>
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
-            <InputGroupInput id="people-text" placeholder="ค้นหาชื่อ อีเมล บทบาท ลูกค้า" value={text} onChange={(e) => setText(e.target.value)} />
+            <InputGroupInput id="people-text" placeholder="Name, email, role, customer" value={text} onChange={(e) => setText(e.target.value)} />
           </InputGroup>
-          <Button variant="outline" size="sm" className={cn(TOUCH, todoOnly && ON)} aria-pressed={todoOnly} title="บัญชีที่ล็อกอยู่ และคำเชิญที่หมดอายุ" onClick={() => setTodoOnly(!todoOnly)}>
-            ต้องจัดการ
+          <Button variant="outline" size="sm" className={cn(TOUCH, todoOnly && ON)} aria-pressed={todoOnly} title="Locked accounts and expired invites" onClick={() => setTodoOnly(!todoOnly)}>
+            Needs attention
             <span className={cn('font-mono text-xs', !todoOnly && todo > 0 && 'text-bad')} data-count="todo">
               {todo}
             </span>
           </Button>
           <MultiMenu
-            label="สถานะ"
+            label="Status"
             named
             selected={states}
             onChange={setStates}
@@ -119,9 +119,9 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
               meta: all.filter((r) => (s === 'dormant' ? r.dormant : r.state === s)).length,
             }))}
           />
-          <MultiMenu label="บทบาท" named selected={roleIds} onChange={setRoleIds} options={roles.map((r) => ({ value: r.id, label: r.name, meta: all.filter((x) => x.a.roleId === r.id).length }))} />
-          <span className="ml-auto font-mono text-xs text-muted-foreground max-xl:hidden" title="ที่แสดง จากทั้งหมด">
-            {filtered ? `${rows.length} จาก ${all.length}` : `${all.length} บัญชี`}
+          <MultiMenu label="Role" named selected={roleIds} onChange={setRoleIds} options={roles.map((r) => ({ value: r.id, label: r.name, meta: all.filter((x) => x.a.roleId === r.id).length }))} />
+          <span className="ml-auto font-mono text-xs text-muted-foreground max-xl:hidden" title="Shown of total">
+            {filtered ? `${rows.length} of ${all.length}` : plural(all.length, 'account')}
           </span>
         </div>
 
@@ -129,12 +129,12 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
           <Table containerClassName="contents">
             <TableHeader className="max-md:hidden">
               <TableRow>
-                <TableHead>ผู้ใช้</TableHead>
-                <TableHead className="@max-[880px]:hidden">อีเมล</TableHead>
-                <TableHead className="@max-[520px]:hidden">บทบาท</TableHead>
-                <TableHead className="@max-[700px]:hidden">ลูกค้าที่เห็น</TableHead>
-                <TableHead>สถานะ</TableHead>
-                <TableHead className="@max-[600px]:hidden">เข้าสู่ระบบล่าสุด</TableHead>
+                <TableHead>User</TableHead>
+                <TableHead className="@max-[880px]:hidden">Email</TableHead>
+                <TableHead className="@max-[520px]:hidden">Role</TableHead>
+                <TableHead className="@max-[700px]:hidden">Customer access</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="@max-[600px]:hidden">Last sign-in</TableHead>
                 <TableHead className="@max-[940px]:hidden">2FA</TableHead>
               </TableRow>
             </TableHeader>
@@ -190,7 +190,7 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
                       <TableCell className="whitespace-nowrap @max-[600px]:hidden">
                         <LastSignIn a={a} now={now} dormant={r.dormant} />
                       </TableCell>
-                      <TableCell className="text-xs whitespace-nowrap @max-[940px]:hidden">{a.twoFactorSince ? <span className="text-ink-2">ตั้งแล้ว</span> : <span className={a.status === 'active' ? 'text-warn' : 'text-muted-foreground'}>ยังไม่ได้ตั้ง</span>}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap @max-[940px]:hidden">{a.twoFactorSince ? <span className="text-ink-2">Set</span> : <span className={a.status === 'active' ? 'text-warn' : 'text-muted-foreground'}>Not set</span>}</TableCell>
                     </TableRow>
                   </Fragment>
                 );
@@ -198,9 +198,9 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
             </TableBody>
           </Table>
           {ordered.length === 0 && (
-            <EmptyState title="ไม่พบผู้ใช้ที่ตรงกับตัวกรอง">
+            <EmptyState title="No users match the filters">
               <Button variant="link" size="inline" onClick={clear}>
-                ล้างตัวกรอง
+                Clear filters
               </Button>
             </EmptyState>
           )}
@@ -208,17 +208,17 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
         <footer className="queue-foot max-md:hidden">
           <span>
             <Keycap>J</Keycap>
-            <Keycap>K</Keycap> เลื่อน
+            <Keycap>K</Keycap> Move
           </span>
-          <span className="ml-auto">ผู้ที่ออกจากทีมถูกระงับ ไม่ลบ ชื่อในเคสและบันทึกเดิมจึงยังอ่านได้</span>
+          <span className="ml-auto">People who leave are suspended, not deleted, so their names on old incidents and logs still read.</span>
         </footer>
       </section>
 
-      <section className="flex min-h-0 min-w-0 flex-col max-md:hidden max-md:in-[.has-detail]:flex" aria-label="รายละเอียดผู้ใช้">
+      <section className="flex min-h-0 min-w-0 flex-col max-md:hidden max-md:in-[.has-detail]:flex" aria-label="User details">
         {current ? (
           <PersonInspector key={current.a.id} a={current.a} state={current.state} role={current.role} dormant={current.dormant} canEdit={canEdit} onBack={() => setPhoneDetail(false)} onShowLog={() => onShowLog(current.a.id)} onShowRole={() => onShowRole(current.a.roleId)} />
         ) : (
-          <EmptyState title="เลือกผู้ใช้จากรายชื่อ" />
+          <EmptyState title="Select a user from the list" />
         )}
       </section>
 
@@ -238,7 +238,7 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
 
 /* Never signed in is said in words, never shown as an empty date. */
 function LastSignIn({ a, now, dormant }: { a: Account; now: number; dormant: boolean }) {
-  if (!a.lastSignIn) return <span className="text-xs text-muted-foreground">ยังไม่เคยเข้า</span>;
+  if (!a.lastSignIn) return <span className="text-xs text-muted-foreground">Never signed in</span>;
   if (dormant)
     return (
       <span className="text-xs text-warn" title={`${fmtDateTime(a.lastSignIn.at)} · ${DORMANT_LABEL}`}>
@@ -283,22 +283,22 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
     if (state === 'locked') {
       const place = lockEvent ? placeOf(lockEvent.ip) : null;
       return (
-        <Banner tone="bad" icon={<Lock />} title={`Keycloak ล็อกไว้ถึง ${fmtTime(a.lockedUntil ?? now)} อีก ${fmtCountdown((a.lockedUntil ?? now) - now)}`}>
+        <Banner tone="bad" icon={<Lock />} title={`Keycloak locked this account until ${fmtTime(a.lockedUntil ?? now)}, ${fmtCountdown((a.lockedUntil ?? now) - now)} left`}>
           <p>
-            {lockEvent?.detail ?? `รหัสผิด ${a.failedSignIns} ครั้งติดกัน`}
+            {lockEvent?.detail ?? `${plural(a.failedSignIns, 'wrong attempt')} in a row`}
             {lockEvent && place && (
               <>
                 {' '}
-                จาก <span className="font-mono">{lockEvent.ip}</span> ({place.label})
+                from <span className="font-mono">{lockEvent.ip}</span> ({place.label})
               </>
             )}
           </p>
-          {place && !place.known && <p className="text-foreground">ไม่ใช่เครือข่ายของ SOC หรือของลูกค้า อาจมีคนเดารหัส ถาม {a.short} ก่อนปลดล็อก และให้เปลี่ยนรหัสผ่านถ้าไม่ใช่เขา</p>}
+          {place && !place.known && <p className="text-foreground">Not a SOC or customer network, so someone may be guessing the password. Ask {a.short} before unlocking, and have them change the password if it was not them.</p>}
           {canEdit && (
             <BannerActions>
               <Button variant={main} className={TOUCH} onClick={() => run(store.unlockAccount(a.id))}>
                 <LockOpen />
-                ปลดล็อก
+                Unlock
               </Button>
             </BannerActions>
           )}
@@ -309,20 +309,20 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
       const expired = state === 'invite-expired';
       const inv = a.invite;
       return (
-        <Banner tone={expired ? 'warn' : 'quiet'} icon={expired ? <TriangleAlert /> : <Send />} title={expired ? 'คำเชิญหมดอายุ ยังไม่ได้ตั้งรหัสผ่าน' : `รอตอบรับคำเชิญ ลิงก์ใช้ได้อีก ${fmtAge((inv?.expiresAt ?? now) - now)}`}>
+        <Banner tone={expired ? 'warn' : 'quiet'} icon={expired ? <TriangleAlert /> : <Send />} title={expired ? 'Invite expired before a password was set' : `Invite pending, link valid for another ${fmtAge((inv?.expiresAt ?? now) - now)}`}>
           {inv && (
             <p>
-              {inv.by} ส่งเมื่อ <span className="font-mono">{fmtDateTime(inv.sentAt)}</span> {expired ? 'หมดอายุไปเมื่อ' : 'หมดอายุ'} <span className="font-mono">{fmtDateTime(inv.expiresAt)}</span>
+              Sent by {inv.by} <span className="font-mono">{fmtDateTime(inv.sentAt)}</span> · {expired ? 'expired' : 'expires'} <span className="font-mono">{fmtDateTime(inv.expiresAt)}</span>
             </p>
           )}
           {canEdit && (
             <BannerActions>
               <Button variant={expired ? main : 'outline'} className={TOUCH} onClick={() => run(store.resendInvite(a.id))}>
                 <MailPlus />
-                ส่งคำเชิญอีกครั้ง
+                Resend invite
               </Button>
               <Button variant="ghost" className={cn('text-ink-2', TOUCH)} onClick={() => run(store.cancelInvite(a.id))}>
-                ยกเลิกคำเชิญ
+                Cancel invite
               </Button>
             </BannerActions>
           )}
@@ -331,14 +331,14 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
     }
     if (state === 'suspended') {
       return (
-        <Banner tone="quiet" icon={<Ban />} title={`ระงับโดย ${a.suspended?.by ?? 'ผู้ดูแล'} เมื่อ ${a.suspended ? fmtDateTime(a.suspended.at) : ''}`}>
+        <Banner tone="quiet" icon={<Ban />} title={`Suspended by ${a.suspended?.by ?? 'an admin'} on ${a.suspended ? fmtDateTime(a.suspended.at) : ''}`}>
           {a.suspended?.note && <p className="text-foreground">{a.suspended.note}</p>}
-          <p>เข้าสู่ระบบไม่ได้ ชื่อในเคสและบันทึกเดิมยังอยู่ครบ</p>
+          <p>Cannot sign in. Their name on old incidents and logs stays.</p>
           {canEdit && (
             <BannerActions>
               <Button variant={main} className={TOUCH} onClick={() => run(store.restoreAccount(a.id))}>
                 <RotateCcw />
-                เปิดใช้อีกครั้ง
+                Reactivate
               </Button>
             </BannerActions>
           )}
@@ -348,22 +348,22 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
     if (state === 'setup-2fa') {
       const reset = events.find((e) => e.kind === 'two-factor-reset');
       return (
-        <Banner tone="warn" icon={<KeyRound />} title="รอตั้ง 2FA ใหม่ตอนเข้าสู่ระบบครั้งถัดไป">
+        <Banner tone="warn" icon={<KeyRound />} title="Must set up 2FA again at next sign-in">
           {reset ? (
             <p>
-              {reset.actor} รีเซ็ตเมื่อ <span className="font-mono">{fmtDateTime(reset.at)}</span>
-              {reset.detail && <> ยืนยันตัวตนโดย: {reset.detail}</>}
+              Reset by {reset.actor} <span className="font-mono">{fmtDateTime(reset.at)}</span>
+              {reset.detail && <> · Identity confirmed by: {reset.detail}</>}
             </p>
           ) : (
-            <p>ยังไม่ได้ตั้งแอป authenticator</p>
+            <p>No authenticator app set up yet.</p>
           )}
         </Banner>
       );
     }
     if (dormant && a.lastSignIn) {
       return (
-        <Banner tone="quiet" icon={<Clock />} title={`ไม่ได้เข้าสู่ระบบ ${fmtAge(now - a.lastSignIn.at)}`}>
-          <p>บัญชีที่ไม่มีใครใช้เกิน {DORMANT_DAYS} วันควรถูกระงับ หรือเก็บไว้โดยตั้งใจ</p>
+        <Banner tone="quiet" icon={<Clock />} title={`Not signed in for ${fmtAge(now - a.lastSignIn.at)}`}>
+          <p>An account unused for over {DORMANT_DAYS} days should be suspended, or kept on purpose.</p>
         </Banner>
       );
     }
@@ -374,7 +374,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={onBack}>
         <ArrowLeft />
-        กลับไปรายชื่อ
+        Back to list
       </Button>
       <header className="flex flex-none items-start gap-3 border-b px-4 py-3">
         <span className="grid size-10 flex-none place-items-center rounded-full bg-brand-wash text-base font-medium text-brand" aria-hidden="true">
@@ -383,7 +383,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
         <div className="grid min-w-0 flex-1 gap-0.5">
           <h2 className="text-base leading-6 font-medium">
             {a.name}
-            {self && <span className="ml-2 text-xs font-normal text-muted-foreground">คุณ</span>}
+            {self && <span className="ml-2 text-xs font-normal text-muted-foreground">You</span>}
           </h2>
           <p className="truncate font-mono text-xs leading-[18px] text-ink-2" title={a.email}>
             {a.email}
@@ -404,10 +404,10 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
         )}
 
         <Section
-          title="สิทธิ์"
+          title="Permissions"
           aside={
             <button type="button" className={LINK} onClick={onShowRole}>
-              ดูว่าบทบาทนี้ทำอะไรได้
+              See what this role can do
             </button>
           }
         >
@@ -415,18 +415,18 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
             <AccessForm key={`${a.roleId}|${JSON.stringify(a.customers)}`} a={a} onDirty={setDirty} onSave={(patch) => run(store.updateAccount(a.id, patch))} />
           ) : (
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
-              <Fact label="บทบาท">{role?.name ?? a.roleId}</Fact>
-              <Fact label="ลูกค้าที่เห็น">{customerNames(a.customers, customers)}</Fact>
+              <Fact label="Role">{role?.name ?? a.roleId}</Fact>
+              <Fact label="Customer access">{customerNames(a.customers, customers)}</Fact>
             </dl>
           )}
         </Section>
 
         <Section
-          title="อุปกรณ์ที่เข้าสู่ระบบอยู่"
+          title="Signed-in devices"
           aside={
             canEdit && !self && mine.length > 1 ? (
               <button type="button" className={LINK} onClick={() => setAsk({ kind: 'sessions' })}>
-                ให้ออกทุกอุปกรณ์
+                Sign out of all devices
               </button>
             ) : (
               <span className="font-mono">{mine.length}</span>
@@ -434,7 +434,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
           }
         >
           {mine.length === 0 ? (
-            <p className={NOTE}>{state === 'active' ? 'ตอนนี้ไม่ได้เข้าสู่ระบบ' : 'ไม่มี'}</p>
+            <p className={NOTE}>{state === 'active' ? 'Not signed in right now.' : 'None.'}</p>
           ) : (
             <ul className="grid gap-2">
               {mine.map((s) => (
@@ -445,16 +445,16 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                       <span className="font-mono">{s.ip}</span> · <span className={cn(!placeOf(s.ip).known && 'text-warn')}>{placeOf(s.ip).label}</span>
                     </span>
                     <span className="truncate">
-                      เข้า <span className="font-mono">{fmtWhen(s.startedAt, now)}</span> · ใช้ล่าสุด {now - s.lastSeenAt < 60_000 ? 'เมื่อครู่' : ago(s.lastSeenAt, now)}
+                      Signed in <span className="font-mono">{fmtWhen(s.startedAt, now)}</span> · last active {now - s.lastSeenAt < 60_000 ? 'just now' : ago(s.lastSeenAt, now)}
                     </span>
                   </div>
                   {s.id === sessionId ? (
-                    <span className="flex-none text-xs text-muted-foreground">เครื่องนี้</span>
+                    <span className="flex-none text-xs text-muted-foreground">This device</span>
                   ) : (
                     canEdit && (
                       <Button variant="outline" size="sm" className={cn('flex-none', TOUCH)} onClick={() => setAsk({ kind: 'session', s })}>
                         <LogOut />
-                        ให้ออก
+                        Sign out
                       </Button>
                     )
                   )}
@@ -464,9 +464,9 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
           )}
         </Section>
 
-        <Section title="การเข้าสู่ระบบ">
+        <Section title="Sign-in">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
-            <Fact label="เข้าสู่ระบบล่าสุด">
+            <Fact label="Last sign-in">
               {a.lastSignIn ? (
                 <>
                   <span className="font-mono">{fmtDateTime(a.lastSignIn.at)}</span>
@@ -475,12 +475,12 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                   </span>
                 </>
               ) : (
-                <span className="text-muted-foreground">ยังไม่เคยเข้าสู่ระบบ</span>
+                <span className="text-muted-foreground">Never signed in</span>
               )}
             </Fact>
-            <Fact label="การยืนยันสองขั้น">{a.twoFactorSince ? <>ตั้งเมื่อ <span className="font-mono">{fmtDateTime(a.twoFactorSince)}</span></> : <span className={a.status === 'active' ? 'text-warn' : 'text-muted-foreground'}>ยังไม่ได้ตั้ง</span>}</Fact>
-            <Fact label="รหัสผ่าน">{a.passwordChangedAt ? <>เปลี่ยนล่าสุด {ago(a.passwordChangedAt, now)}</> : <span className="text-muted-foreground">ยังไม่ได้ตั้ง</span>}</Fact>
-            <Fact label="เพิ่มเมื่อ">
+            <Fact label="2FA">{a.twoFactorSince ? <>Set <span className="font-mono">{fmtDateTime(a.twoFactorSince)}</span></> : <span className={a.status === 'active' ? 'text-warn' : 'text-muted-foreground'}>Not set</span>}</Fact>
+            <Fact label="Password">{a.passwordChangedAt ? <>Changed {ago(a.passwordChangedAt, now)}</> : <span className="text-muted-foreground">Not set</span>}</Fact>
+            <Fact label="Added">
               <span className="font-mono">{fmtDateTime(a.createdAt)}</span> · {a.createdBy}
             </Fact>
           </dl>
@@ -488,10 +488,10 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
             <div className="mt-3 grid gap-2">
               {suspending ? (
                 <NoteForm
-                  label={`เหตุผลที่ระงับ ${a.short}`}
-                  placeholder="เช่น ลาออก หรือพักงานถึงสิ้นเดือน"
-                  hint={`${mine.length ? `อุปกรณ์ ${mine.length} เครื่องจะถูกให้ออกทันที ` : ''}ชื่อในเคสและบันทึกเดิมยังอยู่ เปิดใช้อีกครั้งได้ทุกเมื่อ`}
-                  submit="ระงับบัญชี"
+                  label={`Why suspend ${a.short}`}
+                  placeholder="e.g. Resigned, or on leave until month end"
+                  hint={`${mine.length ? `${plural(mine.length, 'device')} will be signed out now. ` : ''}Their name on old incidents and logs stays. You can reactivate the account anytime.`}
+                  submit="Suspend account"
                   onCancel={() => setSuspending(false)}
                   onSubmit={(note) => run(store.suspendAccount(a.id, note)) && setSuspending(false)}
                 />
@@ -500,41 +500,41 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                   {a.twoFactorSince && (
                     <Button variant="outline" size="sm" className={TOUCH} onClick={() => setAsk({ kind: '2fa' })}>
                       <ShieldCheck />
-                      รีเซ็ต 2FA…
+                      Reset 2FA…
                     </Button>
                   )}
                   <Button variant="outline" size="sm" className={TOUCH} onClick={() => setSuspending(true)}>
                     <UserRoundX />
-                    ระงับบัญชี…
+                    Suspend account…
                   </Button>
                 </div>
               )}
-              <p className={NOTE}>ไม่มีใครตั้งรหัสผ่านแทนกันได้ ถ้า {a.short} ลืมรหัสผ่าน ให้ใช้ “ลืมรหัสผ่าน” ที่หน้าเข้าสู่ระบบของ Keycloak</p>
+              <p className={NOTE}>Nobody can set a password for someone else. If {a.short} forgets theirs, use “Forgot password” on the Keycloak sign-in page.</p>
             </div>
           )}
           {self && (
             <p className={cn(NOTE, 'mt-3')}>
-              นี่คือบัญชีของคุณ รหัสผ่าน 2FA และอุปกรณ์ของตัวเองจัดการที่{' '}
+              This is your account. Manage your own password, 2FA and devices on the{' '}
               <a className={LINK} href={KEYCLOAK_ACCOUNT_URL} target="_blank" rel="noreferrer">
-                หน้าบัญชีของ Keycloak
-              </a>{' '}
-              ระงับหรือรีเซ็ต 2FA ของตัวเองที่นี่ไม่ได้
+                Keycloak account page
+              </a>
+              . You cannot suspend yourself or reset your own 2FA here.
             </p>
           )}
         </Section>
 
         <Section
-          title="บันทึกล่าสุด"
+          title="Recent activity"
           aside={
             events.length > 0 && (
               <button type="button" className={LINK} onClick={onShowLog}>
-                ดูทั้งหมด {events.length}
+                View all {events.length}
               </button>
             )
           }
         >
           {events.length === 0 ? (
-            <p className={NOTE}>ยังไม่มีเหตุการณ์</p>
+            <p className={NOTE}>No events yet.</p>
           ) : (
             <ul className="grid">
               {events.slice(0, 6).map((e) => {
@@ -544,7 +544,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                     <span className="font-mono text-xs leading-5 text-muted-foreground">{fmtWhen(e.at, now)}</span>
                     <span className="min-w-0">
                       <span className={cn(tone === 'bad' ? 'font-medium text-bad' : tone === 'warn' ? 'text-warn' : 'text-foreground')}>{AUTH_EVENT_LABEL[e.kind]}</span>
-                      {e.actor !== a.short && <span className="text-muted-foreground"> · โดย {e.actor}</span>}
+                      {e.actor !== a.short && <span className="text-muted-foreground"> · by {e.actor}</span>}
                       <span className="block truncate text-xs leading-[18px] text-muted-foreground" title={e.detail}>
                         {e.detail ? `${e.detail} · ` : ''}
                         {placeOf(e.ip).label}
@@ -575,13 +575,13 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
       )}
       {(ask?.kind === 'session' || ask?.kind === 'sessions') && (
         <Modal
-          title={ask.kind === 'session' ? `ให้ ${a.short} ออกจากระบบบนเครื่องนี้?` : `ให้ ${a.short} ออกจากระบบทุกอุปกรณ์?`}
-          subtitle={ask.kind === 'session' ? `${ask.s.device} · ${ask.s.ip} · ${placeOf(ask.s.ip).label}` : `${mine.length} อุปกรณ์`}
+          title={ask.kind === 'session' ? `Sign ${a.short} out of this device?` : `Sign ${a.short} out of all devices?`}
+          subtitle={ask.kind === 'session' ? `${ask.s.device} · ${ask.s.ip} · ${placeOf(ask.s.ip).label}` : plural(mine.length, 'device')}
           onClose={() => setAsk(null)}
           footer={
             <>
               <Button variant="ghost" onClick={() => setAsk(null)}>
-                ยกเลิก
+                Cancel
               </Button>
               <Button
                 onClick={() => {
@@ -590,15 +590,15 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                 }}
               >
                 <LogOut />
-                ให้ออกจากระบบ
+                Sign out
               </Button>
             </>
           }
         >
           <p className="text-sm leading-[22px] text-ink-2">
-            {a.short} ต้องเข้าสู่ระบบใหม่ด้วยรหัสผ่านและรหัส 2FA สิ่งที่พิมพ์ค้างไว้และยังไม่บันทึกบนเครื่องนั้นจะหาย เลิกทำไม่ได้ ถ้าต้องการกันไม่ให้กลับเข้ามา ให้ระงับบัญชีแทน
+            {a.short} must sign in again with password and 2FA code. Unsaved typing on that device is lost. This cannot be undone. To keep them out, suspend the account instead.
           </p>
-          <p className={NOTE}>ทุกคนออกเองเมื่อไม่ได้ใช้งาน {signInPolicy.idleMinutes} นาทีอยู่แล้ว</p>
+          <p className={NOTE}>Everyone is signed out after {signInPolicy.idleMinutes} min idle anyway.</p>
         </Modal>
       )}
     </div>
@@ -641,7 +641,7 @@ function NoteForm({ label, placeholder, hint, submit, onCancel, onSubmit }: { la
       </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" className={TOUCH} onClick={onCancel}>
-          ยกเลิก
+          Cancel
         </Button>
         <Button type="submit" size="sm" className={TOUCH} disabled={!note.trim()}>
           {submit}
@@ -675,18 +675,18 @@ function AccessForm({ a, onDirty, onSave }: { a: Account; onDirty: (dirty: boole
         if (dirty && !problem) onSave({ ...(roleId !== a.roleId ? { roleId } : {}), ...(JSON.stringify(list) !== JSON.stringify(a.customers) ? { customers: list } : {}) });
       }}
     >
-      <Field label="บทบาท" hint={role?.description}>
+      <Field label="Role" hint={role?.description}>
         <NativeSelect value={roleId} wrapperClassName="w-full" className={TOUCH} onChange={(e) => pickRole(e.target.value)}>
           <RoleOptions roles={roles} allowManagers={can('accounts', 'manage')} current={a.roleId} />
         </NativeSelect>
       </Field>
-      <Field label="ลูกค้าที่เห็น">
+      <Field label="Customer access">
         <CustomerPicker side={role?.side ?? 'soc'} value={list} onChange={setList} customers={customers} idPrefix={id} />
       </Field>
       {dirty && (
         <div className="flex flex-wrap items-center gap-2">
           <p className={cn('min-w-0 flex-[1_1_160px] text-xs leading-[18px]', problem ? 'text-bad' : 'text-muted-foreground')} role={problem ? 'alert' : undefined}>
-            {problem ?? `มีผลกับคลิกถัดไปของ ${a.short} ไม่ต้องให้ออกจากระบบ`}
+            {problem ?? `Takes effect on ${a.short}’s next click, no sign-out needed.`}
           </p>
           <Button
             type="button"
@@ -698,10 +698,10 @@ function AccessForm({ a, onDirty, onSave }: { a: Account; onDirty: (dirty: boole
               setList(a.customers);
             }}
           >
-            ยกเลิก
+            Cancel
           </Button>
           <Button type="submit" size="sm" className={TOUCH} disabled={!!problem}>
-            บันทึกสิทธิ์
+            Save permissions
           </Button>
         </div>
       )}
@@ -734,31 +734,31 @@ function ResetTwoFactor({ a, sessions, onClose, onConfirm }: { a: Account; sessi
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Modal
-      title={`รีเซ็ต 2FA ของ ${a.short}?`}
+      title={`Reset 2FA for ${a.short}?`}
       subtitle={a.email}
       dirty={note.trim() !== ''}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
           <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad" disabled={!note.trim()} onClick={() => setProblem(onConfirm(note))}>
             <ShieldCheck />
-            รีเซ็ต 2FA
+            Reset 2FA
           </Button>
         </>
       }
     >
       <p className="text-sm leading-[22px] text-ink-2">
-        แอป authenticator เดิมจะใช้ไม่ได้{sessions ? ` และอุปกรณ์ ${sessions} เครื่องจะถูกให้ออกทันที` : ''} {a.short} ตั้งใหม่ตอนเข้าสู่ระบบครั้งถัดไปด้วยรหัสผ่านเดิม เลิกทำไม่ได้
+        The old authenticator app stops working{sessions ? `, and ${plural(sessions, 'device')} will be signed out now` : ''}. {a.short} sets 2FA up again at the next sign-in with the same password. This cannot be undone.
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={id} className="text-[13px] leading-5 font-medium">
-          คุณยืนยันว่าเป็น {a.short} จริงอย่างไร
+          How did you confirm this is {a.short}?
         </label>
-        <Textarea id={id} autoFocus rows={2} placeholder="เช่น โทรกลับเบอร์ในทะเบียน" value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={problem ? true : undefined} />
-        <p className={NOTE}>คำขอรีเซ็ตทางเมลหรือแชตอย่างเดียวไม่พอ ใครที่เข้าเมลของเขาได้ก็ขอได้ ข้อความนี้ลงบันทึกการเข้าสู่ระบบ</p>
+        <Textarea id={id} autoFocus rows={2} placeholder="e.g. Called back the number on file" value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={problem ? true : undefined} />
+        <p className={NOTE}>A request by email or chat alone is not enough, since anyone with access to their email could ask. This note goes into the sign-in log.</p>
         {problem && (
           <p className="text-xs leading-[18px] text-bad" role="alert">
             {problem}
@@ -798,7 +798,7 @@ function InviteSheet({ onClose, onInvited }: { onClose: () => void; onInvited: (
   };
   return (
     <Sheet
-      title="เชิญผู้ใช้"
+      title="Invite user"
       width={520}
       dirty={dirty}
       onClose={onClose}
@@ -810,33 +810,33 @@ function InviteSheet({ onClose, onInvited }: { onClose: () => void; onInvited: (
             </p>
           )}
           <Button variant="ghost" className={cn(!problem && 'ml-auto', TOUCH)} onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
           <Button className={TOUCH} onClick={submit}>
             <Send />
-            ส่งคำเชิญ
+            Send invite
           </Button>
         </>
       }
     >
       <p className="pt-3 text-[13px] leading-5 text-ink-2">
-        Keycloak ส่งลิงก์ไปที่อีเมลนี้ ใช้ได้ {signInPolicy.inviteHours} ชั่วโมง ผู้รับตั้งรหัสผ่านและ 2FA เอง คุณไม่ต้องตั้งหรือส่งรหัสผ่านให้ใคร
+        Keycloak sends a link to this email, valid for {signInPolicy.inviteHours} h. The recipient sets their own password and 2FA. You never set or send anyone a password.
       </p>
-      <Field label="ชื่อและนามสกุล">
+      <Field label="Full name">
         <Input value={name} autoFocus autoComplete="off" className={TOUCH} onChange={(e) => setName(e.target.value)} />
       </Field>
-      <Field label="อีเมล" hint="ใช้เป็นชื่อเข้าสู่ระบบ และรับลิงก์เชิญ">
+      <Field label="Email" hint="Used to sign in and to receive the invite link.">
         <Input type="email" inputMode="email" autoComplete="off" autoCapitalize="off" spellCheck={false} className={cn('font-mono', TOUCH)} value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <Field label="ตำแหน่ง" hint="ไม่บังคับ เช่น SOC L1">
+      <Field label="Job title" hint="Optional, e.g. SOC L1">
         <Input value={title} autoComplete="off" className={TOUCH} onChange={(e) => setTitle(e.target.value)} />
       </Field>
-      <Field label="บทบาท" hint={role?.description}>
+      <Field label="Role" hint={role?.description}>
         <NativeSelect value={roleId} wrapperClassName="w-full" className={TOUCH} onChange={(e) => pickRole(e.target.value)}>
           <RoleOptions roles={roles} allowManagers={can('accounts', 'manage')} />
         </NativeSelect>
       </Field>
-      <Field label="ลูกค้าที่เห็น" hint={role?.side === 'customer' ? 'พนักงานของลูกค้าเห็นเฉพาะลูกค้าที่เลือก' : undefined}>
+      <Field label="Customer access" hint={role?.side === 'customer' ? 'Customer staff see only the customers selected.' : undefined}>
         <CustomerPicker side={role?.side ?? 'soc'} value={list} onChange={setList} customers={customers} idPrefix={id} />
       </Field>
     </Sheet>

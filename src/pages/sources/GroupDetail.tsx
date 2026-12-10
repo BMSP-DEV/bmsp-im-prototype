@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Link2, Undo2 } from 'lucide-react';
 import { flowOpen } from '../../flows';
-import { fmtAge, fmtDateTime } from '../../lib';
+import { fmtAge, fmtDateTime, plural } from '../../lib';
 import { useStore } from '../../store';
 import { ICON, ICON_SM, Pill, Popover } from '../../ui';
 import type { UnmappedGroup } from '../../types';
@@ -22,24 +22,24 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={onBack}>
         <ArrowLeft {...ICON} />
-        กลับไปรายการ
+        Back to list
       </Button>
       <header className="flex flex-none flex-wrap items-start gap-x-6 gap-y-3 border-b px-4 py-3">
         <div className="min-w-0 flex-[1_1_300px]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-ink-2">
-            <Pill tone="amber">ยังไม่ได้ผูก</Pill>
-            <span>Resource group ที่ Securonix ส่งมา</span>
+            <Pill tone="amber">Unbound</Pill>
+            <span>Resource group sent by Securonix</span>
           </div>
           <h2 className="mt-1.5 font-mono text-[22px] leading-8 break-all">{g.resourceGroup}</h2>
           <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-            Tenant <span className="font-mono">{g.tenant}</span> · {suggested ? <span className="font-medium text-foreground">{suggested}</span> : 'tenant ใช้ร่วม ไม่มีลูกค้า'}
+            Tenant <span className="font-mono">{g.tenant}</span> · {suggested ? <span className="font-medium text-foreground">{suggested}</span> : 'Shared tenant, no customer'}
           </p>
         </div>
         {onBind && onDismiss && (
           <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
             <Button variant={suggested ? 'default' : 'outline'} className="pointer-coarse:min-h-11" onClick={onBind}>
               <Link2 {...ICON_SM} />
-              ผูกกับลูกค้า…
+              Bind to customer…
             </Button>
             <DismissButton primary={!suggested} onDismiss={onDismiss} />
           </div>
@@ -50,23 +50,23 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
         <section className="flex flex-col gap-3 border-b p-4">
           <Alert variant="warning">
             <AlertTriangle />
-            <AlertTitle>Securonix ส่ง group นี้มา {fmtAge(now - g.firstSeenAt)} แต่ไม่มี source ในรายการที่อยู่ใน group นี้</AlertTitle>
+            <AlertTitle>Securonix has sent this group for {fmtAge(now - g.firstSeenAt)}, but no source in the list belongs to it</AlertTitle>
             <AlertDescription>
               <p>
-                alert จาก group นี้จึงผูกกับลูกค้าไม่ได้ และไม่เปิดเคส
+                So its alerts cannot be matched to a customer and open no incident.
                 {alerts.length > 0 && (
                   <>
                     {' '}
-                    ตอนนี้รออยู่ที่{' '}
+                    Waiting in{' '}
                     <a className={LINK} href="#/flow">
-                      Flow Status <span className="font-mono">{alerts.length}</span> alert
+                      Flow status: <span className="font-mono">{alerts.length}</span> {alerts.length === 1 ? 'alert' : 'alerts'}
                     </a>
                   </>
                 )}
               </p>
               {onBind && (
                 <p className="font-medium text-foreground">
-                  {suggested ? `ถ้าเป็นของ ${suggested} ผูกโดยเพิ่ม host ที่ Securonix เห็น ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล` : 'มาจาก tenant ที่ใช้ร่วม ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล ถ้าใช่ ผูกและเลือกลูกค้าเอง'}
+                  {suggested ? `If it belongs to ${suggested}, bind it by adding the hosts Securonix sees. If it belongs to no customer, dismiss it with a reason.` : 'It comes from a shared tenant. If it belongs to no customer, dismiss it with a reason. If it does, bind it and choose the customer.'}
                 </p>
               )}
             </AlertDescription>
@@ -75,17 +75,17 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
             <Fact label="Tenant" mono>
               {g.tenant}
             </Fact>
-            <Fact label="ลูกค้าของ tenant">{suggested ?? <span className="text-muted-foreground">ไม่มี ใช้ร่วม</span>}</Fact>
-            <Fact label="เห็นครั้งแรก" mono>
+            <Fact label="Tenant customer">{suggested ?? <span className="text-muted-foreground">None, shared</span>}</Fact>
+            <Fact label="First seen" mono>
               {fmtDateTime(g.firstSeenAt)}
             </Fact>
-            <Fact label="event ใน 24 ชม.">
+            <Fact label="Events in 24 h">
               <span className="font-mono">{num(g.events24h)}</span>
             </Fact>
           </dl>
         </section>
 
-        <Section title="Host ที่ Securonix เห็นใน group นี้" aside={`${g.hosts.length} host${onBind ? ' · ผูกแล้วจะเพิ่มเป็น source ของลูกค้า' : ''}`}>
+        <Section title="Hosts Securonix sees in this group" aside={`${plural(g.hosts.length, 'host')}${onBind ? " · binding adds them as the customer's sources" : ''}`}>
           <ul className="flex flex-col gap-1">
             {g.hosts.map((h) => (
               <li key={h} className="font-mono text-[13px] leading-5">
@@ -95,7 +95,7 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
           </ul>
         </Section>
 
-        <Section title="alert ที่รออยู่ที่ Flow Status" aside={alerts.length ? 'Resource group ที่ยังไม่ได้ผูก' : undefined} flush={alerts.length > 0}>
+        <Section title="Alerts waiting in Flow status" aside={alerts.length ? 'Unbound resource groups' : undefined} flush={alerts.length > 0}>
           {alerts.length ? (
             <ul>
               {alerts.map((x) => (
@@ -110,9 +110,9 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
               ))}
             </ul>
           ) : (
-            <p className="text-[13px] leading-5 text-ink-2">ไม่มี alert ค้างจาก group นี้</p>
+            <p className="text-[13px] leading-5 text-ink-2">No pending alerts from this group.</p>
           )}
-          {alerts.length > 0 && onBind && <p className={cn(NOTE, 'border-t px-4 py-2')}>ผูกแล้ว alert ที่ค้างยังอยู่ที่ Flow Status ให้เปิดเคสหรือปล่อยไปที่นั่น alert ใหม่จะผูกกับลูกค้าเอง</p>}
+          {alerts.length > 0 && onBind && <p className={cn(NOTE, 'border-t px-4 py-2')}>After binding, pending alerts stay in Flow status to open or dismiss there. New alerts match the customer on their own.</p>}
         </Section>
       </div>
     </div>
@@ -124,22 +124,22 @@ export function DismissedDetail({ g, onBack }: { g: Dismissed; onBack: () => voi
     <div className="flex min-h-0 flex-1 flex-col">
       <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={onBack}>
         <ArrowLeft {...ICON} />
-        กลับไปรายการ
+        Back to list
       </Button>
       <header className="flex-none border-b px-4 py-3">
-        <Pill tone="gray">ไม่ใช่ของลูกค้า</Pill>
+        <Pill tone="gray">Not a customer group</Pill>
         <h2 className="mt-1.5 font-mono text-[22px] leading-8 break-all">{g.resourceGroup}</h2>
         <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
           Tenant <span className="font-mono">{g.tenant}</span>
         </p>
       </header>
-      <Section title="ปล่อยไปแล้ว">
+      <Section title="Dismissed">
         <p className="text-[13px] leading-5 text-ink-2">
-          โดย <span className="text-foreground">{g.by}</span> · <span className="font-mono">{fmtDateTime(g.at)}</span> ({agoText(fmtAge(Date.now() - g.at))})
+          By <span className="text-foreground">{g.by}</span> · <span className="font-mono">{fmtDateTime(g.at)}</span> ({agoText(fmtAge(Date.now() - g.at))})
         </p>
         <p className="mt-1 text-sm leading-[22px]">{g.note}</p>
         <p className={cn(NOTE, 'mt-2')}>
-          host ที่เห็น: <span className="font-mono">{g.hosts.join(', ')}</span>
+          Hosts seen: <span className="font-mono">{g.hosts.join(', ')}</span>
         </p>
       </Section>
     </div>
@@ -157,7 +157,7 @@ function DismissButton({ primary, onDismiss }: { primary: boolean; onDismiss: (n
       trigger={
         <Button variant={primary ? 'default' : 'outline'} className="pointer-coarse:min-h-11">
           <Undo2 {...ICON_SM} />
-          ไม่ใช่ของลูกค้า…
+          Not a customer group…
         </Button>
       }
     >
@@ -172,16 +172,16 @@ function DismissButton({ primary, onDismiss }: { primary: boolean; onDismiss: (n
           }}
         >
           <label htmlFor="src-dismiss" className="text-[13px] leading-5 font-medium text-ink-2">
-            เหตุผลที่ไม่ใช่ของลูกค้ารายใด
+            Why it belongs to no customer
           </label>
-          <Textarea id="src-dismiss" autoFocus rows={3} value={note} placeholder="เช่น syslog ทดสอบของทีม SOC" onChange={(e) => setNote(e.target.value)} />
-          <p className={NOTE}>ไม่ต้องผูก ออกจากต้องจัดการ เลิกทำได้จากแถบแจ้งผลด้านล่าง</p>
+          <Textarea id="src-dismiss" autoFocus rows={3} value={note} placeholder="e.g. SOC team test syslog" onChange={(e) => setNote(e.target.value)} />
+          <p className={NOTE}>No binding needed. It leaves Needs attention. Undo from the toast below.</p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={close}>
-              ยกเลิก
+              Cancel
             </Button>
             <Button type="submit" size="sm" disabled={!ok}>
-              ปล่อยไป
+              Dismiss
             </Button>
           </div>
         </form>

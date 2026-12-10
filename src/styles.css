@@ -804,9 +804,13 @@ html[data-shortcuts='off'] .queue-foot {
     padding-bottom: 8px;
     overflow-x: auto;
   }
+  /* Each step is as wide as its English label, so "Waiting for customer" never runs into "Closed". */
   .case .flow li {
     flex: none;
-    width: 112px;
+    min-width: 72px;
+  }
+  .case .flow button {
+    padding-right: 12px;
   }
 }
 .case-identity {
@@ -1929,6 +1933,18 @@ html[data-shortcuts='off'] .queue-foot {
 }
 .pmap-rest b {
   cursor: help;
+}
+.pmap .rw-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+.pmap .rw-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
 }
 .pmap-readout {
   flex: 1;

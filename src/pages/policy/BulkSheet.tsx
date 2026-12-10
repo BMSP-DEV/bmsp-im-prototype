@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, Trash2 } from 'lucide-react';
 import { useStore } from '../../store';
 import { nextPolicyId, policyKey, ruleFor } from '../../policies';
-import { useNow } from '../../lib';
+import { plural, useNow } from '../../lib';
 import { Field, ON, Pill, Segmented, Sheet, type Tone } from '../../ui';
 import type { Customer, PolicyRule, PolicySeen } from '../../types';
 import { cn } from '@/components/lib/utils';
@@ -26,10 +26,10 @@ type Verdict = { kind: 'new' | 'update' | 'skip' | 'invalid'; text: string; warn
 type Row = { key: number; name: string };
 
 const VERDICT: Record<Verdict['kind'], { label: string; tone: Tone }> = {
-  new: { label: 'เพิ่มใหม่', tone: 'green' },
-  update: { label: 'อัปเดตของเดิม', tone: 'blue' },
-  skip: { label: 'ข้าม', tone: 'gray' },
-  invalid: { label: 'ไม่ถูกต้อง', tone: 'red' },
+  new: { label: 'New', tone: 'green' },
+  update: { label: 'Update existing', tone: 'blue' },
+  skip: { label: 'Skip', tone: 'gray' },
+  invalid: { label: 'Invalid', tone: 'red' },
 };
 
 /* One line, one name. A paste from a spreadsheet brings its other columns along, so only the first is kept. */
@@ -47,19 +47,19 @@ function check(rows: Row[], rules: PolicyRule[], customer: Customer, seen: Polic
     const name = row.name.trim();
     const key = policyKey(name);
     const none = { warn: null, guess: null };
-    if (!name) return { kind: 'invalid', text: 'ไม่มีชื่อ ใส่ชื่อหรือเอาแถวนี้ออก', ...none };
-    if (i === 0 && HEADERS.includes(key)) return { kind: 'skip', text: 'หัวคอลัมน์ ไม่ใช่ชื่อ Policy', ...none };
-    if (name.length > MAX_NAME) return { kind: 'invalid', text: `ยาวเกิน ${MAX_NAME} ตัวอักษร น่าจะวางมาผิดคอลัมน์`, ...none };
-    if (first.has(key)) return { kind: 'skip', text: `ซ้ำกับแถวที่ ${first.get(key)! + 1}`, ...none };
+    if (!name) return { kind: 'invalid', text: 'No name. Enter one or remove this row.', ...none };
+    if (i === 0 && HEADERS.includes(key)) return { kind: 'skip', text: 'Column header, not a policy name', ...none };
+    if (name.length > MAX_NAME) return { kind: 'invalid', text: `Longer than ${MAX_NAME} characters. Probably pasted from the wrong column.`, ...none };
+    if (first.has(key)) return { kind: 'skip', text: `Duplicate of row ${first.get(key)! + 1}`, ...none };
     first.set(key, i);
     const unseen = !seenOf(seen, customer.id, name);
-    const warn = unseen ? 'ยังไม่เคยเห็นที่ลูกค้านี้ ตรวจตัวสะกด' : null;
+    const warn = unseen ? 'Not seen at this customer yet. Check the spelling.' : null;
     const guess = unseen ? nearest(name, seenNames) : null;
     const existing = ruleFor(rules, customer.id, name);
     if (!existing) return { kind: 'new', text: actionText(values.action, values.severity, customer), warn, guess };
-    const was = `${actionText(existing.action, existing.severity, customer)}${existing.active ? '' : ' (ปิดใช้งาน)'}`;
-    if (onExisting === 'skip') return { kind: 'skip', text: `มีกฎอยู่แล้ว: ${was}`, warn: null, guess: null, existing };
-    if (sameValues(valuesOf(existing), values)) return { kind: 'skip', text: 'ค่าเดิมตรงกับค่าใหม่อยู่แล้ว', warn: null, guess: null, existing };
+    const was = `${actionText(existing.action, existing.severity, customer)}${existing.active ? '' : ' (off)'}`;
+    if (onExisting === 'skip') return { kind: 'skip', text: `Already has a rule: ${was}`, warn: null, guess: null, existing };
+    if (sameValues(valuesOf(existing), values)) return { kind: 'skip', text: 'Existing settings already match', warn: null, guess: null, existing };
     return { kind: 'update', text: `${was} → ${actionText(values.action, values.severity, customer)}`, warn: null, guess: null, existing };
   });
 }
@@ -94,7 +94,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
   const toSave = count('new') + count('update');
   const invalid = count('invalid');
 
-  const inputProblem = !customer ? 'เลือกลูกค้า' : !input.length ? (source === 'paste' ? 'วางรายชื่อ หนึ่งชื่อต่อบรรทัด' : 'ติ๊กชื่อที่จะตั้งกฎ') : input.length > LIMIT ? `ครั้งละไม่เกิน ${fmtCount(LIMIT)} ชื่อ ตอนนี้มี ${fmtCount(input.length)} ชื่อ` : valuesProblem(values);
+  const inputProblem = !customer ? 'Choose a customer.' : !input.length ? (source === 'paste' ? 'Paste the names, one per line.' : 'Tick the names to set a rule for.') : input.length > LIMIT ? `Up to ${fmtCount(LIMIT)} names at a time. There are ${fmtCount(input.length)} now.` : valuesProblem(values);
   const dirty = Boolean(text.trim()) || ticked.length > 0 || rows !== null;
 
   const toCheck = () => {
@@ -123,7 +123,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
     const undo = savePolicies(out);
     const added = count('new');
     const updated = count('update');
-    toast(`${customer.name}: ${[added && `เพิ่ม ${added} กฎ`, updated && `อัปเดต ${updated} กฎ`].filter(Boolean).join(' · ')}`, undo);
+    toast(`${customer.name}: ${[added && `Added ${plural(added, 'rule')}`, updated && `Updated ${plural(updated, 'rule')}`].filter(Boolean).join(' · ')}`, undo);
     onSaved(out.map((r) => r.id));
     onClose();
   };
@@ -135,7 +135,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
 
   return (
     <Sheet
-      title={rows ? `ตรวจ ${fmtCount(rows.length)} ชื่อ` : 'เพิ่มหลายชื่อ'}
+      title={rows ? `Check ${plural(rows.length, 'name')}` : 'Add several'}
       width={rows ? 920 : 640}
       onClose={onClose}
       dirty={dirty}
@@ -144,24 +144,24 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
           <p className={cn('mr-auto min-w-0 flex-[1_1_240px] text-[13px] leading-5', rows && invalid ? 'text-bad' : 'text-ink-2')} aria-live="polite">
             {rows
               ? invalid
-                ? `ต้องแก้ ${invalid} แถวก่อน ยังไม่มีอะไรถูกบันทึก`
+                ? `Fix ${plural(invalid, 'row')} first. Nothing has been saved.`
                 : toSave
-                  ? 'บันทึกพร้อมกันทั้งชุด ถ้ามีแถวใดไม่ผ่านจะไม่บันทึกเลย'
-                  : 'ไม่มีแถวที่ต้องบันทึก'
-              : (inputProblem ?? `${fmtCount(input.length)} ชื่อ · ${actionText(values.action, values.severity, customer!)} · ${mailText(values, customer!)}`)}
+                  ? 'Saves the whole set at once. If any row fails, nothing is saved.'
+                  : 'No rows to save.'
+              : (inputProblem ?? `${plural(input.length, 'name')} · ${actionText(values.action, values.severity, customer!)} · ${mailText(values, customer!)}`)}
           </p>
           {rows ? (
             <>
               <Button variant="outline" onClick={back}>
-                กลับไปแก้รายชื่อ
+                Back to names
               </Button>
               <Button disabled={Boolean(invalid) || !toSave} onClick={save}>
-                บันทึก {toSave} กฎ
+                Save {plural(toSave, 'rule')}
               </Button>
             </>
           ) : (
             <Button disabled={Boolean(inputProblem)} onClick={toCheck}>
-              ตรวจ {fmtCount(input.length)} ชื่อ
+              Check {plural(input.length, 'name')}
             </Button>
           )}
         </div>
@@ -169,7 +169,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
     >
       {!rows ? (
         <FieldGroup className="gap-5 pt-4">
-          <Field label="ลูกค้า">
+          <Field label="Customer">
             <NativeSelect
               wrapperClassName="w-full"
               value={customerId}
@@ -179,7 +179,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
               }}
             >
               <option value="" disabled>
-                เลือกลูกค้า
+                Choose a customer
               </option>
               {inView.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -189,32 +189,32 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
             </NativeSelect>
           </Field>
 
-          <Field label="ชื่อ Policy">
+          <Field label="Policy name">
             <Segmented
-              label="ที่มาของรายชื่อ"
+              label="Source of names"
               value={source}
               onChange={setSource}
               options={[
-                { id: 'paste', label: 'วางรายชื่อ' },
-                { id: 'pick', label: 'เลือกจากที่ SIEM ส่งมา' },
+                { id: 'paste', label: 'Paste names' },
+                { id: 'pick', label: 'Pick from the SIEM' },
               ]}
             />
             {source === 'paste' ? (
               <>
                 <Textarea
                   rows={8}
-                  aria-label="รายชื่อ Policy หนึ่งชื่อต่อบรรทัด"
-                  placeholder="หนึ่งชื่อต่อบรรทัด วางจาก Excel ได้ ระบบใช้คอลัมน์แรก"
+                  aria-label="Policy names, one per line"
+                  placeholder="One name per line. You can paste from Excel; the first column is used."
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   className="max-h-[320px]"
                 />
                 <p className={cn('text-xs leading-[18px]', input.length > LIMIT ? 'text-bad' : 'text-muted-foreground')}>
-                  <span className="font-mono">{fmtCount(input.length)}</span> ชื่อ · ครั้งละไม่เกิน <span className="font-mono">{fmtCount(LIMIT)}</span> ชื่อ บรรทัดว่างไม่นับ
+                  <span className="font-mono">{fmtCount(input.length)}</span> {input.length === 1 ? 'name' : 'names'} · up to <span className="font-mono">{fmtCount(LIMIT)}</span> at a time, blank lines not counted
                 </p>
               </>
             ) : !customer ? (
-              <p className="text-[13px] text-muted-foreground">เลือกลูกค้าก่อน</p>
+              <p className="text-[13px] text-muted-foreground">Choose a customer first.</p>
             ) : (
               <div className="flex flex-col overflow-hidden rounded-lg border">
                 <div className="flex items-center gap-2 border-b px-3 py-1.5">
@@ -222,14 +222,14 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                     <InputGroupAddon>
                       <Search />
                     </InputGroupAddon>
-                    <InputGroupInput aria-label="ค้นหาชื่อ" placeholder="ค้นหาชื่อ" value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} />
+                    <InputGroupInput aria-label="Search names" placeholder="Search names" value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} />
                   </InputGroup>
                   <Button variant="link" size="inline" className="text-xs" disabled={!tickable.length} onClick={() => setTicked(tickable.map((s) => s.policy))}>
-                    เลือกทุกชื่อที่ยังไม่ได้ตั้ง ({tickable.length})
+                    Select all not set ({tickable.length})
                   </Button>
                   {ticked.length > 0 && (
                     <Button variant="link" size="inline" className="text-xs" onClick={() => setTicked([])}>
-                      ล้าง
+                      Clear
                     </Button>
                   )}
                 </div>
@@ -244,30 +244,30 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                           <span className="flex min-w-0 flex-col">
                             <span className="text-[13px] leading-5">{s.policy}</span>
                             <span className="text-xs leading-[18px] text-muted-foreground">
-                              {rule ? `ตั้งแล้ว: ${actionText(rule.action, rule.severity, customer)}${rule.active ? '' : ' · ปิดใช้งาน'}` : seenText(s, now)}
+                              {rule ? `Set: ${actionText(rule.action, rule.severity, customer)}${rule.active ? '' : ' · off'}` : seenText(s, now)}
                             </span>
                           </span>
                         </label>
                       </li>
                     );
                   })}
-                  {!pickShown.length && <li className="px-3 py-3 text-[13px] text-muted-foreground">{seen.length ? 'ไม่มีชื่อที่ตรงกับคำค้น' : 'SIEM ของลูกค้านี้ยังไม่ส่งชื่อใดมา'}</li>}
+                  {!pickShown.length && <li className="px-3 py-3 text-[13px] text-muted-foreground">{seen.length ? 'No names match your search' : 'This customer’s SIEM has not sent any names yet'}</li>}
                 </ul>
               </div>
             )}
           </Field>
 
           <div className="flex flex-col gap-5 border-t pt-5">
-            <h3 className="text-base leading-6 font-medium">ค่าของทุกชื่อในชุดนี้</h3>
+            <h3 className="text-base leading-6 font-medium">Settings for every name in this set</h3>
             <RuleFields value={values} onChange={setValues} customer={customer} names={input.length} />
-            <Field label="ถ้าชื่อนี้มีกฎอยู่แล้ว">
+            <Field label="If a name already has a rule">
               <Segmented
-                label="ถ้าชื่อนี้มีกฎอยู่แล้ว"
+                label="If a name already has a rule"
                 value={onExisting}
                 onChange={setOnExisting}
                 options={[
-                  { id: 'skip', label: 'ข้าม ไม่แก้ของเดิม' },
-                  { id: 'update', label: 'อัปเดตเป็นค่าใหม่' },
+                  { id: 'skip', label: 'Skip, keep existing' },
+                  { id: 'update', label: 'Update to new settings' },
                 ]}
               />
             </Field>
@@ -277,21 +277,21 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
         <div className="flex min-h-0 flex-1 flex-col gap-3 pt-4 max-md:flex-none">
           <p className="text-[13px] leading-5 text-ink-2">
             <span className="font-medium text-foreground">{customer!.name}</span> · {actionText(values.action, values.severity, customer!)} · {mailText(values, customer!)}
-            {!values.active && ' · ปิดใช้งานไว้'} · ถ้ามีกฎอยู่แล้ว{onExisting === 'skip' ? 'ข้าม' : 'อัปเดต'}{' '}
+            {!values.active && ' · off'} · existing rules: {onExisting === 'skip' ? 'skip' : 'update'}{' '}
             <Button variant="link" size="inline" onClick={back}>
-              แก้ค่า
+              Edit settings
             </Button>
           </p>
 
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="กรองตามผลตรวจ">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by check result">
             {(
               [
-                ['all', 'ทั้งหมด'],
-                ['new', 'เพิ่มใหม่'],
-                ['update', 'อัปเดต'],
-                ['skip', 'ข้าม'],
-                ['invalid', 'ไม่ถูกต้อง'],
-                ['warn', 'ควรตรวจตัวสะกด'],
+                ['all', 'All'],
+                ['new', 'New'],
+                ['update', 'Update'],
+                ['skip', 'Skip'],
+                ['invalid', 'Invalid'],
+                ['warn', 'Check spelling'],
               ] as [Filter, string][]
             ).map(([id, label]) => {
               const n = count(id);
@@ -315,11 +315,11 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
             <Table containerClassName="contents">
               <TableHeader className="max-md:hidden">
                 <TableRow>
-                  <TableHead className="w-12">แถว</TableHead>
-                  <TableHead>ชื่อ Policy</TableHead>
-                  <TableHead className="w-[38%]">ผลตรวจ</TableHead>
+                  <TableHead className="w-12">Row</TableHead>
+                  <TableHead>Policy name</TableHead>
+                  <TableHead className="w-[38%]">Check result</TableHead>
                   <TableHead className="w-12">
-                    <span className="sr-only">เอาออก</span>
+                    <span className="sr-only">Remove</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -333,11 +333,11 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                         <Input
                           value={row.name}
                           onChange={(e) => edit(row.key, e.target.value)}
-                          aria-label={`ชื่อ Policy แถวที่ ${index + 1}`}
+                          aria-label={`Policy name, row ${index + 1}`}
                           aria-invalid={verdict.kind === 'invalid'}
                           className="h-8 text-[13px] pointer-coarse:min-h-11"
                         />
-                        <p className="mt-1 truncate text-xs leading-[18px] text-muted-foreground">{seenRow ? seenText(seenRow, now) : verdict.kind === 'invalid' ? '' : 'ยังไม่เคยเห็นใน SIEM ของลูกค้านี้'}</p>
+                        <p className="mt-1 truncate text-xs leading-[18px] text-muted-foreground">{seenRow ? seenText(seenRow, now) : verdict.kind === 'invalid' ? '' : 'Not seen in this customer’s SIEM yet'}</p>
                       </TableCell>
                       <TableCell className="h-auto py-2 pt-[13px] whitespace-normal align-top max-md:col-start-1 max-md:border-0 max-md:p-0 max-md:pt-1">
                         <div className="flex flex-col gap-0.5">
@@ -348,7 +348,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                               {verdict.warn}
                               {verdict.guess && (
                                 <Button variant="link" size="inline" className="text-xs" onClick={() => edit(row.key, verdict.guess!)}>
-                                  ใช้ "{verdict.guess}"
+                                  Use "{verdict.guess}"
                                 </Button>
                               )}
                             </span>
@@ -356,7 +356,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                         </div>
                       </TableCell>
                       <TableCell className="h-auto py-2 align-top max-md:col-start-2 max-md:row-start-1 max-md:border-0 max-md:p-0">
-                        <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`เอาแถวที่ ${index + 1} ออก`} onClick={() => remove(row.key)}>
+                        <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`Remove row ${index + 1}`} onClick={() => remove(row.key)}>
                           <Trash2 />
                         </Button>
                       </TableCell>
@@ -365,10 +365,10 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                 })}
               </TableBody>
             </Table>
-            {!shownRows.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'ไม่มีแถวในกลุ่มนี้' : 'ไม่เหลือแถวแล้ว กลับไปเพิ่มรายชื่อ'}</p>}
+            {!shownRows.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'No rows in this group' : 'No rows left. Go back and add names.'}</p>}
           </div>
           <p className="text-xs leading-[18px] text-muted-foreground">
-            แก้ชื่อในตารางได้เลย ระบบตรวจใหม่ทันที · กฎของชื่อที่ยังไม่เคยเห็นจะเริ่มทำงานเมื่อ SIEM ส่งชื่อนั้นมาครั้งแรก
+            Edit names right in the table; each is checked again at once · A rule for a name not seen yet starts working when the SIEM first sends that name.
           </p>
         </div>
       )}

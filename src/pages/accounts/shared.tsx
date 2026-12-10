@@ -29,11 +29,11 @@ export function StateTag({ state }: { state: AccountState }) {
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-/* "14:02" today, "8 ธ.ค. 69 14:02" before. */
+/* "14:02" today, "8 Dec 2026 14:02" before. */
 export const fmtWhen = (ts: number, now: number) => (sameDay(ts, now) ? fmtTime(ts) : fmtDateTime(ts));
 
-/* Under a minute reads as just now, never "0 นาทีก่อน". */
-export const ago = (ts: number, now: number) => (now - ts < 60_000 ? 'เมื่อสักครู่' : `${fmtAge(now - ts)}ก่อน`);
+/* Under a minute reads as just now, never "0 min ago". */
+export const ago = (ts: number, now: number) => (now - ts < 60_000 ? 'just now' : `${fmtAge(now - ts)} ago`);
 
 /* mm:ss until a moment, for the lock. */
 export function fmtCountdown(ms: number): string {
@@ -44,7 +44,7 @@ export function fmtCountdown(ms: number): string {
 export const roleOf = (roles: AccountRole[], id: string) => roles.find((r) => r.id === id);
 
 export function customerNames(ids: string[] | null, customers: Customer[]): string {
-  if (ids === null) return 'ทุกลูกค้า';
+  if (ids === null) return 'All customers';
   return ids.map((id) => customers.find((c) => c.id === id)?.name ?? id).join(', ');
 }
 
@@ -63,17 +63,17 @@ export function CustomerPicker({ side, value, onChange, customers, idPrefix }: {
     <div className="grid gap-2">
       {side === 'soc' && (
         <Segmented
-          label="ลูกค้าที่เห็น"
+          label="Customer access"
           value={value === null ? 'all' : 'some'}
           onChange={(v) => onChange(v === 'all' ? null : [])}
           options={[
-            { id: 'all', label: 'ทุกลูกค้า' },
-            { id: 'some', label: 'เลือกลูกค้า' },
+            { id: 'all', label: 'All customers' },
+            { id: 'some', label: 'Specific customers' },
           ]}
         />
       )}
       {value === null ? (
-        <p className={NOTE}>เห็นลูกค้าทุกรายตอนนี้ และรายที่เพิ่มในภายหลัง</p>
+        <p className={NOTE}>Sees every customer now, and any added later.</p>
       ) : (
         <ul className="grid rounded-lg border">
           {customers.map((c) => (

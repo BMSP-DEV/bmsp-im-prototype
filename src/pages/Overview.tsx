@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { SlidersHorizontal, Table2, TrendingUp } from 'lucide-react';
-import { fmtDate, fmtMinutes, navigate, SEVERITY_LABEL, SEVERITY_ORDER, slaOf, smoothPath, useHeight, useNow, useStored, useWidth } from '../lib';
+import { fmtDate, fmtDayMonth, fmtMinutes, navigate, plural, SEVERITY_LABEL, SEVERITY_ORDER, slaOf, smoothPath, useHeight, useNow, useStored, useWidth } from '../lib';
 import { trendFor, type DayPoint } from '../mock';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
@@ -16,34 +16,34 @@ type Metric = 'mttd' | 'mttr';
 type Period = '7' | '14' | '30';
 
 const BLOCKS = [
-  { id: 'kpi', label: 'ตัวเลขสรุป' },
-  { id: 'pressure', label: 'ปริมาณเคสรายชั่วโมง' },
-  { id: 'matrix', label: 'ตารางลูกค้า' },
-  { id: 'trend', label: 'กราฟ MTTD และ MTTR' },
+  { id: 'kpi', label: 'Key figures' },
+  { id: 'pressure', label: 'Incidents per hour' },
+  { id: 'matrix', label: 'Customer table' },
+  { id: 'trend', label: 'MTTD and MTTR chart' },
 ];
 
 const COLUMNS = [
   { id: 'partner', label: 'Partner' },
-  { id: 'severity', label: 'เปิดตามระดับ' },
-  { id: 'breached', label: 'เกิน SLA' },
-  { id: 'near', label: 'ใกล้หมด' },
-  { id: 'closed', label: 'ปิด 30 วัน' },
-  { id: 'mttd', label: 'MTTD เฉลี่ย' },
-  { id: 'mttdWithin', label: 'MTTD ทัน SLA' },
-  { id: 'mttr', label: 'MTTR เฉลี่ย' },
-  { id: 'mttrWithin', label: 'MTTR ทัน SLA' },
+  { id: 'severity', label: 'Open by severity' },
+  { id: 'breached', label: 'SLA breached' },
+  { id: 'near', label: 'Near breach' },
+  { id: 'closed', label: 'Closed, 30 days' },
+  { id: 'mttd', label: 'Avg MTTD' },
+  { id: 'mttdWithin', label: 'MTTD within SLA' },
+  { id: 'mttr', label: 'Avg MTTR' },
+  { id: 'mttrWithin', label: 'MTTR within SLA' },
 ];
 
 const DEFAULT_LAYOUT = { blocks: BLOCKS.map((b) => b.id), columns: COLUMNS.filter((c) => c.id !== 'partner').map((c) => c.id) };
 const HIDE_ON_PHONE = ['closed', 'mttdWithin', 'mttrWithin'];
 const average = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
-const compact = (min: number) => (min < 60 ? `${min.toFixed(1)} น.` : `${Math.floor(min / 60)} ชม. ${Math.round(min % 60)} น.`);
+const compact = (min: number) => (min < 60 ? `${min.toFixed(1)} min` : `${Math.floor(min / 60)} h ${Math.round(min % 60)} min`);
 
 function Diff({ now, before, days }: { now: number; before: number; days: number }) {
   const diff = Math.round((now - before) * 10) / 10;
   return (
     <>
-      {diff <= 0 ? 'ลดลง' : 'เพิ่มขึ้น'} {fmtMinutes(Math.abs(diff))} เทียบ {days} วันก่อน
+      {diff <= 0 ? 'Down' : 'Up'} {fmtMinutes(Math.abs(diff))} vs the {days} days before
     </>
   );
 }
@@ -93,41 +93,41 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageBar title="SLA และ KPI">
+      <PageBar title="SLA & KPI">
         <Segmented
-          label="ช่วงเวลา"
+          label="Period"
           value={period}
           onChange={setPeriod}
           options={[
-            { id: '7', label: '7 วัน' },
-            { id: '14', label: '14 วัน' },
-            { id: '30', label: '30 วัน' },
+            { id: '7', label: '7 days' },
+            { id: '14', label: '14 days' },
+            { id: '30', label: '30 days' },
           ]}
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" className={cn(custom && ON)}>
               <SlidersHorizontal {...ICON} className="muted" />
-              {custom ? 'มุมมองของฉัน' : 'ปรับมุมมอง'}
+              {custom ? 'My view' : 'Customize view'}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">ส่วนที่แสดง</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Sections shown</DropdownMenuLabel>
             {BLOCKS.map((b) => (
               <DropdownMenuCheckboxItem key={b.id} checked={hasBlock(b.id)} onCheckedChange={() => toggle('blocks', b.id)} onSelect={(e) => e.preventDefault()}>
                 {b.label}
               </DropdownMenuCheckboxItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Field ในตารางลูกค้า</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Fields in the customer table</DropdownMenuLabel>
             {COLUMNS.map((c) => (
               <DropdownMenuCheckboxItem key={c.id} checked={hasCol(c.id)} onCheckedChange={() => toggle('columns', c.id)} onSelect={(e) => e.preventDefault()}>
                 {c.label}
               </DropdownMenuCheckboxItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setLayout(DEFAULT_LAYOUT)}>กลับเป็นค่าเริ่มต้น</DropdownMenuItem>
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">ผู้ใช้อื่นไม่เห็นมุมมองนี้</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => setLayout(DEFAULT_LAYOUT)}>Reset to default</DropdownMenuItem>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Other users don't see this view</DropdownMenuLabel>
           </DropdownMenuContent>
         </DropdownMenu>
       </PageBar>
@@ -136,19 +136,19 @@ export function OverviewPage() {
       <div className="overview">
         {hasBlock('kpi') && (
           <dl className="kpis">
-            <Kpi label="เปิดอยู่" note={SEVERITY_ORDER.map((s) => `${SEVERITY_LABEL[s]} ${open.filter((i) => i.severity === s).length}`).join('  ')}>
+            <Kpi label="Open" note={SEVERITY_ORDER.map((s) => `${SEVERITY_LABEL[s]} ${open.filter((i) => i.severity === s).length}`).join('  ')}>
               <CountUp value={open.length} />
             </Kpi>
-            <Kpi label="เกิน SLA ตอนนี้" note="ต้องจัดการก่อน" tone={breached ? 'text-bad' : undefined}>
+            <Kpi label="SLA breached now" note="Handle these first" tone={breached ? 'text-bad' : undefined}>
               <CountUp value={breached} />
             </Kpi>
-            <Kpi label="ใกล้หมด SLA" note="เหลือไม่ถึง 25% ของเวลา" tone={near ? 'text-warn' : undefined}>
+            <Kpi label="Near SLA breach" note="Under 25% of time left" tone={near ? 'text-warn' : undefined}>
               <CountUp value={near} />
             </Kpi>
-            <Kpi label="MTTD เฉลี่ย" unit="นาที" note={<Diff now={mttd} before={average(before.map((p) => p.mttd))} days={days} />}>
+            <Kpi label="Avg MTTD" unit="min" note={<Diff now={mttd} before={average(before.map((p) => p.mttd))} days={days} />}>
               <CountUp value={mttd} decimals={1} />
             </Kpi>
-            <Kpi label="MTTR เฉลี่ย" unit="ชม." note={<Diff now={Math.round(mttr)} before={Math.round(average(before.map((p) => p.mttr)))} days={days} />}>
+            <Kpi label="Avg MTTR" unit="h" note={<Diff now={Math.round(mttr)} before={Math.round(average(before.map((p) => p.mttr)))} days={days} />}>
               <CountUp value={mttr / 60} decimals={1} />
             </Kpi>
           </dl>
@@ -163,9 +163,9 @@ export function OverviewPage() {
 
         <div className={`overview-grid ${hasBlock('matrix') && hasBlock('trend') ? '' : 'is-single'}`}>
           {hasBlock('matrix') && (
-            <Card variant="pane" role="region" aria-label="ตารางลูกค้า" className="overview-card gap-0 overflow-hidden py-0">
+            <Card variant="pane" role="region" aria-label="Customer table" className="overview-card gap-0 overflow-hidden py-0">
               <CardHeader className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 [.border-b]:pb-2">
-                <CardTitle>{isSoc ? 'ลูกค้าเรียงตามความเสี่ยง' : 'KPI ของคุณ'}</CardTitle>
+                <CardTitle>{isSoc ? 'Customers by risk' : 'Your KPIs'}</CardTitle>
                 {/* On a phone the legend wraps under the title, so the title keeps its line. */}
                 <CardAction>
                   <span className="legend">
@@ -181,7 +181,7 @@ export function OverviewPage() {
               <Table containerClassName="overview-scroll">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>ลูกค้า</TableHead>
+                    <TableHead>Customer</TableHead>
                     {COLUMNS.filter((c) => hasCol(c.id)).map((c) => (
                       /* Figure headers may take two lines, so nine columns fit beside the trend card without a sideways scroll. */
                       <TableHead key={c.id} className={cn(c.id !== 'partner' && c.id !== 'severity' && 'text-right leading-4 whitespace-normal', HIDE_ON_PHONE.includes(c.id) && 'max-md:hidden')}>
@@ -231,7 +231,7 @@ export function OverviewPage() {
                               {row.bySeverity
                                 .filter((s) => s.count > 0)
                                 .map((s) => (
-                                  <i key={s.severity} className={`sev-${s.severity}`} style={{ flexGrow: s.count }} title={`${SEVERITY_LABEL[s.severity]} ${s.count} เคส`} />
+                                  <i key={s.severity} className={`sev-${s.severity}`} style={{ flexGrow: s.count }} title={`${SEVERITY_LABEL[s.severity]}: ${plural(s.count, 'incident')}`} />
                                 ))}
                             </span>
                           </span>
@@ -252,11 +252,11 @@ export function OverviewPage() {
           )}
 
           {hasBlock('trend') && (
-            <Card variant="pane" role="region" aria-label="แนวโน้ม MTTD และ MTTR" className="overview-card gap-0 py-0">
+            <Card variant="pane" role="region" aria-label="MTTD and MTTR trend" className="overview-card gap-0 py-0">
               <CardHeader className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 [.border-b]:pb-2">
-                <CardTitle>แนวโน้มรายวัน</CardTitle>
+                <CardTitle>Daily trend</CardTitle>
                 <CardAction>
-                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} title={asTable ? 'ดูเป็นกราฟ' : 'ดูเป็นตาราง'} onClick={() => setAsTable(!asTable)}>
+                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={asTable ? 'View as chart' : 'View as table'} title={asTable ? 'View as chart' : 'View as table'} onClick={() => setAsTable(!asTable)}>
                     {asTable ? <TrendingUp {...ICON} /> : <Table2 {...ICON} />}
                   </Button>
                 </CardAction>
@@ -285,7 +285,7 @@ function TrendTable({ points }: { points: DayPoint[] }) {
     <Table containerClassName="max-h-[360px] overflow-auto" className="[&_td]:h-[34px] [&_td]:px-0 [&_td]:pr-3 [&_th]:h-[34px] [&_th]:px-0 [&_th]:pr-3">
       <TableHeader>
         <TableRow>
-          <TableHead>วันที่</TableHead>
+          <TableHead>Date</TableHead>
           <TableHead className="text-right">MTTD</TableHead>
           <TableHead className="text-right">MTTR</TableHead>
         </TableRow>
@@ -341,8 +341,10 @@ function TrendChart({ points, metric, title }: { points: DayPoint[]; metric: Met
   const line = smoothPath(points.map((p, i) => [x(i), y(p[metric])]));
   const target = smoothPath(points.map((p, i) => [x(i), y(p[targetKey])]));
   const ticks = [0, 0.5, 1].map((t) => t * top);
-  const labelEvery = points.length > 20 ? 7 : points.length > 10 ? 3 : 1;
-  const unit = (v: number) => (metric === 'mttd' ? `${Math.round(v)} น.` : `${(v / 60).toFixed(v % 60 ? 1 : 0)} ชม.`);
+  /* Date labels count back from today and need about 84px each ("10 Dec" plus a gap), so a narrow chart labels fewer days. */
+  const step = (width - m.left - m.right) / Math.max(1, points.length - 1);
+  const labelEvery = Math.max(1, Math.ceil(84 / step));
+  const unit = (v: number) => (metric === 'mttd' ? `${Math.round(v)} min` : `${(v / 60).toFixed(v % 60 ? 1 : 0)} h`);
   const hovered = hover === null ? null : points[hover];
   const flip = hover !== null && x(hover) > width - 168;
   const onMove = (e: React.MouseEvent<SVGRectElement>) => {
@@ -357,16 +359,16 @@ function TrendChart({ points, metric, title }: { points: DayPoint[]; metric: Met
         <span className="legend">
           <span>
             <i className="legend-line" />
-            เฉลี่ย
+            Average
           </span>
           <span>
             <i className="legend-line legend-dash" />
-            เป้า SLA
+            SLA target
           </span>
         </span>
       </div>
       <div className="chart-plot" ref={plotRef}>
-      <svg width={width} height={height} role="img" aria-label={`${title} เฉลี่ยรายวัน ${points.length} วัน ล่าสุด ${fmtMinutes(Math.round(points[points.length - 1][metric]))}`}>
+      <svg width={width} height={height} role="img" aria-label={`${title} daily average over ${plural(points.length, 'day')}, latest ${fmtMinutes(Math.round(points[points.length - 1][metric]))}`}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={m.left} x2={width - m.right} y1={y(t)} y2={y(t)} className="chart-gridline" />
@@ -379,7 +381,7 @@ function TrendChart({ points, metric, title }: { points: DayPoint[]; metric: Met
           (p, i) =>
             (points.length - 1 - i) % labelEvery === 0 && (
               <text key={p.day} x={x(i)} y={height - 6} textAnchor={i === points.length - 1 ? 'end' : 'middle'} className="axis">
-                {fmtDate(p.day).slice(0, -3)}
+                {fmtDayMonth(p.day)}
               </text>
             ),
         )}
@@ -405,11 +407,11 @@ function TrendChart({ points, metric, title }: { points: DayPoint[]; metric: Met
         <div className="tip" style={{ left: flip ? x(hover) - 12 : x(hover) + 12, top: 36, transform: flip ? 'translateX(-100%)' : undefined }}>
           <div className="mono muted">{fmtDate(hovered.day)}</div>
           <div className="tip-row">
-            <span className="muted">เฉลี่ย</span>
+            <span className="muted">Average</span>
             <span className="mono">{fmtMinutes(Math.round(hovered[metric] * 10) / 10)}</span>
           </div>
           <div className="tip-row">
-            <span className="muted">เป้า</span>
+            <span className="muted">Target</span>
             <span className="mono">{fmtMinutes(Math.round(hovered[targetKey]))}</span>
           </div>
         </div>

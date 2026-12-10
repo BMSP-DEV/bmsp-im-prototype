@@ -30,7 +30,7 @@ export const SMTP_CONFIGS: SmtpConfig[] = [
     secretSetAt: NOW - 210 * DAY,
     secretSetBy: 'อรทัย ม.',
     secretExpiresAt: null,
-    lastTest: { at: NOW - 3 * DAY, ok: true, text: 'เชื่อมต่อ mail.im2.example:587 และยืนยันตัวตนผ่าน' },
+    lastTest: { at: NOW - 3 * DAY, ok: true, text: 'Connected to mail.im2.example:587 and authenticated' },
     updatedAt: NOW - 40 * DAY,
     updatedBy: 'อรทัย ม.',
   },
@@ -48,7 +48,7 @@ export const SMTP_CONFIGS: SmtpConfig[] = [
     secretSetAt: NOW - 320 * DAY,
     secretSetBy: 'ธนพล ร.',
     secretExpiresAt: NOW + 26 * DAY,
-    lastTest: { at: NOW - 9 * DAY, ok: true, text: 'ได้ token และเปิดกล่องเมล soc-notify@im2.example ได้' },
+    lastTest: { at: NOW - 9 * DAY, ok: true, text: 'Got a token and opened mailbox soc-notify@im2.example' },
     updatedAt: NOW - 320 * DAY,
     updatedBy: 'ธนพล ร.',
   },
@@ -68,7 +68,7 @@ export const SMTP_CONFIGS: SmtpConfig[] = [
     secretSetBy: 'อรทัย ม.',
     /* Ran out this morning: the two most recent WRI mails failed on it. */
     secretExpiresAt: NOW - 70 * MIN,
-    lastTest: { at: NOW - 30 * DAY, ok: true, text: 'ได้ token และเปิดกล่องเมล soc-notify@waree.example ได้' },
+    lastTest: { at: NOW - 30 * DAY, ok: true, text: 'Got a token and opened mailbox soc-notify@waree.example' },
     updatedAt: NOW - 365 * DAY,
     updatedBy: 'อรทัย ม.',
   },
@@ -88,7 +88,7 @@ export const SMTP_CONFIGS: SmtpConfig[] = [
     secretSetAt: NOW - 480 * MIN,
     secretSetBy: 'กร ว.',
     secretExpiresAt: null,
-    lastTest: { at: NOW - 482 * MIN, ok: true, text: 'เชื่อมต่อ relay.phupha.example:465 และยืนยันตัวตนผ่าน' },
+    lastTest: { at: NOW - 482 * MIN, ok: true, text: 'Connected to relay.phupha.example:465 and authenticated' },
     updatedAt: NOW - 480 * MIN,
     updatedBy: 'กร ว.',
   },
@@ -99,7 +99,7 @@ export const smtpOf = (customer: Customer, smtps: SmtpConfig[]) => smtps.find((s
 
 /* Why mail through this sender would fail right now, or null when it would go. */
 export function smtpProblem(cfg: SmtpConfig, now = Date.now()): string | null {
-  if (cfg.secretExpiresAt !== null && cfg.secretExpiresAt < now) return `client secret หมดอายุเมื่อ ${fmtDateTime(cfg.secretExpiresAt)}`;
+  if (cfg.secretExpiresAt !== null && cfg.secretExpiresAt < now) return `Client secret expired ${fmtDateTime(cfg.secretExpiresAt)}`;
   return null;
 }
 
@@ -109,29 +109,29 @@ export const SMTP_KIND_LABEL = { smtp: 'SMTP', o365: 'Microsoft 365' } as const;
 
 /* The three lines of a mail, in the order a mail client shows them. */
 export const LINES: RecipientLine[] = ['to', 'cc', 'bcc'];
-export const LINE_LABEL: Record<RecipientLine, string> = { to: 'ถึง', cc: 'สำเนา', bcc: 'สำเนาลับ' };
+export const LINE_LABEL: Record<RecipientLine, string> = { to: 'To', cc: 'CC', bcc: 'BCC' };
 
 export const SEND_STATE_LABEL: Record<SendState, string> = {
-  held: 'รอตรวจ',
-  sent: 'ส่งแล้ว',
-  failed: 'ส่งไม่สำเร็จ',
-  unknown: 'ไม่รู้ผล',
-  rejected: 'ไม่ส่ง',
+  held: 'Awaiting review',
+  sent: 'Sent',
+  failed: 'Failed to send',
+  unknown: 'Result unknown',
+  rejected: 'Not sent',
 };
 
 export const SEND_CAUSE_LABEL: Record<SendCause, string> = {
-  'smtp-auth': 'ผู้ส่งเมลยืนยันตัวตนไม่ผ่าน',
-  'pdf-failed': 'สร้าง PDF ไม่สำเร็จ',
-  'no-recipient': 'ไม่มีผู้รับในบรรทัดถึง',
-  timeout: 'เซิร์ฟเวอร์เมลไม่ตอบ',
+  'smtp-auth': 'Mail sender failed to authenticate',
+  'pdf-failed': 'PDF generation failed',
+  'no-recipient': 'No recipient on the To line',
+  timeout: 'Mail server did not respond',
 };
 
 /* What to do about each cause, said once so every page says it the same way. */
 export const SEND_CAUSE_FIX: Record<SendCause, string> = {
-  'smtp-auth': 'แก้ที่หน้าผู้ส่งเมล แล้วส่งใหม่',
-  'pdf-failed': 'สร้าง PDF ใหม่ แล้วส่งใหม่',
-  'no-recipient': 'เพิ่มผู้รับที่หน้าลูกค้า แล้วส่งใหม่',
-  timeout: 'ถามลูกค้าก่อนว่าได้รับหรือไม่ ส่งใหม่เฉพาะเมื่อไม่ได้รับ เพื่อไม่ให้ได้ซ้ำ',
+  'smtp-auth': 'Fix it on the Mail senders page, then resend.',
+  'pdf-failed': 'Regenerate the PDF, then resend.',
+  'no-recipient': 'Add recipients on the Customers page, then resend.',
+  timeout: 'Ask the customer whether it arrived. Resend only if it did not, so they do not get it twice.',
 };
 
 /* Still asks someone to act: held, failed or unknown, and no later attempt for the case has taken over. */
@@ -149,9 +149,9 @@ export const defaultDepartmentIds = (customer: Customer, inc: Incident) => custo
 /* Whether an attempt goes out, judged the way the real send would: recipients first, then the PDF, then the sender. */
 export function judge(inc: Incident, recipients: SendRecipient[], smtp: SmtpConfig, now = Date.now()): { state: SendState; cause?: SendCause; detail?: string } {
   if (!recipients.some((r) => r.line === 'to' && r.emails.length)) {
-    return { state: 'failed', cause: 'no-recipient', detail: 'ไม่มีอีเมลผู้รับในบรรทัดถึง จึงไม่ได้ส่ง' };
+    return { state: 'failed', cause: 'no-recipient', detail: 'No recipient email on the To line, so nothing was sent.' };
   }
-  if (inc.pdf === 'failed') return { state: 'failed', cause: 'pdf-failed', detail: 'Flow สร้าง PDF ไม่สำเร็จ จึงไม่ได้ส่งเมลที่ไม่มีไฟล์แนบ' };
+  if (inc.pdf === 'failed') return { state: 'failed', cause: 'pdf-failed', detail: 'The flow could not generate the PDF, so the email was not sent without its attachment.' };
   const problem = smtpProblem(smtp, now);
   if (problem) {
     return {
@@ -176,7 +176,7 @@ export function draftAttempt(inc: Incident, customer: Customer, smtps: SmtpConfi
     customerId: customer.id,
     at,
     channel: 'auto',
-    by: 'ระบบ',
+    by: 'System',
     state: 'held',
     subject: fill(mail.subject, inc, customer),
     recipients: recipientsFor(customer, defaultDepartmentIds(customer, inc)),
@@ -200,13 +200,13 @@ function seedSends(): SendAttempt[] {
   for (const inc of INCIDENTS) {
     const customer = customerOf(inc);
     for (const d of inc.deliveries) {
-      const auto = d.by === 'ระบบ' || customer.reviewBeforeSend;
+      const auto = d.by === 'System' || customer.reviewBeforeSend;
       list.push(
         draftAttempt(inc, customer, SMTP_CONFIGS, d.at, {
           state: 'sent',
           channel: inc.reopened ? 'manual' : 'auto',
-          by: inc.reopened ? d.by : 'ระบบ',
-          review: auto && d.by !== 'ระบบ' && !inc.reopened ? { by: d.by, at: d.at, note: '' } : undefined,
+          by: inc.reopened ? d.by : 'System',
+          review: auto && d.by !== 'System' && !inc.reopened ? { by: d.by, at: d.at, note: '' } : undefined,
         }),
       );
     }
@@ -234,8 +234,8 @@ function seedSends(): SendAttempt[] {
   }
 
   /* KKF: one case had no PDF to attach, another the mail server never answered. */
-  add('INC-26-04794', 1, { state: 'failed', cause: 'pdf-failed', detail: 'Flow สร้าง PDF ไม่สำเร็จ จึงไม่ได้ส่งเมลที่ไม่มีไฟล์แนบ' });
-  add('INC-26-04773', 1, { state: 'unknown', cause: 'timeout', detail: 'mail.im2.example ไม่ตอบภายใน 60 วินาทีหลังส่งข้อความ ไม่รู้ว่าถึงผู้รับหรือไม่' });
+  add('INC-26-04794', 1, { state: 'failed', cause: 'pdf-failed', detail: 'The flow could not generate the PDF, so the email was not sent without its attachment.' });
+  add('INC-26-04773', 1, { state: 'unknown', cause: 'timeout', detail: 'mail.im2.example did not respond within 60 seconds of sending the message. Unknown whether it reached the recipients.' });
 
   /* Fixed and sent again: PPE's relay password was changed, the first try failed, the second went. */
   const firewall = byId('INC-26-04779');

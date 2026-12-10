@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { fmtClock, SLA_BANDS, slaBand, slaOf, useCountUp } from './lib';
+import { fmtClock, plural, SLA_BANDS, slaBand, slaOf, useCountUp } from './lib';
 import { eventWave, hourlyLoad } from './mock';
 import { useStore } from './store';
 import type { Customer, Incident } from './types';
@@ -53,25 +53,25 @@ export function SlaBands({ incidents, customers, now }: { incidents: Incident[];
       </div>
       {open.length > 0 ? (
         <span className="sb-bar" aria-hidden="true">
-          {totals.map((n, band) => n > 0 && <i key={band} className={BAND_CLASS[band]} style={{ flexGrow: n }} title={`${SLA_BANDS[band].label} ${n} เคส`} />)}
+          {totals.map((n, band) => n > 0 && <i key={band} className={BAND_CLASS[band]} style={{ flexGrow: n }} title={`${SLA_BANDS[band].label}: ${plural(n, 'incident')}`} />)}
         </span>
       ) : (
-        <span className="sb-empty">ไม่มีเคสที่เปิดอยู่</span>
+        <span className="sb-empty">No open incidents</span>
       )}
       {/* With one customer in view there is nobody to name. */}
       {customers.length > 1 && open.length > 0 && (
         <div className="sb-who">
           {atRisk.length === 0 ? (
-            <span>ไม่มีลูกค้าที่เสี่ยง SLA</span>
+            <span>No customers at SLA risk</span>
           ) : (
             <>
-              <span>ลูกค้าที่เสี่ยง SLA</span>
+              <span>Customers at SLA risk</span>
               {named.map((r) => (
-                <button key={r.customer.id} title={`ดูเฉพาะ ${r.customer.name}`} onClick={() => setScope([r.customer.id])}>
+                <button key={r.customer.id} title={`Show only ${r.customer.name}`} onClick={() => setScope([r.customer.id])}>
                   {r.customer.name} <b className={r.counts[0] ? 'is-bad' : 'is-warn'}>{r.risk}</b>
                 </button>
               ))}
-              {rest.length > 0 && <span title={rest.map((r) => `${r.customer.name} ${r.risk}`).join(', ')}>อีก {rest.length} ราย</span>}
+              {rest.length > 0 && <span title={rest.map((r) => `${r.customer.name} ${r.risk}`).join(', ')}>{rest.length} more</span>}
             </>
           )}
         </div>
@@ -96,10 +96,10 @@ export function SlaDial({ inc, customer, now }: { inc: Incident; customer: Custo
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
   const fraction = done || breached ? 1 : s.pct;
-  const time = done ? 'ปิดแล้ว' : `${breached ? '+' : ''}${fmtClock(s.remaining)}`;
+  const time = done ? 'Closed' : `${breached ? '+' : ''}${fmtClock(s.remaining)}`;
   /* The label names the clock the figure belongs to; a closed case says how MTTR ended. */
-  const label = done ? `MTTR ${s.remaining >= 0 ? 'ทันเวลา' : 'เกินเป้า'}` : paused ? `${phase} หยุดนับ` : breached ? `เกิน ${phase}` : `${phase} เหลือ`;
-  const spoken = done ? `${time} ${label}` : paused ? `${label} เหลือ ${time}` : `${label} ${time}`;
+  const label = done ? `MTTR ${s.remaining >= 0 ? 'on time' : 'over target'}` : paused ? `${phase} paused` : breached ? `over ${phase}` : `${phase} left`;
+  const spoken = done ? `${time}, ${label}` : paused ? `${label}, ${time} left` : breached ? `${label} ${time}` : `${phase} ${time} left`;
   /* A paused clock draws its remaining time as separate ticks, the way the paused band is hatched. */
   const ticks = Math.floor((fraction * circumference) / PAUSE_STEP);
   const dash = paused ? `${`${PAUSE_STEP / 2} `.repeat(ticks * 2)}0 ${circumference}` : circumference;
@@ -161,7 +161,7 @@ export function PressureMap({ customers }: { customers: Customer[] }) {
     rows.push({
       key: 'rest',
       label: `+${rest.length}`,
-      name: `อีก ${rest.length} ลูกค้า`,
+      name: plural(rest.length, 'more customer', 'more customers'),
       values: Array.from({ length: 24 }, (_, i) => rest.reduce((sum, r) => sum + r.hours[i], 0)),
       members: rest.length,
     });
@@ -173,8 +173,8 @@ export function PressureMap({ customers }: { customers: Customer[] }) {
   const describe = (row: PressureRow, i: number) => {
     const value = row.values[i];
     return row.members > 1
-      ? `${row.name} · ${label(hourAt(i))} · รวม ${value} เคส เฉลี่ย ${(value / row.members).toFixed(1)} ต่อราย`
-      : `${row.name} · ${label(hourAt(i))} · ${value} เคส`;
+      ? `${row.name} · ${label(hourAt(i))} · ${plural(value, 'incident')} in all, ${(value / row.members).toFixed(1)} per customer`
+      : `${row.name} · ${label(hourAt(i))} · ${plural(value, 'incident')}`;
   };
   const hovered = cursor ? describe(rows[cursor.r], cursor.c) : null;
   const show = (r: number, c: number) => setCursor({ r, c });
@@ -198,26 +198,26 @@ export function PressureMap({ customers }: { customers: Customer[] }) {
   };
 
   return (
-    <section className="pmap" aria-label="ปริมาณเคสรายชั่วโมง">
+    <section className="pmap" aria-label="Incidents per hour">
       <HeroAmbient />
       <div className="rw-head">
-        <span className="rw-title">ปริมาณเคส 24 ชั่วโมง</span>
+        <span className="rw-title">Incidents, last 24 h</span>
         <span className="pmap-readout" aria-live="polite">
-          {hovered ?? (rest.length ? `${named.length} ลูกค้าที่เคสมากที่สุด แถวล่างรวมอีก ${rest.length} ราย · ชี้เพื่อดูจำนวน` : 'ชี้ แตะ หรือกดลูกศรเพื่อดูจำนวน')}
+          {hovered ?? (rest.length ? `Top ${named.length} customers by incidents, bottom row adds up ${rest.length} more · Point to see counts` : 'Point, tap or use the arrow keys to see counts')}
         </span>
         <span className="pmap-scale" aria-hidden="true">
-          น้อย
+          Fewer
           {[0.2, 0.4, 0.6, 0.8, 1].map((o) => (
             <i key={o} style={{ opacity: o }} />
           ))}
-          มาก
+          More
         </span>
       </div>
       <div
         className="pmap-grid"
         tabIndex={0}
         role="group"
-        aria-label="ปริมาณเคสรายชั่วโมงของแต่ละลูกค้า ใช้ปุ่มลูกศรเพื่ออ่านทีละช่อง"
+        aria-label="Incidents per hour for each customer. Use the arrow keys to read one cell at a time."
         onKeyDown={onKey}
         onFocus={() => !cursor && show(0, 23)}
         onBlur={clear}

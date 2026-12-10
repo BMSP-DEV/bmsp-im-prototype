@@ -3,7 +3,7 @@ import { CirclePause, Info, ListPlus, Pencil, Plus, Search, Trash2 } from 'lucid
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { aggregateWindow, NO_RULE_HINT, NO_RULE_LABEL, POLICY_ACTION_HINT, POLICY_ACTION_LABEL, policyKey, reviewsMail, ruleFor } from '../policies';
-import { fmtDate, fmtMinutes, groupViolations, showPendingViolations, useNow, violationState } from '../lib';
+import { fmtDate, fmtMinutes, groupViolations, plural, showPendingViolations, useNow, violationState } from '../lib';
 import { EmptyState, ICON, ICON_SM, Modal, MultiMenu, SevTag } from '../ui';
 import type { Customer, PolicyRule, PolicySeen } from '../types';
 import { cn } from '@/components/lib/utils';
@@ -15,17 +15,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 import { BulkSheet } from './policy/BulkSheet';
 import { RuleSheet, type RuleSheetOpen } from './policy/RuleSheet';
-import { ACTION_ICON, actionText, customerMail, fmtCount, seenOf, seenText, UNSET_ICON } from './policy/shared';
+import { ACTION_ICON, actionText, customerMail, seenOf, seenText, UNSET_ICON } from './policy/shared';
 
 type View = 'all' | 'single' | 'aggregate' | 'ignore' | 'off' | 'unset';
 
 /* Each view is a question an admin asks of the rules. "unset" is not a rule at all: names the SIEM raised that nothing answers. */
 const VIEWS: { id: View; label: string; test: (r: PolicyRule) => boolean }[] = [
-  { id: 'all', label: 'ทั้งหมด', test: () => true },
+  { id: 'all', label: 'All', test: () => true },
   { id: 'single', label: POLICY_ACTION_LABEL.single, test: (r) => r.active && r.action === 'single' },
   { id: 'aggregate', label: POLICY_ACTION_LABEL.aggregate, test: (r) => r.active && r.action === 'aggregate' },
   { id: 'ignore', label: POLICY_ACTION_LABEL.ignore, test: (r) => r.active && r.action === 'ignore' },
-  { id: 'off', label: 'ปิดใช้งาน', test: (r) => !r.active },
+  { id: 'off', label: 'Off', test: (r) => !r.active },
   { id: 'unset', label: NO_RULE_LABEL, test: () => false },
 ];
 
@@ -107,13 +107,13 @@ export function PolicyPage() {
     const undo = savePolicies([{ ...rule, active, by: me.name, at: Date.now() }]);
     setKeep((k) => [...k, rule.id]);
     const customer = customerOf(rule.customerId);
-    toast(active ? `เปิดใช้ "${rule.policy}" แล้ว ${actionText(rule.action, rule.severity, customer)}` : `ปิดใช้ "${rule.policy}" แล้ว ชื่อนี้จะรอคัดกรองที่หน้า Violations`, undo);
+    toast(active ? `Turned on "${rule.policy}": ${actionText(rule.action, rule.severity, customer)}` : `Turned off "${rule.policy}". This name now waits for triage in Violations.`, undo);
   };
 
   const remove = (rule: PolicyRule) => {
     const undo = removePolicies([rule.id]);
     setDeleting(null);
-    toast(`ลบกฎของ "${rule.policy}" แล้ว`, undo);
+    toast(`Deleted the rule for "${rule.policy}"`, undo);
   };
 
   const filtered = Boolean(text || customerIds.length);
@@ -130,13 +130,13 @@ export function PolicyPage() {
       <PageBar title="Auto Incident Policy" meta={<span className="font-mono text-sm text-muted-foreground">{policies.length}</span>}>
         {canEdit && (
         <>
-        <Button variant="outline" aria-label="เพิ่มหลายชื่อ" onClick={() => setBulk({ customerId: presetCustomer })}>
+        <Button variant="outline" aria-label="Add several" onClick={() => setBulk({ customerId: presetCustomer })}>
           <ListPlus {...ICON} className="text-muted-foreground" />
-          <span className="max-md:hidden">เพิ่มหลายชื่อ</span>
+          <span className="max-md:hidden">Add several</span>
         </Button>
         <Button onClick={() => setSheet({ mode: 'add', customerId: presetCustomer })}>
           <Plus {...ICON} />
-          <span className="max-md:sr-only">เพิ่ม Policy</span>
+          <span className="max-md:sr-only">Add policy</span>
         </Button>
         </>
         )}
@@ -145,7 +145,7 @@ export function PolicyPage() {
       <div className="flex min-h-0 flex-1 flex-col max-md:overflow-auto">
         <div className="flex flex-none flex-wrap items-end justify-between gap-x-4 border-b">
           <TabsRoot value={view} onValueChange={(v) => changeView(v as View)} className="max-w-full min-w-0 gap-0">
-            <TabsList variant="line" aria-label="มุมมอง" className="h-auto max-w-full justify-start gap-0 overflow-x-auto group-data-[orientation=horizontal]/tabs:h-auto overflow-y-hidden rounded-none border-0 p-0 pl-2 max-md:pl-1">
+            <TabsList variant="line" aria-label="View" className="h-auto max-w-full justify-start gap-0 overflow-x-auto group-data-[orientation=horizontal]/tabs:h-auto overflow-y-hidden rounded-none border-0 p-0 pl-2 max-md:pl-1">
               {VIEWS.map((v) => {
                 const n = count(v.id);
                 return (
@@ -154,7 +154,7 @@ export function PolicyPage() {
                     value={v.id}
                     id={`pol-view-${v.id}`}
                     aria-controls="pol-panel"
-                    title={`${v.label}: ${n} ${v.id === 'unset' ? 'ชื่อ' : 'กฎ'}`}
+                    title={`${v.label}: ${v.id === 'unset' ? plural(n, 'name') : plural(n, 'rule')}`}
                     className={cn(
                       'h-auto flex-none flex-col items-start justify-start gap-0.5 rounded-none px-3 pt-2.5 pb-[9px] text-left font-normal text-ink-2 after:bg-foreground data-[state=active]:font-medium group-data-[orientation=horizontal]/tabs:after:inset-x-3 group-data-[orientation=horizontal]/tabs:after:bottom-0 pointer-coarse:min-h-11',
                       v.id === 'unset' && 'ml-2 border-l pl-5 group-data-[orientation=horizontal]/tabs:after:left-5',
@@ -167,28 +167,28 @@ export function PolicyPage() {
               })}
             </TabsList>
           </TabsRoot>
-          <div className="flex items-center gap-2 px-4 pb-2.5 max-md:w-full max-md:pt-2" role="group" aria-label="ตัวกรอง">
+          <div className="flex items-center gap-2 px-4 pb-2.5 max-md:w-full max-md:pt-2" role="group" aria-label="Filters">
             <label className="sr-only" htmlFor="pol-text">
-              ค้นหา Policy
+              Search policies
             </label>
             <InputGroup className="h-8 w-[240px] max-[1100px]:w-[180px] max-md:w-auto max-md:flex-1 pointer-coarse:min-h-11">
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
-              <InputGroupInput id="pol-text" placeholder="ค้นหาชื่อ Policy หรือหมายเหตุ" value={text} onChange={(e) => narrow(() => setText(e.target.value))} />
+              <InputGroupInput id="pol-text" placeholder="Search policy name or note" value={text} onChange={(e) => narrow(() => setText(e.target.value))} />
             </InputGroup>
             {inView.length > 1 && (
               <MultiMenu
-                label="ลูกค้า"
+                label="Customer"
                 named
                 align="right"
                 menuClassName="w-80"
-                title={`ลูกค้าที่ดู: ${customerIds.length ? shownCustomers.map((c) => c.name).join(', ') : 'ทุกราย'}`}
+                title={`Customers shown: ${customerIds.length ? shownCustomers.map((c) => c.name).join(', ') : 'All customers'}`}
                 head={
                   <DropdownMenuLabel inset className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                    <span className="flex-1">ดูเฉพาะลูกค้า</span>
-                    <span className="w-10 flex-none text-right">กฎ</span>
-                    <span className="w-16 flex-none text-right">ยังไม่ได้ตั้ง</span>
+                    <span className="flex-1">Show only</span>
+                    <span className="w-10 flex-none text-right">Rules</span>
+                    <span className="w-16 flex-none text-right">Not set</span>
                   </DropdownMenuLabel>
                 }
                 selected={customerIds}
@@ -210,8 +210,8 @@ export function PolicyPage() {
               />
             )}
             {filtered && (
-              <Button variant="link" size="inline" className="flex-none" aria-label="ล้างตัวกรอง" title="ล้างตัวกรอง" onClick={clear}>
-                ล้าง
+              <Button variant="link" size="inline" className="flex-none" aria-label="Clear filters" title="Clear filters" onClick={clear}>
+                Clear
               </Button>
             )}
           </div>
@@ -222,7 +222,7 @@ export function PolicyPage() {
           <p className="flex min-w-0 flex-[1_1_420px] items-start gap-2">
             <Info {...ICON_SM} className="mt-[3px] flex-none text-muted-foreground" aria-hidden="true" />
             <span>
-              ระบบเปิดเคสให้เฉพาะชื่อที่มีกฎและเปิดใช้งานอยู่ ชื่อที่ไม่มีกฎหรือปิดใช้งานไม่เปิดเคส แต่รอคัดกรองที่หน้า{' '}
+              The system opens incidents only for names with an active rule. Names with no rule, or a rule that is off, open nothing and wait for triage in{' '}
               <Button variant="link" size="inline" asChild>
                 <a href="#/violations">Violations</a>
               </Button>
@@ -230,7 +230,7 @@ export function PolicyPage() {
           </p>
           {view !== 'unset' && unsetAll > 0 && (
             <Button variant="link" size="inline" className="flex-none pointer-coarse:min-h-11" onClick={() => changeView('unset')}>
-              SIEM ส่งมาแล้ว <span className="font-mono">{unsetAll}</span> ชื่อที่ยังไม่ได้ตั้ง
+              <span className="font-mono">{unsetAll}</span> {unsetAll === 1 ? 'name' : 'names'} from the SIEM not set yet
             </Button>
           )}
         </div>
@@ -240,10 +240,10 @@ export function PolicyPage() {
             <TableHeader className="max-md:hidden">
               <TableRow>
                 <TableHead className="w-[32%]">Policy</TableHead>
-                <TableHead className="w-[26%]">สิ่งที่ระบบทำ</TableHead>
-                <TableHead className="w-[13%]">เมลถึงลูกค้า</TableHead>
-                <TableHead>หมายเหตุ</TableHead>
-                <TableHead className="w-[136px]">{view === 'unset' ? '' : 'เปิดใช้'}</TableHead>
+                <TableHead className="w-[26%]">What the system does</TableHead>
+                <TableHead className="w-[13%]">Email to customer</TableHead>
+                <TableHead>Note</TableHead>
+                <TableHead className="w-[136px]">{view === 'unset' ? '' : 'Active'}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -254,13 +254,13 @@ export function PolicyPage() {
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         <h2 className="text-[13px] leading-5 font-semibold">{customer.name}</h2>
                         <span className="text-xs leading-5 text-muted-foreground">
-                          เมลตั้งต้น{' '}
-                          <a href={`#/customers/${customer.id}`} className="text-brand underline-offset-4 hover:underline" title="ตั้งที่หน้าลูกค้า">
+                          Default email{' '}
+                          <a href={`#/customers/${customer.id}`} className="text-brand underline-offset-4 hover:underline" title="Set on the customer page">
                             {customerMail(customer)}
                           </a>
                         </span>
                         <span className="text-xs leading-5 text-muted-foreground">
-                          <span className="font-mono">{rows.length}</span> {view === 'unset' ? 'ชื่อ' : 'กฎ'}
+                          <span className="font-mono">{rows.length}</span> {view === 'unset' ? (rows.length === 1 ? 'name' : 'names') : rows.length === 1 ? 'rule' : 'rules'}
                         </span>
                         <span className="ml-auto flex items-center gap-3">
                           {view !== 'unset' && open.length > 0 && (
@@ -268,17 +268,17 @@ export function PolicyPage() {
                               setCustomerIds([customer.id]);
                               changeView('unset');
                             }}>
-                              ยังไม่ได้ตั้ง <span className="font-mono">{open.length}</span> ชื่อ
+                              <span className="font-mono">{open.length}</span> not set
                             </Button>
                           )}
                           {!canEdit ? null : view === 'unset' ? (
                             <Button variant="outline" size="xs" className="pointer-coarse:min-h-11" onClick={() => setBulk({ customerId: customer.id, names: rows.map((r) => (r.kind === 'unset' ? r.seen.policy : r.rule.policy)) })}>
-                              ตั้งทั้ง {rows.length} ชื่อพร้อมกัน
+                              Set all {rows.length} at once
                             </Button>
                           ) : (
                             <Button variant="ghost" size="xs" className="text-ink-2 pointer-coarse:min-h-11" onClick={() => setSheet({ mode: 'add', customerId: customer.id })}>
                               <Plus />
-                              เพิ่ม
+                              Add
                             </Button>
                           )}
                         </span>
@@ -312,26 +312,26 @@ export function PolicyPage() {
               title={
                 filtered
                   ? text
-                    ? `ไม่พบ Policy ที่ตรงกับ "${text}"`
-                    : 'ไม่มีกฎของลูกค้าที่เลือกในมุมมองนี้'
+                    ? `No policy matches "${text}"`
+                    : 'No rules for the selected customers in this view'
                   : view === 'unset'
-                    ? 'ทุกชื่อที่ SIEM ส่งมามีกฎแล้ว'
+                    ? 'Every name from the SIEM has a rule'
                     : view === 'off'
-                      ? 'ไม่มีกฎที่ปิดใช้งาน'
+                      ? 'No rules are off'
                       : view === 'all'
-                        ? 'ยังไม่มีกฎ ทุกชื่อรอคัดกรองที่หน้า Violations'
-                        : `ไม่มีกฎที่${VIEWS.find((v) => v.id === view)!.label}`
+                        ? 'No rules yet. Every name waits for triage in Violations.'
+                        : `No rules set to ${VIEWS.find((v) => v.id === view)!.label}`
               }
             >
               {filtered ? (
                 <Button variant="link" size="inline" onClick={clear}>
-                  ล้างตัวกรอง
+                  Clear filters
                 </Button>
               ) : (
                 canEdit &&
                 view !== 'unset' && (
                   <Button variant="outline" size="sm" onClick={() => setSheet({ mode: 'add', customerId: presetCustomer })}>
-                    เพิ่ม Policy
+                    Add policy
                   </Button>
                 )
               )}
@@ -373,7 +373,7 @@ const ROW = 'max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 ma
 const CELL = 'h-auto py-2.5 align-top whitespace-normal max-md:border-0 max-md:p-0 max-md:first:pl-0 max-md:last:pr-0';
 const SUB = 'text-xs leading-[18px] text-muted-foreground';
 /* Short enough for one line in the row; the sheet carries the full hint. */
-const ROW_HINT = { single: POLICY_ACTION_HINT.single, aggregate: '', ignore: 'ตัดทิ้งเป็นเสียงรบกวน' };
+const ROW_HINT = { single: POLICY_ACTION_HINT.single, aggregate: '', ignore: 'Dropped as noise' };
 
 function PolicyCell({ name, seen, now, dim }: { name: string; seen?: PolicySeen; now: number; dim?: boolean }) {
   return (
@@ -438,7 +438,7 @@ function RuleRow({
                       <span className="text-muted-foreground" aria-hidden="true">
                         ·
                       </span>
-                      <span className="font-normal whitespace-nowrap">ภายใน {fmtMinutes(aggregateWindow(customer, rule.severity))}</span>
+                      <span className="font-normal whitespace-nowrap">within {fmtMinutes(aggregateWindow(customer, rule.severity))}</span>
                     </>
                   )}
                 </p>
@@ -446,8 +446,8 @@ function RuleRow({
               </>
             ) : (
               <>
-                <p className="text-[13px] leading-5 font-medium">ปิดใช้งาน · รอคัดกรองที่ Violations</p>
-                <p className={SUB}>เปิดแล้วจะ{actionText(rule.action, rule.severity, customer)}</p>
+                <p className="text-[13px] leading-5 font-medium">Off · waits for triage in Violations</p>
+                <p className={SUB}>When on: {actionText(rule.action, rule.severity, customer)}</p>
               </>
             )}
           </div>
@@ -455,20 +455,20 @@ function RuleRow({
       </TableCell>
 
       <TableCell className={cn(CELL, 'max-md:col-start-1')}>
-        <span className="mr-1.5 text-xs text-muted-foreground md:hidden">เมล</span>
+        <span className="mr-1.5 text-xs text-muted-foreground md:hidden">Email</span>
         {opens ? (
           <>
-            <span className={cn('text-[13px] leading-5', !rule.active && 'text-ink-2')}>{reviewsMail(rule, customer) ? 'ตรวจก่อนส่ง' : 'ส่งทันที'}</span>
-            {rule.email === 'default' && <p className={cn(SUB, 'max-md:inline max-md:pl-1.5')}>ตามลูกค้า</p>}
+            <span className={cn('text-[13px] leading-5', !rule.active && 'text-ink-2')}>{reviewsMail(rule, customer) ? 'Review before sending' : 'Send immediately'}</span>
+            {rule.email === 'default' && <p className={cn(SUB, 'max-md:inline max-md:pl-1.5')}>Customer default</p>}
           </>
         ) : (
-          <span className="text-[13px] leading-5 text-muted-foreground">ไม่มีเมล</span>
+          <span className="text-[13px] leading-5 text-muted-foreground">No email</span>
         )}
       </TableCell>
 
       <TableCell className={cn(CELL, 'max-md:col-start-1')}>
         {rule.note && <p className="line-clamp-2 text-[13px] leading-5 text-ink-2" title={rule.note}>{rule.note}</p>}
-        <p className={cn(SUB, 'whitespace-nowrap')} title={`ตั้งหรือแก้ล่าสุดโดย ${rule.by}`}>
+        <p className={cn(SUB, 'whitespace-nowrap')} title={`Last set or edited by ${rule.by}`}>
           {rule.by} · <span className="font-mono">{fmtDate(rule.at)}</span>
         </p>
       </TableCell>
@@ -476,15 +476,15 @@ function RuleRow({
       <TableCell className={cn(CELL, 'py-2 max-md:col-start-2 max-md:row-span-4 max-md:row-start-1')}>
         <div className="flex items-center gap-1 max-md:flex-col max-md:items-end">
           <label className="flex h-8 items-center px-1 pointer-coarse:h-11 pointer-coarse:px-2.5">
-            <Switch checked={rule.active} disabled={!onActive} onCheckedChange={onActive ?? undefined} aria-label={`เปิดใช้ ${rule.policy}`} />
+            <Switch checked={rule.active} disabled={!onActive} onCheckedChange={onActive ?? undefined} aria-label={`Active: ${rule.policy}`} />
           </label>
           {onEdit && (
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`แก้กฎของ ${rule.policy}`} title="แก้" onClick={onEdit}>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`Edit the rule for ${rule.policy}`} title="Edit" onClick={onEdit}>
               <Pencil />
             </Button>
           )}
           {onDelete && (
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-bad pointer-coarse:size-11" aria-label={`ลบกฎของ ${rule.policy}`} title="ลบ" onClick={onDelete}>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-bad pointer-coarse:size-11" aria-label={`Delete the rule for ${rule.policy}`} title="Delete" onClick={onDelete}>
               <Trash2 />
             </Button>
           )}
@@ -509,7 +509,7 @@ function UnsetRow({ seen, now, waiting, onSet }: { seen: PolicySeen; now: number
                 <>
                   {' · '}
                   <a href="#/violations" className="text-brand underline-offset-4 hover:underline" onClick={(e) => showPendingViolations(e, seen.customerId, seen.policy)}>
-                    รออยู่ <span className="font-mono">{waiting}</span> กลุ่ม
+                    <span className="font-mono">{waiting}</span> {waiting === 1 ? 'group' : 'groups'} waiting
                   </a>
                 </>
               )}
@@ -517,12 +517,12 @@ function UnsetRow({ seen, now, waiting, onSet }: { seen: PolicySeen; now: number
           </div>
         </div>
       </TableCell>
-      <TableCell className={cn(CELL, 'text-[13px] text-muted-foreground max-md:hidden')}>ไม่มีเมล</TableCell>
+      <TableCell className={cn(CELL, 'text-[13px] text-muted-foreground max-md:hidden')}>No email</TableCell>
       <TableCell className={cn(CELL, 'max-md:hidden')} />
       <TableCell className={cn(CELL, 'py-2 max-md:col-start-2 max-md:row-span-2 max-md:row-start-1')}>
         {onSet && (
           <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onSet}>
-            ตั้งกฎ
+            Set rule
           </Button>
         )}
       </TableCell>
@@ -547,41 +547,41 @@ function DeleteDialog({
   onDelete: () => void;
   onTurnOff: () => void;
 }) {
-  const volume = seen ? ` ราว ${fmtCount(seen.events)} event ต่อ 30 วัน` : '';
+  const volume = seen ? ` (about ${plural(seen.events, 'event')} per 30 days)` : '';
   const stops = !rule.active
-    ? 'กฎนี้ปิดใช้งานอยู่แล้ว ชื่อนี้จึงรอคัดกรองที่หน้า Violations อยู่แล้ว ลบแล้วผลเหมือนเดิม แต่ค่าที่ตั้งไว้จะหายไป'
+    ? 'This rule is already off, so the name already waits for triage in Violations. Deleting changes nothing there, but the settings are lost.'
     : rule.action === 'ignore'
-      ? `ระบบจะเลิกตัดชื่อนี้ทิ้ง event ใหม่${volume}จะขึ้นที่หน้า Violations ให้คนคัดกรอง`
+      ? `The system stops dropping this name. New events${volume} will show in Violations for triage.`
       : rule.action === 'aggregate'
-        ? `ระบบจะเลิกรวบเคสให้ชื่อนี้ (${actionText(rule.action, rule.severity, customer)}) event ใหม่จะไม่เปิดเคส แต่รอคัดกรองที่หน้า Violations`
-        : 'ระบบจะไม่เปิดเคสให้ชื่อนี้อีก event ใหม่จะรอคัดกรองที่หน้า Violations';
+        ? `The system stops aggregating this name (${actionText(rule.action, rule.severity, customer)}). New events open no incident and wait for triage in Violations.`
+        : 'The system stops opening incidents for this name. New events wait for triage in Violations.';
   return (
     <Modal
-      title={`ลบกฎของ "${rule.policy}"?`}
+      title={`Delete the rule for "${rule.policy}"?`}
       subtitle={customer.name}
       icon={<span className="flex size-9 flex-none items-center justify-center rounded-lg bg-bad-wash text-bad"><Trash2 {...ICON} /></span>}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
           {rule.active && (
             <Button variant="outline" onClick={onTurnOff}>
-              ปิดใช้งานแทน
+              Turn off instead
             </Button>
           )}
           <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad" onClick={onDelete}>
-            ลบกฎ
+            Delete rule
           </Button>
         </>
       }
     >
       <p className="text-sm leading-[22px]">{stops}</p>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] leading-5 text-ink-2">
-        <li>เคสที่เปิดไปแล้วไม่เปลี่ยน</li>
-        {rule.note && <li>หมายเหตุ "{rule.note}" จะหายไปด้วย</li>}
-        {rule.active && <li>ถ้าแค่อยากหยุดไว้ก่อน ปิดใช้งานแทนได้ ค่าและหมายเหตุยังอยู่ เปิดกลับได้ทุกเมื่อ</li>}
+        <li>Incidents already opened do not change.</li>
+        {rule.note && <li>The note "{rule.note}" is deleted too.</li>}
+        {rule.active && <li>To pause it for now, turn it off instead. The settings and note stay, and you can turn it back on any time.</li>}
       </ul>
     </Modal>
   );

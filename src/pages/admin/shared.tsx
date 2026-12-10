@@ -60,7 +60,7 @@ export function Banner({ tone, title, children, action }: { tone: Tone; title: R
 }
 
 /* The IM2 places that stop when something fails, each a link. */
-export function Breaks({ items, lead = 'กระทบ' }: { items: { label: string; href: string }[]; lead?: string }) {
+export function Breaks({ items, lead = 'Affects' }: { items: { label: string; href: string }[]; lead?: string }) {
   if (!items.length) return null;
   return (
     <span>
@@ -108,7 +108,7 @@ export function SecretInput({ id, value, onChange, invalid, autoFocus, placehold
         onChange={(e) => onChange(e.target.value)}
       />
       <InputGroupAddon align="inline-end">
-        <InputGroupButton size="icon-xs" aria-label={shown ? 'ซ่อนที่พิมพ์' : 'แสดงที่พิมพ์'} aria-pressed={shown} onClick={() => setShown(!shown)} className="pointer-coarse:size-9">
+        <InputGroupButton size="icon-xs" aria-label={shown ? 'Hide value' : 'Show value'} aria-pressed={shown} onClick={() => setShown(!shown)} className="pointer-coarse:size-9">
           {shown ? <EyeOff /> : <Eye />}
         </InputGroupButton>
       </InputGroupAddon>
@@ -148,9 +148,9 @@ export function SecretForm({
     return () => onDirty?.(false);
   }, [value, onDirty]);
   const send = () => {
-    if (!value.trim()) return setError(`วาง ${label} ใหม่`);
+    if (!value.trim()) return setError(`Paste the new ${label}.`);
     const at = expiry === 'none' || never ? null : endOfDay(day);
-    if (at !== null && !(at > Date.now())) return setError('วันหมดอายุต้องเป็นวันในอนาคต');
+    if (at !== null && !(at > Date.now())) return setError('Expiry date must be in the future.');
     const done = onSubmit(value, at);
     if (!done.ok) setError(done.text);
   };
@@ -166,7 +166,7 @@ export function SecretForm({
     >
       <div className="grid gap-1.5">
         <label htmlFor={id} className="text-[13px] leading-5 font-medium text-ink-2">
-          {label} ใหม่
+          New {label}
         </label>
         <SecretInput
           id={id}
@@ -178,19 +178,19 @@ export function SecretForm({
             setError(null);
           }}
         />
-        <p className="text-xs leading-[18px] text-muted-foreground">{note ?? 'บันทึกแล้ว IM2 ไม่แสดงค่านี้อีก เก็บแค่ว่าใครตั้งและเมื่อไร'}</p>
+        <p className="text-xs leading-[18px] text-muted-foreground">{note ?? 'Once saved, IM2 never shows this value again. It keeps only who set it and when.'}</p>
       </div>
       {expiry !== 'none' && (
         <div className="grid gap-1.5">
           <label htmlFor={`${id}-day`} className="text-[13px] leading-5 font-medium text-ink-2">
-            หมดอายุ
+            Expires
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <Input id={`${id}-day`} type="date" className="w-44 font-mono pointer-coarse:min-h-11" value={day} disabled={never} onChange={(e) => setDay(e.target.value)} />
             {expiry === 'optional' && (
               <label className="flex items-center gap-2 text-[13px] leading-5 pointer-coarse:min-h-11">
                 <Checkbox checked={never} onCheckedChange={(v) => setNever(v === true)} />
-                ไม่มีวันหมดอายุ
+                No expiry
               </label>
             )}
           </div>
@@ -207,7 +207,7 @@ export function SecretForm({
           {submit}
         </Button>
         <Button type="button" variant="ghost" className="pointer-coarse:min-h-11" onClick={onCancel}>
-          ยกเลิก
+          Cancel
         </Button>
       </div>
     </form>
@@ -232,8 +232,8 @@ export function KeyOnce({ secret, name, prefix, rotated, onDone }: { secret: str
     <Dialog open onOpenChange={(open) => !open && (stored ? onDone() : setAsking(true))}>
       <DialogContent showCloseButton={false} className="gap-0 rounded-xl bg-card p-0 sm:max-w-[600px]" data-key-once onEscapeKeyDown={(e) => !stored && (e.preventDefault(), setAsking(true))}>
         <DialogHeader className="px-6 pt-5 pb-2 text-left">
-          <DialogTitle className="text-xl leading-8 font-semibold">{rotated ? 'คีย์ใหม่' : 'คีย์'} ของ {name}</DialogTitle>
-          <DialogDescription className="text-[13px] leading-5">แสดงครั้งนี้ครั้งเดียว IM2 ไม่เก็บคีย์นี้ไว้ ปิดหน้าต่างนี้แล้วจะดูอีกไม่ได้ เหลือให้เห็นแค่ <span className="font-mono">{prefix}</span></DialogDescription>
+          <DialogTitle className="text-xl leading-8 font-semibold">{rotated ? 'New key' : 'Key'} for {name}</DialogTitle>
+          <DialogDescription className="text-[13px] leading-5">Shown only this once. IM2 does not store this key. Once you close this window, only <span className="font-mono">{prefix}</span> stays visible.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 px-6 pt-2 pb-4">
           <div className="flex items-stretch gap-2">
@@ -243,34 +243,34 @@ export function KeyOnce({ secret, name, prefix, rotated, onDone }: { secret: str
               value={secret}
               onFocus={(e) => e.currentTarget.select()}
               className="min-w-0 flex-1 rounded-md border border-line-2 bg-surface-2 px-3 py-2 font-mono text-[13px] leading-5 break-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              aria-label="คีย์ใหม่"
+              aria-label="New key"
               data-secret
             />
             <Button variant="outline" onClick={copy} className="h-auto pointer-coarse:min-h-11">
               {copied ? <Check /> : <Copy />}
-              {copied ? 'คัดลอกแล้ว' : 'คัดลอก'}
+              {copied ? 'Copied' : 'Copy'}
             </Button>
           </div>
           {rotated && <p className="text-[13px] leading-5 text-ink-2">{rotated}</p>}
           <label className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] leading-5 pointer-coarse:min-h-11">
             <Checkbox className="mt-0.5" checked={stored} onCheckedChange={(v) => setStored(v === true)} data-stored />
-            <span>ฉันเก็บคีย์นี้ไว้ในที่เก็บ secret ของระบบที่จะเรียกแล้ว</span>
+            <span>I stored this key in the calling system's secret store</span>
           </label>
         </div>
         <DialogFooter className="flex-row justify-end gap-2 border-t px-6 py-3.5">
           {asking ? (
             <div className="flex w-full flex-wrap items-center gap-2" role="alert">
-              <span className="flex-[1_1_220px] font-medium">ยังไม่ได้ยืนยันว่าเก็บคีย์แล้ว ปิดตอนนี้จะดูคีย์นี้อีกไม่ได้</span>
+              <span className="flex-[1_1_220px] font-medium">You haven't confirmed the key is stored. If you close now, you can't see it again.</span>
               <Button variant="outline" autoFocus onClick={() => setAsking(false)}>
-                กลับไปเก็บคีย์
+                Back to the key
               </Button>
               <Button variant="outline" className="border-bad text-bad hover:text-bad dark:border-bad" onClick={onDone}>
-                ปิดโดยไม่เก็บ
+                Close without storing
               </Button>
             </div>
           ) : (
             <Button disabled={!stored} onClick={onDone} className="pointer-coarse:min-h-11" data-close-key>
-              เก็บแล้ว ปิด
+              Close
             </Button>
           )}
         </DialogFooter>

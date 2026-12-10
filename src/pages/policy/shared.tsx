@@ -1,6 +1,6 @@
 import { FilePlus2, Inbox, Layers, VolumeX } from 'lucide-react';
 import { POLICY_ACTION_HINT, POLICY_ACTION_LABEL, POLICY_EMAIL_LABEL, aggregateWindow, policyKey, reviewsMail } from '../../policies';
-import { fmtAge, fmtMinutes, SEVERITY_LABEL, SEVERITY_ORDER } from '../../lib';
+import { fmtAge, fmtMinutes, plural, SEVERITY_LABEL, SEVERITY_ORDER } from '../../lib';
 import { Field, ICON_SM, Segmented, SevTag } from '../../ui';
 import type { Customer, PolicyAction, PolicyEmail, PolicyRule, PolicySeen, Severity } from '../../types';
 import { cn } from '@/components/lib/utils';
@@ -30,7 +30,7 @@ export const sameValues = (a: RuleValues, b: RuleValues) => {
 };
 
 /* Why these values cannot be saved yet, or null. */
-export const valuesProblem = (v: RuleValues) => (v.action === 'aggregate' && !v.severity ? 'เลือกระดับของเคสที่รวบ' : null);
+export const valuesProblem = (v: RuleValues) => (v.action === 'aggregate' && !v.severity ? 'Choose a severity for the aggregated incident.' : null);
 
 export const ACTIONS: PolicyAction[] = ['single', 'aggregate', 'ignore'];
 
@@ -38,27 +38,28 @@ export const ACTIONS: PolicyAction[] = ['single', 'aggregate', 'ignore'];
 export const ACTION_ICON = { single: FilePlus2, aggregate: Layers, ignore: VolumeX } as const;
 export const UNSET_ICON = Inbox;
 
-/* "รวบเคส · สูง · ภายใน 8 ชม." */
+/* "Aggregate · High · within 8 h" */
 export function actionText(action: PolicyAction, severity: Severity | null, customer: Customer) {
   if (action !== 'aggregate' || !severity) return POLICY_ACTION_LABEL[action];
-  return `${POLICY_ACTION_LABEL.aggregate} · ${SEVERITY_LABEL[severity]} · ภายใน ${fmtMinutes(aggregateWindow(customer, severity))}`;
+  return `${POLICY_ACTION_LABEL.aggregate} · ${SEVERITY_LABEL[severity]} · within ${fmtMinutes(aggregateWindow(customer, severity))}`;
 }
 
 /* What happens to the mail, said the way it will really go: a "follow the customer" rule says what the customer has. */
 export function mailText(v: Pick<RuleValues, 'action' | 'email'>, customer: Customer) {
-  if (v.action === 'ignore') return 'ไม่มีเมล';
+  if (v.action === 'ignore') return 'No email';
   const review = reviewsMail({ email: v.email } as PolicyRule, customer);
-  return `${review ? 'ตรวจก่อนส่ง' : 'ส่งทันที'}${v.email === 'default' ? ' ตามลูกค้า' : ''}`;
+  return `${review ? 'Review before sending' : 'Send immediately'}${v.email === 'default' ? ' (customer default)' : ''}`;
 }
 
-export const customerMail = (customer: Customer) => (customer.reviewBeforeSend ? 'ตรวจก่อนส่ง' : 'ส่งทันที');
+export const customerMail = (customer: Customer) => (customer.reviewBeforeSend ? 'Review before sending' : 'Send immediately');
 
 export const fmtCount = (n: number) => n.toLocaleString('en-US');
 
 /* What the customer's SIEM did with a name lately, the same windows the old suggestions used. */
 export function seenText(seen: PolicySeen | undefined, now: number) {
-  if (!seen) return 'ยังไม่เคยเห็นใน SIEM ของลูกค้านี้';
-  return `${fmtCount(seen.events)} event ใน 30 วัน · ${fmtCount(seen.cases)} เคสใน 180 วัน · ล่าสุด ${fmtAge(now - seen.lastAt)}ที่แล้ว`;
+  if (!seen) return 'Not seen in this customer’s SIEM yet';
+  const age = fmtAge(now - seen.lastAt);
+  return `${plural(seen.events, 'event')} in 30 days · ${plural(seen.cases, 'incident')} in 180 days · last ${age === '0 min' ? 'just now' : `${age} ago`}`;
 }
 
 export const seenOf = (seen: PolicySeen[], customerId: string, name: string) => seen.find((s) => s.customerId === customerId && policyKey(s.policy) === policyKey(name));
@@ -101,13 +102,13 @@ export function RuleFields({ value, onChange, customer, names }: { value: RuleVa
   const opensCase = value.action !== 'ignore';
   return (
     <>
-      <Field label="เมื่อ Policy นี้เกิด">
+      <Field label="When this policy fires">
         <RadioGroup
           value={value.action}
           /* Severity belongs to aggregate only, so another action clears it and coming back asks again. */
           onValueChange={(a) => set({ action: a as PolicyAction, severity: null })}
           className="gap-2"
-          aria-label="สิ่งที่ระบบทำ"
+          aria-label="What the system does"
         >
           {ACTIONS.map((a) => {
             const Icon = ACTION_ICON[a];
@@ -127,14 +128,14 @@ export function RuleFields({ value, onChange, customer, names }: { value: RuleVa
 
       {value.action === 'aggregate' && (
         <Field
-          label="ระดับของเคสที่รวบ"
+          label="Severity of the aggregated incident"
           hint={
             customer
-              ? `ระดับตั้ง SLA ของเคส และเคสรับ event ใหม่ของ Policy และ entity เดียวกันต่อไปเท่ากับเวลา MTTR ของระดับนั้นที่ ${customer.name}`
-              : 'เลือกลูกค้าก่อน จึงจะเห็นว่าเคสรวบ event นานเท่าไร'
+              ? `Severity sets the incident’s SLA. The incident keeps taking new events with the same policy and entity for that severity’s MTTR at ${customer.name}.`
+              : 'Choose a customer first to see how long the incident keeps aggregating events.'
           }
         >
-          <RadioGroup value={value.severity ?? ''} onValueChange={(s) => set({ severity: s as Severity })} className="grid grid-cols-4 gap-2 max-md:grid-cols-2" aria-label="ระดับของเคสที่รวบ">
+          <RadioGroup value={value.severity ?? ''} onValueChange={(s) => set({ severity: s as Severity })} className="grid grid-cols-4 gap-2 max-md:grid-cols-2" aria-label="Severity of the aggregated incident">
             {SEVERITY_ORDER.map((s) => (
               <label key={s} className={cn(OPTION, 'flex-col gap-1')}>
                 <span className="flex items-center gap-2">
@@ -144,7 +145,7 @@ export function RuleFields({ value, onChange, customer, names }: { value: RuleVa
                 <span className="text-xs leading-[18px] text-muted-foreground">
                   {customer ? (
                     <>
-                      ภายใน {fmtMinutes(aggregateWindow(customer, s))}
+                      within {fmtMinutes(aggregateWindow(customer, s))}
                     </>
                   ) : (
                     '—'
@@ -158,44 +159,44 @@ export function RuleFields({ value, onChange, customer, names }: { value: RuleVa
 
       {opensCase ? (
         <Field
-          label="เมลถึงลูกค้า"
+          label="Email to customer"
           hint={
             value.email === 'default'
               ? customer
-                ? `ตามที่ตั้งไว้ที่ลูกค้า ตอนนี้ ${customer.name} ตั้งเป็น "${customerMail(customer)}"`
-                : 'ตามที่ตั้งไว้ที่ลูกค้าแต่ละราย'
+                ? `Follows the customer setting. ${customer.name} is set to "${customerMail(customer)}".`
+                : 'Follows each customer’s setting.'
               : value.email === 'review'
-                ? 'เมลที่ระบบเตรียมไว้รอตรวจที่หน้าประวัติการส่ง ระหว่างรอ MTTD ยังนับต่อ'
-                : 'เมลที่ระบบเตรียมไว้ออกทันทีโดยไม่มีใครตรวจ'
+                ? 'The prepared email waits for review in Outbox. MTTD keeps counting while it waits.'
+                : 'The prepared email goes out at once with no review.'
           }
         >
           <Segmented
-            label="เมลถึงลูกค้า"
+            label="Email to customer"
             value={value.email}
             onChange={(email: PolicyEmail) => set({ email })}
             options={(['default', 'auto', 'review'] as PolicyEmail[]).map((e) => ({ id: e, label: POLICY_EMAIL_LABEL[e] }))}
           />
         </Field>
       ) : (
-        <Field label="เมลถึงลูกค้า">
-          <p className="text-[13px] leading-5 text-muted-foreground">ไม่เปิดเคส จึงไม่มีเมล</p>
+        <Field label="Email to customer">
+          <p className="text-[13px] leading-5 text-muted-foreground">No incident, so no email.</p>
         </Field>
       )}
 
-      <Field label="หมายเหตุ" hint="ทำไมจึงตั้งแบบนี้ คนที่มาเปิดดูทีหลังจะได้ไม่ต้องเดา">
+      <Field label="Note" hint="Why it is set this way, so whoever looks later does not have to guess">
         <Textarea rows={2} value={value.note} onChange={(e) => set({ note: e.target.value })} />
       </Field>
 
       <label className="flex cursor-pointer items-start gap-3 pointer-coarse:min-h-11">
         <Switch checked={value.active} onCheckedChange={(active) => set({ active })} className="mt-0.5" />
         <span className="flex flex-col">
-          <span className="text-sm leading-5 font-medium">เปิดใช้งาน</span>
+          <span className="text-sm leading-5 font-medium">Active</span>
           <span className="text-xs leading-[18px] text-muted-foreground">
             {value.active
               ? names > 1
-                ? `ใช้กับทั้ง ${names} ชื่อทันทีที่บันทึก`
-                : 'ใช้ทันทีที่บันทึก'
-              : 'เก็บค่าไว้แต่ยังไม่ทำงาน ชื่อนี้จะไม่เปิดเคสและรอคัดกรองที่หน้า Violations'}
+                ? `Applies to all ${names} names as soon as you save`
+                : 'Applies as soon as you save'
+              : 'Settings are kept but not applied. This name opens no incident and waits for triage in Violations'}
           </span>
         </span>
       </label>

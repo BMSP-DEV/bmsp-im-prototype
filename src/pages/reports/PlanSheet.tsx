@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { plural } from '../../lib';
 import {
   REPORT_CADENCE_LABEL,
   REPORT_FORMAT_LABEL,
@@ -86,7 +87,7 @@ export function PlanSheet({
       updatedBy: '',
     };
     const undo = saveReportPlan(next);
-    toast(plan ? `บันทึกแผน ${next.name} ของ ${customer.name} แล้ว มีผลทุกฉบับต่อจากนี้` : `เพิ่มแผน ${next.name} ของ ${customer.name} แล้ว`, undo);
+    toast(plan ? `Saved plan ${next.name} for ${customer.name}. Applies to all future editions.` : `Added plan ${next.name} for ${customer.name}.`, undo);
     onSaved(next);
     onClose();
   };
@@ -96,18 +97,18 @@ export function PlanSheet({
 
   return (
     <Sheet
-      title={readOnly ? 'แผนรายงาน' : plan ? 'ตั้งค่าแผนรายงาน' : 'เพิ่มแผนรายงาน'}
+      title={readOnly ? 'Report plan' : plan ? 'Plan settings' : 'Add report plan'}
       onClose={onClose}
       dirty={!readOnly && (plan ? changed : Boolean(name.trim()))}
       footer={
         !readOnly && (
         <div className="flex w-full items-center gap-2">
-          <p className={cn(NOTE, 'min-w-0 flex-1')}>{plan ? 'มีผลทุกฉบับต่อจากนี้ ฉบับที่ส่งแล้วไม่เปลี่ยน' : 'ฉบับแรกสร้างเมื่อรอบปัจจุบันจบ'}</p>
+          <p className={cn(NOTE, 'min-w-0 flex-1')}>{plan ? 'Applies to all future editions. Sent editions do not change.' : 'The first edition is built when the current period ends.'}</p>
           <Button variant="ghost" onClick={onClose}>
-            ยกเลิก
+            Cancel
           </Button>
           <Button onClick={save} disabled={Boolean(plan) && !changed}>
-            {plan ? 'บันทึกแผน' : 'เพิ่มแผน'}
+            {plan ? 'Save plan' : 'Add plan'}
           </Button>
         </div>
         )
@@ -116,7 +117,7 @@ export function PlanSheet({
       {/* A disabled fieldset turns every control inside it off at once, values still shown. */}
       <fieldset disabled={readOnly} className="contents">
       {!plan && (
-        <Field label="ลูกค้า">
+        <Field label="Customer">
           <NativeSelect value={cid} className="w-full" onChange={(ev) => setCid(ev.target.value)} wrapperClassName="w-full">
             {customers.map((c) => (
               <NativeSelectOption key={c.id} value={c.id}>
@@ -127,31 +128,31 @@ export function PlanSheet({
         </Field>
       )}
 
-      <Field label="ชื่อรายงาน" hint={touched && nameBad ? 'ใส่ชื่อรายงาน' : clash ? `${customer?.name} มีแผนชื่อนี้อยู่แล้ว` : 'ชื่อนี้ขึ้นบนปกและเป็นต้นชื่อไฟล์'}>
+      <Field label="Report name" hint={touched && nameBad ? 'Enter a report name.' : clash ? `${customer?.name} already has a plan with this name.` : 'Shown on the cover and at the start of the file name.'}>
         <Input value={name} aria-invalid={(touched && nameBad) || clash} onChange={(ev) => setName(ev.target.value)} />
       </Field>
 
       <div className="grid grid-cols-2 gap-4">
-        <Field label="รอบ">
-          <Segmented label="รอบรายงาน" value={cadence} onChange={setCadence} disabled={readOnly} options={(['daily', 'monthly'] as const).map((id) => ({ id, label: REPORT_CADENCE_LABEL[id] }))} />
+        <Field label="Frequency">
+          <Segmented label="Report frequency" value={cadence} onChange={setCadence} disabled={readOnly} options={(['daily', 'monthly'] as const).map((id) => ({ id, label: REPORT_CADENCE_LABEL[id] }))} />
         </Field>
-        <Field label="ภาษาในเอกสาร">
-          <Segmented label="ภาษาในเอกสาร" value={language} onChange={setLanguage} disabled={readOnly} options={(['th', 'en'] as const).map((id) => ({ id, label: REPORT_LANGUAGE_LABEL[id] }))} />
+        <Field label="Document language">
+          <Segmented label="Document language" value={language} onChange={setLanguage} disabled={readOnly} options={(['th', 'en'] as const).map((id) => ({ id, label: REPORT_LANGUAGE_LABEL[id] }))} />
         </Field>
       </div>
 
       <Field
-        label="รูปแบบไฟล์"
+        label="File format"
         hint={
           dropped.length
-            ? `รูปแบบนี้ไม่มี ${dropped.map((s) => SECTION_CATALOGUE[s.id].label).join(', ')} จึงเหลือ ${printing.length} ส่วน`
-            : `พิมพ์ ${printing.length} ส่วนตามที่เปิดไว้ในแผน`
+            ? `This format has no ${dropped.map((s) => SECTION_CATALOGUE[s.id].labelEn).join(', ')}, so ${plural(printing.length, 'section')} remain.`
+            : `Prints the ${plural(printing.length, 'section')} turned on in the plan.`
         }
       >
-        <Segmented label="รูปแบบไฟล์" value={format} onChange={setFormat} disabled={readOnly} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
+        <Segmented label="File format" value={format} onChange={setFormat} disabled={readOnly} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
       </Field>
 
-      <Field label="ผู้รับ" hint={emails.length ? `${emails.length} ที่อยู่` : 'ไม่มีผู้รับ ฉบับจะส่งไม่ได้'}>
+      <Field label="Recipients" hint={emails.length ? plural(emails.length, 'address', 'addresses') : 'No recipients, so editions cannot be sent.'}>
         <div className="flex flex-col">
           {customer?.departments.map((d) => {
             const on = depts.includes(d.id);
@@ -160,28 +161,28 @@ export function PlanSheet({
                 <Checkbox className="mt-0.5" checked={on} onCheckedChange={() => setDepts(on ? depts.filter((x) => x !== d.id) : [...depts, d.id])} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] leading-5">{d.name}</span>
-                  <span className="block font-mono text-xs leading-[18px] break-all text-muted-foreground">{d.contacts.map((c) => c.email).join(', ') || 'ยังไม่มีอีเมล'}</span>
+                  <span className="block font-mono text-xs leading-[18px] break-all text-muted-foreground">{d.contacts.map((c) => c.email).join(', ') || 'No email yet'}</span>
                 </span>
               </label>
             );
           })}
-          {!customer?.departments.length && <p className={NOTE}>ลูกค้ารายนี้ยังไม่มีหน่วยงาน เพิ่มที่หน้าลูกค้า</p>}
+          {!customer?.departments.length && <p className={NOTE}>This customer has no departments yet. Add them on the Customers page.</p>}
         </div>
       </Field>
 
-      <Field label="การส่ง" hint={sendMode === 'auto' ? 'ฉบับที่ผ่านทุกการตรวจจะส่งเองทันทีที่สร้างเสร็จ' : 'รอคนตรวจแล้วกดส่ง'}>
-        <Segmented label="การส่ง" value={sendMode} onChange={setSendMode} disabled={readOnly} options={(['review', 'auto'] as const).map((id) => ({ id, label: id === 'review' ? 'ตรวจก่อนส่ง' : 'ส่งเลย' }))} />
+      <Field label="Delivery" hint={sendMode === 'auto' ? 'Editions that pass every check are sent as soon as they are built.' : 'Waits for someone to review and send.'}>
+        <Segmented label="Delivery" value={sendMode} onChange={setSendMode} disabled={readOnly} options={(['review', 'auto'] as const).map((id) => ({ id, label: id === 'review' ? 'Review before sending' : 'Send immediately' }))} />
       </Field>
 
       <Field
-        label="กำหนดส่ง (ชม. หลังรอบจบ)"
-        hint={touched && dueBad ? `ใส่จำนวนชั่วโมงเต็ม 1 ถึง ${MAX_DUE}` : `${REPORT_SEND_MODE_LABEL[sendMode]} · เลยเวลานี้แล้วขึ้นว่าเลยกำหนด`}
+        label="Due (h after the period ends)"
+        hint={touched && dueBad ? `Enter whole hours from 1 to ${MAX_DUE}.` : `${REPORT_SEND_MODE_LABEL[sendMode]} · Marked overdue after this time.`}
       >
         <Input className="w-28 font-mono" inputMode="numeric" value={due} aria-invalid={touched && dueBad} onChange={(ev) => setDue(ev.target.value)} />
       </Field>
 
-      <Field label="เปิดใช้แผน" hint={active ? 'สร้างฉบับใหม่ทุกครั้งที่รอบจบ' : 'หยุดสร้างฉบับใหม่ ฉบับเดิมยังอยู่'}>
-        <Toggle checked={active} onChange={setActive} disabled={readOnly} label="เปิดใช้แผน" />
+      <Field label="Plan active" hint={active ? 'Builds a new edition each time a period ends.' : 'No new editions are built. Existing ones stay.'}>
+        <Toggle checked={active} onChange={setActive} disabled={readOnly} label="Plan active" />
       </Field>
       </fieldset>
     </Sheet>

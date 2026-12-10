@@ -49,7 +49,7 @@ export function CommandPalette() {
       .slice(0, q ? 8 : 5)
       .map<Item>((inc) => ({
         id: inc.id,
-        group: q ? 'เคส' : 'เคสเร่งด่วน',
+        group: q ? 'Incidents' : 'Urgent incidents',
         label: inc.title,
         meta: (
           <>
@@ -74,7 +74,7 @@ export function CommandPalette() {
             .filter((c) => q && `${c.code} ${c.name}`.toLowerCase().includes(q))
             .map<Item>((c) => ({
               id: c.id,
-              group: 'ดูคิวของลูกค้า',
+              group: 'Customer queues',
               label: c.name,
               meta: <span className="font-mono text-xs text-muted-foreground">{c.code}</span>,
               run: () => {
@@ -86,20 +86,20 @@ export function CommandPalette() {
 
     const pages = (
       [
-        ['/work', 'ไปหน้างาน'],
-        ['/cases', 'ไปหน้าเคสทั้งหมด'],
-        ['/sla', 'ไปหน้า SLA และ KPI'],
-        ['/customers', 'ไปหน้าลูกค้า'],
-        ['/templates', 'ไปหน้า Template รายงานและเมล'],
-        ['/ioc', 'ไปหน้า IoC'],
+        ['/work', 'Go to Queue'],
+        ['/cases', 'Go to Incidents'],
+        ['/sla', 'Go to SLA & KPI'],
+        ['/customers', 'Go to Customers'],
+        ['/templates', 'Go to Templates'],
+        ['/ioc', 'Go to IoC'],
       ] as [string, string][]
     ).filter(([path]) => can(PAGE_RESOURCE[path.slice(1)]));
     const commands = [
-      ...pages.map<Item>(([path, label]) => ({ id: path, group: 'คำสั่ง', label, run: open(path) })),
+      ...pages.map<Item>(([path, label]) => ({ id: path, group: 'Commands', label, run: open(path) })),
       {
         id: 'theme',
-        group: 'คำสั่ง',
-        label: theme === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด',
+        group: 'Commands',
+        label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
         run: () => {
           setTheme(theme === 'dark' ? 'light' : 'dark');
           close();
@@ -121,10 +121,10 @@ export function CommandPalette() {
 
   /* shadcn's Command dialog; the list is ranked here (SLA first), so cmdk's own filter is off. */
   return (
-    <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title="ค้นหาและคำสั่ง" description="ค้นหาเคส IP Hash ลูกค้า หรือคำสั่ง" shouldFilter={false} showCloseButton={false} className="top-[18%] translate-y-0 sm:max-w-xl">
-      <CommandInput placeholder="ค้นหาเคส IP Hash ผู้ใช้ ลูกค้า หรือคำสั่ง" value={query} onValueChange={setQuery} />
+    <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title="Search and commands" description="Search incidents, IPs, hashes, customers or commands" shouldFilter={false} showCloseButton={false} className="top-[18%] translate-y-0 sm:max-w-xl">
+      <CommandInput placeholder="Search incidents, IPs, hashes, users, customers or commands" value={query} onValueChange={setQuery} />
       <CommandList className="max-h-[min(60vh,440px)]">
-        <CommandEmpty>ไม่พบผลลัพธ์สำหรับ “{query}”</CommandEmpty>
+        <CommandEmpty>No results for “{query}”</CommandEmpty>
         {groups.map(([group, list]) => (
           <CommandGroup key={group} heading={group}>
             {list.map((item) => (

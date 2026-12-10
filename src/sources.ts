@@ -28,11 +28,11 @@ export const DEFAULT_SILENCE_H = 2;
 
 export type SourceStatus = 'silent' | 'never' | 'gaps' | 'ok' | 'off';
 export const SOURCE_STATUS_LABEL: Record<SourceStatus, string> = {
-  silent: 'หยุดส่ง',
-  never: 'ยังไม่เคยได้รับ',
-  gaps: 'ขาดบางช่วง',
-  ok: 'ปกติ',
-  off: 'ไม่เฝ้า',
+  silent: 'Offline',
+  never: 'Never received',
+  gaps: 'Gaps',
+  ok: 'OK',
+  off: 'Not monitored',
 };
 
 export const thresholdOf = (s: LogSource, defaultH: number) => s.thresholdH ?? defaultH;
@@ -118,7 +118,7 @@ export function longestQuiet(s: LogSource, now = NOW) {
   return best;
 }
 
-/* Hours of the last 24 (since first seen) that had at least one log: the old "x/24 ชม.". */
+/* Hours of the last 24 (since first seen) that had at least one log: the old "x/24 h". */
 export function hoursWithLogs(s: LogSource, now = NOW) {
   const hours = last24(s, now);
   const top = Math.floor(now / HOUR) * HOUR;
@@ -133,13 +133,13 @@ export function hoursWithLogs(s: LogSource, now = NOW) {
    - off: kept in the list and not watched. */
 export function sourceStatus(s: LogSource, defaultH: number, now = NOW): { status: SourceStatus; text: string } {
   const th = thresholdOf(s, defaultH);
-  if (!s.watch) return { status: 'off', text: s.watchNote ?? 'ไม่เฝ้า' };
+  if (!s.watch) return { status: 'off', text: s.watchNote ?? 'Not monitored' };
   const seen = lastSeenOf(s, now);
-  if (seen === null) return { status: 'never', text: `ยังไม่มี log ตั้งแต่เพิ่มเมื่อ ${fmtAge(now - s.addedAt)}ที่แล้ว` };
-  if (now - seen > th * HOUR) return { status: 'silent', text: `ไม่มี log มา ${fmtAge(now - seen)} เกณฑ์ ${th} ชม.` };
+  if (seen === null) return { status: 'never', text: `No logs since it was added ${fmtAge(now - s.addedAt)} ago` };
+  if (now - seen > th * HOUR) return { status: 'silent', text: `No logs for ${fmtAge(now - seen)} · offline after ${th} h` };
   const quiet = longestQuiet(s, now);
-  if (quiet.hours > th) return { status: 'gaps', text: `เงียบ ${quiet.hours} ชม. ช่วง ${fmtTime(quiet.from)}–${fmtTime(quiet.from + quiet.hours * HOUR)} แล้วกลับมา` };
-  return { status: 'ok', text: s.batchHour !== null ? `ส่งวันละครั้งตอน ${String(s.batchHour).padStart(2, '0')}:00 ล่าสุด ${fmtTime(seen)}` : 'ส่งต่อเนื่อง' };
+  if (quiet.hours > th) return { status: 'gaps', text: `Quiet for ${quiet.hours} h, ${fmtTime(quiet.from)}–${fmtTime(quiet.from + quiet.hours * HOUR)}, then resumed` };
+  return { status: 'ok', text: s.batchHour !== null ? `Sends daily at ${String(s.batchHour).padStart(2, '0')}:00 · last ${fmtTime(seen)}` : 'Sending continuously' };
 }
 
 /* What waits on a person in the SOC: sources that stopped or never started, unless the customer was already told,

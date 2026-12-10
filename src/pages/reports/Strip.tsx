@@ -10,7 +10,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { NOTE } from '../flow/parts';
 import { STATE_TONE, type Edition } from './model';
 
-/* The strip is the pile of editions waiting on the desk, most urgent first, and its count is the sidebar's. ถัดไป
+/* The strip is the pile of editions waiting on the desk, most urgent first, and its count is the sidebar's. Next
    hands over the next one; the menu beside it reaches every plan and every issue ever built, so an old sent edition
    can be opened and read without leaving the desk. */
 
@@ -43,7 +43,7 @@ export function Strip({
         <Keycap>K</Keycap>
       </span>
       <Button variant="outline" size="sm" disabled={!onNext} onClick={() => onNext?.()} className="pointer-coarse:min-h-11">
-        ถัดไป
+        Next
         <ArrowRight {...ICON_SM} />
       </Button>
       <Archive all={all} plans={plans} nameOf={nameOf} now={now} selId={selId} onPick={onPick} />
@@ -54,18 +54,18 @@ export function Strip({
       <div className={cn('flex flex-none items-center gap-2 py-2 pl-4', stacked ? 'border-b pr-1' : 'flex-col items-start justify-center gap-0.5 border-r pr-4')}>
         <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-1.5 text-[13px] leading-5">
-          <span className="font-medium">ต้องจัดการ</span>
+          <span className="font-medium">Needs attention</span>
           <b className={cn('font-mono text-xl leading-6 font-medium', waiting.some((e) => e.overdue) ? 'text-warn' : 'text-foreground')} data-count="reports">
             {waiting.length}
           </b>
-          <span className="text-ink-2">ฉบับ</span>
+          <span className="text-ink-2">{waiting.length === 1 ? 'edition' : 'editions'}</span>
         </p>
-          <p className={cn(NOTE, 'whitespace-nowrap')}>เลยกำหนดก่อน แล้วตามกำหนดส่ง</p>
+          <p className={cn(NOTE, 'whitespace-nowrap')}>Overdue first, then by due time</p>
         </div>
         {stacked && handover}
       </div>
 
-      <ul className="flex min-w-0 flex-1 items-stretch gap-2 overflow-x-auto px-3 py-2" aria-label="ฉบับที่ต้องจัดการ">
+      <ul className="flex min-w-0 flex-1 items-stretch gap-2 overflow-x-auto px-3 py-2" aria-label="Editions that need attention">
         {waiting.map((e) => (
           <li key={e.issue.id} className="flex">
             <Chip e={e} on={e.issue.id === selId} onPick={() => onPick(e.issue.id)} />
@@ -74,9 +74,9 @@ export function Strip({
         {!waiting.length && (
           <li className="flex items-center gap-2 px-1">
             <Pill tone="green" className="font-normal text-ink-2">
-              ส่งครบทุกฉบับที่ถึงกำหนดแล้ว
+              All due editions sent
             </Pill>
-            <span className={NOTE}>ฉบับต่อไปสร้างเมื่อรอบปัจจุบันจบ</span>
+            <span className={NOTE}>The next edition is built when the current period ends.</span>
           </li>
         )}
       </ul>
@@ -92,7 +92,7 @@ function Chip({ e, on, onPick }: { e: Edition; on: boolean; onPick: () => void }
       type="button"
       onClick={onPick}
       aria-current={on ? 'true' : undefined}
-      title={`${e.customer.name} · ${e.plan.name} · ${e.periodText} · ${REPORT_STATE_LABEL[e.state]}${e.overdue ? ' · เลยกำหนด' : ''}`}
+      title={`${e.customer.name} · ${e.plan.name} · ${e.periodText} · ${REPORT_STATE_LABEL[e.state]}${e.overdue ? ' · Overdue' : ''}`}
       className={cn(
         'flex w-[196px] flex-none flex-col justify-center gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors',
         'outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
@@ -104,7 +104,7 @@ function Chip({ e, on, onPick }: { e: Edition; on: boolean; onPick: () => void }
         <Pill tone={STATE_TONE[e.state]} className="flex-none text-[11px] font-normal">
           {REPORT_STATE_LABEL[e.state]}
         </Pill>
-        {e.overdue && <span className="flex-none text-[11px] leading-[18px] font-medium text-warn">เลยกำหนด</span>}
+        {e.overdue && <span className="flex-none text-[11px] leading-[18px] font-medium text-warn">Overdue</span>}
       </span>
       <span className="truncate text-[11px] leading-[18px] text-ink-2">{e.periodText}</span>
     </button>
@@ -133,9 +133,9 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
       align="right"
       width={420}
       trigger={
-        <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" aria-label="ทุกแผนและฉบับก่อนหน้า" title="ทุกแผนและฉบับก่อนหน้า">
+        <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" aria-label="All plans and past editions" title="All plans and past editions">
           <History {...ICON_SM} className="muted" />
-          <span className="max-sm:hidden">ทุกแผน</span>
+          <span className="max-sm:hidden">All plans</span>
         </Button>
       }
     >
@@ -143,13 +143,13 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
         <div className="flex flex-col">
           <div className="flex-none p-1 pb-2" role="search">
             <label className="sr-only" htmlFor="rpc-find">
-              ค้นหาลูกค้า แผน รอบ หรือเลขที่รายงาน
+              Search customer, plan, period or report no.
             </label>
             <InputGroup className="h-8 pointer-coarse:min-h-11">
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
-              <InputGroupInput id="rpc-find" autoFocus placeholder="ค้นหาลูกค้า แผน รอบ หรือเลขที่รายงาน" value={text} onChange={(ev) => setText(ev.target.value)} />
+              <InputGroupInput id="rpc-find" autoFocus placeholder="Search customer, plan, period or report no." value={text} onChange={(ev) => setText(ev.target.value)} />
             </InputGroup>
           </div>
           <div className="flex max-h-[min(60vh,440px)] flex-col overflow-y-auto">
@@ -161,7 +161,7 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
                     {g.plan.name} · {REPORT_CADENCE_LABEL[g.plan.cadence]}
                   </span>
                 </h3>
-                {g.rows.length === 0 && <p className={cn(NOTE, 'px-2 pb-1')}>ยังไม่มีฉบับ · ฉบับแรก {firstIssueText(g.plan, now)}</p>}
+                {g.rows.length === 0 && <p className={cn(NOTE, 'px-2 pb-1')}>No editions yet · {firstIssueText(g.plan, now)}</p>}
                 <ul className="flex flex-col">
                   {g.rows.map((e) => (
                     <li key={e.issue.id}>
@@ -181,7 +181,7 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
                         <Pill tone={STATE_TONE[e.state]} className="w-[92px] flex-none text-[11px] font-normal">
                           {REPORT_STATE_LABEL[e.state]}
                         </Pill>
-                        {e.overdue && <span className="flex-none text-[11px] font-medium text-warn">เลยกำหนด</span>}
+                        {e.overdue && <span className="flex-none text-[11px] font-medium text-warn">Overdue</span>}
                         <span className="ml-auto flex-none font-mono text-[11px] text-muted-foreground">
                           {e.issue.sent ? fmtTime(e.issue.sent.at) : reportNo(e.plan.cadence, e.issue.periodStart)}
                         </span>
@@ -193,9 +193,9 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
             ))}
             {groups.length === 0 && (
               <div className="flex flex-col items-start gap-1 p-3">
-                <p className="text-[13px] leading-5">ไม่พบแผนหรือฉบับที่ตรงกับ “{text.trim()}”</p>
+                <p className="text-[13px] leading-5">No plans or editions match “{text.trim()}”</p>
                 <Button variant="link" size="inline" onClick={() => setText('')}>
-                  ล้างคำค้น
+                  Clear search
                 </Button>
               </div>
             )}
@@ -208,5 +208,5 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
 
 const firstIssueText = (plan: ReportPlan, now: number) => {
   const at = nextIssueAt(plan, now);
-  return at ? `สร้างเมื่อ ${fmtDateTime(at)}` : 'แผนนี้ปิดอยู่';
+  return at ? `First edition ${fmtDateTime(at)}` : 'Plan is off';
 };

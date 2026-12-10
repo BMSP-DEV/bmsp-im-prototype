@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Eye, EyeOff, MoreHorizontal, PencilLine, Plus, SkipForward, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { plural } from '../../lib';
 import { REPORT_CADENCE_LABEL, REPORT_FORMAT_LABEL, REPORT_LANGUAGE_LABEL, SECTION_CATALOGUE, planEmails } from '../../reports';
 import { ICON, ICON_SM, Pill, Popover } from '../../ui';
 import type { ReportSectionId } from '../../types';
@@ -9,7 +10,7 @@ import type { Edition, OutlineRow } from './model';
 
 /* The outline is the plan's table of contents for this one edition: every slot in order with what became of it, and
    the actions that make sense on it. Two kinds of action live here and they must never be confused, so the ones that
-   change the plan are kept under their own heading and say "ทุกฉบับต่อจากนี้". */
+   change the plan are kept under their own heading and say "Applies to all future editions". */
 
 export interface OutlineActions {
   jump: (id: ReportSectionId) => void;
@@ -27,12 +28,12 @@ interface Mark {
 }
 
 function markOf(r: OutlineRow): Mark {
-  if (r.use === 'blocked') return { word: 'สร้างไม่ได้', warn: true };
-  if (r.use === 'skipped') return { word: 'ข้ามในฉบับนี้', struck: true };
-  if (r.use === 'off') return { word: r.offInPlan ? 'ปิดในแผน' : 'ไม่มีในรูปแบบนี้', struck: true };
-  if (r.use === 'empty') return r.required ? { word: 'ต้องเขียน', warn: true } : { word: 'ว่าง จึงไม่ใส่', struck: true };
-  if (r.warns.length) return { word: 'มีคำเตือน', warn: true };
-  return { word: r.fill === 'manual' ? 'เขียนแล้ว' : 'พร้อม' };
+  if (r.use === 'blocked') return { word: 'Cannot build', warn: true };
+  if (r.use === 'skipped') return { word: 'Skipped', struck: true };
+  if (r.use === 'off') return { word: r.offInPlan ? 'Off in plan' : 'Not in this format', struck: true };
+  if (r.use === 'empty') return r.required ? { word: 'To write', warn: true } : { word: 'Empty, left out', struck: true };
+  if (r.warns.length) return { word: 'Warning', warn: true };
+  return { word: r.fill === 'manual' ? 'Written' : 'Ready' };
 }
 
 export function Outline({
@@ -71,16 +72,16 @@ export function Outline({
           </div>
           <Button variant="outline" size="sm" className="flex-none pointer-coarse:min-h-11" onClick={act.openPlan}>
             <SlidersHorizontal {...ICON_SM} className="muted" />
-            {canPlan ? 'ตั้งค่าแผน' : 'ดูแผน'}
+            {canPlan ? 'Plan settings' : 'View plan'}
           </Button>
         </div>
-        <p className={cn(NOTE, 'truncate')} title={`ผู้รับ ${to.length} ที่อยู่`}>
-          {REPORT_CADENCE_LABEL[e.plan.cadence]} · {REPORT_FORMAT_LABEL[e.plan.format]} · {REPORT_LANGUAGE_LABEL[e.plan.language]} · ผู้รับ <span className="font-mono">{to.length}</span>
+        <p className={cn(NOTE, 'truncate')} title={plural(to.length, 'recipient address', 'recipient addresses')}>
+          {REPORT_CADENCE_LABEL[e.plan.cadence]} · {REPORT_FORMAT_LABEL[e.plan.format]} · {REPORT_LANGUAGE_LABEL[e.plan.language]} · Recipients <span className="font-mono">{to.length}</span>
         </p>
       </header>
 
       <h3 className="flex flex-none items-baseline gap-2 px-4 pt-3 pb-1 text-xs leading-[18px] font-medium text-ink-2">
-        ส่วนของรายงาน
+        Report sections
         <span className="font-mono text-xs font-normal text-muted-foreground">{rows.filter((r) => r.use === 'in').length}/{rows.length}</span>
       </h3>
 
@@ -105,9 +106,9 @@ export function Outline({
                 )}
               >
                 <span className="flex w-full items-baseline gap-2">
-                  <span className={cn('min-w-0 flex-1 truncate text-[13px] leading-5', on && 'font-medium', mark.struck ? 'text-muted-foreground line-through' : 'text-foreground')} title={r.thaiLabel}>
+                  <span className={cn('min-w-0 flex-1 truncate text-[13px] leading-5', on && 'font-medium', mark.struck ? 'text-muted-foreground line-through' : 'text-foreground')} title={r.uiLabel}>
                     <span className="mr-1.5 font-mono text-[11px] text-muted-foreground">{i + 1}</span>
-                    {r.thaiLabel}
+                    {r.uiLabel}
                   </span>
                   {mark.warn ? (
                     <Pill tone="amber" className="flex-none text-[11px] font-normal text-ink-2">
@@ -128,7 +129,7 @@ export function Outline({
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`คำสั่งของ ${r.thaiLabel}`}
+                      aria-label={`Actions for ${r.uiLabel}`}
                       className="mt-1 flex-none text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
                     >
                       <MoreHorizontal {...ICON} />
@@ -145,7 +146,7 @@ export function Outline({
                             act.write(r.id);
                           }}
                         >
-                          เขียนส่วนนี้
+                          Write this section
                         </MenuItem>
                       )}
                       {skips &&
@@ -157,7 +158,7 @@ export function Outline({
                               act.skip(r.id, false);
                             }}
                           >
-                            เอากลับเข้าฉบับนี้
+                            Put back in this edition
                           </MenuItem>
                         ) : (
                           <MenuItem
@@ -167,12 +168,12 @@ export function Outline({
                               act.skip(r.id, true);
                             }}
                           >
-                            ข้ามในฉบับนี้
+                            Skip in this edition
                           </MenuItem>
                         ))}
                       {plans && (
                         <>
-                          <p className="mt-1 border-t px-2 pt-1.5 pb-1 text-[11px] leading-4 text-muted-foreground">แก้แผน · มีผลทุกฉบับต่อจากนี้</p>
+                          <p className="mt-1 border-t px-2 pt-1.5 pb-1 text-[11px] leading-4 text-muted-foreground">Edit plan · Applies to all future editions</p>
                           <MenuItem
                             icon={r.offInPlan ? <Eye {...ICON_SM} /> : <EyeOff {...ICON_SM} />}
                             onClick={() => {
@@ -180,7 +181,7 @@ export function Outline({
                               act.setOn(r.id, r.offInPlan);
                             }}
                           >
-                            {r.offInPlan ? 'เปิดในแผน' : 'ปิดในแผน'}
+                            {r.offInPlan ? 'Turn on in plan' : 'Turn off in plan'}
                           </MenuItem>
                           <MenuItem
                             icon={<ArrowUp {...ICON_SM} />}
@@ -190,7 +191,7 @@ export function Outline({
                               act.move(r.id, -1);
                             }}
                           >
-                            เลื่อนขึ้น
+                            Move up
                           </MenuItem>
                           <MenuItem
                             icon={<ArrowDown {...ICON_SM} />}
@@ -200,7 +201,7 @@ export function Outline({
                               act.move(r.id, 1);
                             }}
                           >
-                            เลื่อนลง
+                            Move down
                           </MenuItem>
                         </>
                       )}
@@ -221,13 +222,13 @@ export function Outline({
           trigger={
             <Button variant="outline" size="sm" disabled={!onAdd.options.length} className="pointer-coarse:min-h-11">
               <Plus {...ICON_SM} />
-              เพิ่มส่วนจากคลัง
+              Add section
             </Button>
           }
         >
           {(close) => (
             <div className="flex flex-col py-0.5">
-              <p className="px-2 pt-1 pb-1.5 text-[11px] leading-4 text-muted-foreground">เพิ่มเข้าแผน {e.plan.name} · มีผลทุกฉบับต่อจากนี้</p>
+              <p className="px-2 pt-1 pb-1.5 text-[11px] leading-4 text-muted-foreground">Add to plan {e.plan.name} · Applies to all future editions</p>
               {onAdd.options.map((id) => (
                 <MenuItem
                   key={id}
@@ -237,14 +238,14 @@ export function Outline({
                     onAdd.add(id);
                   }}
                 >
-                  {SECTION_CATALOGUE[id].label}
+                  {SECTION_CATALOGUE[id].labelEn}
                 </MenuItem>
               ))}
             </div>
           )}
         </Popover>
         <span className={cn(NOTE, 'min-w-0 truncate')}>
-          {onAdd.options.length ? `คลังมีอีก ${onAdd.options.length} ส่วน` : 'ใช้ทุกส่วนที่รูปแบบนี้มีแล้ว'}
+          {onAdd.options.length ? `${plural(onAdd.options.length, 'more section')} in the catalogue` : 'All sections in use'}
         </span>
       </footer>
       )}

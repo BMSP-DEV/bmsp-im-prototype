@@ -18,12 +18,12 @@ export function MailPreview({ attempt, className }: { attempt: SendAttempt; clas
   const lines = (['to', 'cc', 'bcc'] as const).map((line) => ({ line, emails: attempt.recipients.filter((r) => r.line === line).flatMap((r) => r.emails) }));
 
   return (
-    <article className={`paper mailmsg ${className ?? ''}`} aria-label={`เมล ${attempt.id}`}>
+    <article className={`paper mailmsg ${className ?? ''}`} aria-label={`Email ${attempt.id}`}>
       <dl className="mailmsg-head">
         <div>
-          <dt>จาก</dt>
+          <dt>From</dt>
           <dd>
-            {smtp.fromName} <span className="muted">{smtp.mode === 'behalf' ? `${smtp.from} ในนามของ ${smtp.behalfOf}` : smtp.from}</span>
+            {smtp.fromName} <span className="muted">{smtp.mode === 'behalf' ? `${smtp.from} on behalf of ${smtp.behalfOf}` : smtp.from}</span>
           </dd>
         </div>
         {lines
@@ -41,13 +41,13 @@ export function MailPreview({ attempt, className }: { attempt: SendAttempt; clas
                     ))}
                   </span>
                 ) : (
-                  <span className="text-bad">ไม่มีผู้รับ</span>
+                  <span className="text-bad">No recipients</span>
                 )}
               </dd>
             </div>
           ))}
         <div>
-          <dt>เรื่อง</dt>
+          <dt>Subject</dt>
           <dd>
             <b className="mailmsg-subject">{attempt.subject}</b>
           </dd>
@@ -56,7 +56,7 @@ export function MailPreview({ attempt, className }: { attempt: SendAttempt; clas
       {inc && mail && (
         <div className="mailmsg-body">
           {mail.opening && <p className="mail-text">{fill(mail.opening, inc, customer)}</p>}
-          {mail.includeReport && report ? <ReportTable report={report} inc={inc} /> : <p className="text-xs leading-[18px] text-muted-foreground">รายละเอียดอยู่ใน PDF ที่แนบ</p>}
+          {mail.includeReport && report ? <ReportTable report={report} inc={inc} /> : <p className="text-xs leading-[18px] text-muted-foreground">Details are in the attached PDF.</p>}
           {mail.closing && <p className="mail-text">{fill(mail.closing, inc, customer)}</p>}
         </div>
       )}
@@ -65,7 +65,7 @@ export function MailPreview({ attempt, className }: { attempt: SendAttempt; clas
           <span className="mailmsg-file">
             {attempt.encrypted ? <FileLock2 {...ICON_SM} /> : <FileText {...ICON_SM} />}
             <span className="mono">{attempt.file}</span>
-            <span className="muted">{attempt.encrypted ? 'PDF เข้ารหัส' : 'PDF'}</span>
+            <span className="muted">{attempt.encrypted ? 'Encrypted PDF' : 'PDF'}</span>
           </span>
         </div>
       )}

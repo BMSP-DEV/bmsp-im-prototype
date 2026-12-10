@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { toast as sonner } from 'sonner';
 import { CHANNEL_HEALTH_LABEL, CHANNEL_SOURCE_LABEL, FLOW_CAUSE_LABEL, type ChannelHealth } from '../flows';
-import { fmtAge, fmtTime, hasOpenLayer, isTyping, lettersOff, useMemory, useNow } from '../lib';
+import { fmtAge, fmtTime, hasOpenLayer, plural, isTyping, lettersOff, useMemory, useNow } from '../lib';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { EmptyState, Keycap, ON, Pill } from '../ui';
@@ -21,9 +21,9 @@ import { Sev, type Outcome } from './flow/parts';
    like Violations and Work: a health strip on top, tabs that lead with a number, cards on the left, the picked one on the right. */
 
 const VIEWS: { id: View; label: string; short: string }[] = [
-  { id: 'todo', label: 'ต้องจัดการ: ช่องทางที่ผิดพลาดหรือไม่ทำงานตามรอบ และ alert ที่ระบบทำต่อเองไม่ได้', short: 'ต้องจัดการ' },
-  { id: 'channels', label: 'ช่องทางทั้งหมด', short: 'ช่องทางทั้งหมด' },
-  { id: 'done', label: 'alert ที่จัดการแล้ว', short: 'จัดการแล้ว' },
+  { id: 'todo', label: 'Needs attention: failing or late pipelines, and alerts the system could not finish', short: 'Needs attention' },
+  { id: 'channels', label: 'All pipelines', short: 'All pipelines' },
+  { id: 'done', label: 'Handled alerts', short: 'Handled' },
 ];
 const HEALTHS: ChannelHealth[] = ['failing', 'late', 'ok', 'off'];
 const RUN_MS = 700;
@@ -112,7 +112,7 @@ export function FlowPage() {
       ? () =>
           later(ch.id, () => {
             const r = store.runChannel(ch.id);
-            note(ch.id, { ...r, at: Date.now(), what: 'รันเมื่อ' });
+            note(ch.id, { ...r, at: Date.now(), what: 'Ran at' });
             if (r.ok) toast(`${customerOf(ch.customerId).name}: ${r.text}`);
           })
       : undefined,
@@ -120,14 +120,14 @@ export function FlowPage() {
       ? (on: boolean) => {
           const undo = store.setChannelEnabled(ch.id, on);
           note(ch.id, null);
-          toast(on ? `เปิด ${ch.name} แล้ว เริ่มอ่านจาก ${fmtTime(Date.now())}` : `ปิด ${ch.name} แล้ว ไม่รับ event และไม่เปิดเคส`, undo);
+          toast(on ? `Turned on ${ch.name}. Reading from ${fmtTime(Date.now())}.` : `Turned off ${ch.name}. It takes no events and opens no incidents.`, undo);
         }
       : undefined,
     renewKey: canManage
       ? () => {
           store.renewChannelSecret(ch.id);
           note(ch.id, null);
-          toast(keyProblem(ch) ? `ใส่ key ใหม่แล้ว รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง` : `ใส่ key ใหม่ของ ${ch.name} แล้ว`);
+          toast(keyProblem(ch) ? `New key saved. Run now to catch up on the missed period.` : `New key saved for ${ch.name}.`);
         }
       : undefined,
     openItem: reveal,
@@ -139,10 +139,10 @@ export function FlowPage() {
       duration: undo ? 8000 : 5000,
       description: (
         <a href={`#/case/${caseId}`} className="font-medium text-brand underline-offset-4 hover:underline">
-          ไปที่เคส {caseId}
+          Go to incident {caseId}
         </a>
       ),
-      action: undo ? { label: 'เลิกทำ', onClick: undo } : undefined,
+      action: undo ? { label: 'Undo', onClick: undo } : undefined,
     });
   };
 
@@ -154,20 +154,20 @@ export function FlowPage() {
           if (r.ok && r.caseId) {
             note(item.id, null);
             setPhoneDetail(false);
-            caseToast(`ลองใหม่สำเร็จ เปิดเคส ${r.caseId} แล้ว`, r.caseId);
-          } else note(item.id, { ok: false, text: r.text, at: Date.now(), what: `ลองครั้งที่ ${item.attempts + 1} เมื่อ` });
+            caseToast(`Retry succeeded. Opened incident ${r.caseId}.`, r.caseId);
+          } else note(item.id, { ok: false, text: r.text, at: Date.now(), what: `Attempt ${item.attempts + 1} at` });
         }),
       openCase: () => {
         const opened = store.openCaseFromFlow(item.id);
         if (!opened) return;
         const { caseId, undo } = opened;
         setPhoneDetail(false);
-        caseToast(`เปิดเคส ${caseId} จาก alert นี้แล้ว`, caseId, undo);
+        caseToast(`Opened incident ${caseId} from this alert.`, caseId, undo);
       },
       dismiss: (reason: string) => {
         const undo = store.dismissFlowItem(item.id, reason);
         setPhoneDetail(false);
-        toast(`ปล่อย alert ${item.policy} ไปแล้ว`, undo);
+        toast(`Let go of alert ${item.policy}.`, undo);
       },
     }),
     showChannel: () => reveal(item.channelId),
@@ -175,7 +175,7 @@ export function FlowPage() {
 
   const counts = HEALTHS.map((h) => ({ h, n: strip.filter((r) => r.s.health === h).length }));
   const totals = (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-ink-2" aria-label={`ช่องทาง ${strip.length}: ${counts.map((c) => `${CHANNEL_HEALTH_LABEL[c.h]} ${c.n}`).join(' · ')}`}>
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-ink-2" aria-label={`${plural(strip.length, 'pipeline')}: ${counts.map((c) => `${CHANNEL_HEALTH_LABEL[c.h]} ${c.n}`).join(' · ')}`}>
       {counts.map((c) => (
         <Pill key={c.h} tone={c.n ? HEALTH_TONE[c.h] : 'gray'} className={cn('font-normal text-ink-2', !c.n && 'opacity-60')}>
           {CHANNEL_HEALTH_LABEL[c.h]} <span className={cn('font-mono', c.n && c.h !== 'ok' && c.h !== 'off' && 'font-medium text-foreground')}>{c.n}</span>
@@ -187,11 +187,11 @@ export function FlowPage() {
 
   return (
     <>
-      <PageBar title="Flow Status">
+      <PageBar title="Flow status">
         <span className="max-md:hidden">{totals}</span>
       </PageBar>
 
-      <nav aria-label="สถานะแต่ละช่องทาง" className="flex flex-none flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center">
+      <nav aria-label="Pipeline health" className="flex flex-none flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center">
         <span className="md:hidden">{totals}</span>
         <ul className="-my-1 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 [scrollbar-width:thin]">
           {strip.map((r) => (
@@ -203,10 +203,10 @@ export function FlowPage() {
       </nav>
 
       <div className={cn('work', phoneDetail && 'has-case')}>
-        <Card variant="pane" role="region" aria-label="คิว Flow Status" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
+        <Card variant="pane" role="region" aria-label="Flow status queue" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
           <h2 className="visually-hidden">{VIEWS.find((v) => v.id === view)?.label}</h2>
           <TabsRoot value={view} onValueChange={(v) => changeView(v as View)} className="flex-none gap-0">
-            <TabsList variant="line" aria-label="มุมมอง" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto">
+            <TabsList variant="line" aria-label="View" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto">
               {VIEWS.map((v) => {
                 const count = shownOf(v.id).length;
                 const failing = v.id === 'todo' && shownOf('todo').some((r) => r.kind === 'channel' && r.s.health === 'failing');
@@ -230,13 +230,13 @@ export function FlowPage() {
 
           <div className="flex flex-none flex-col gap-2 border-b px-4 py-2" role="search">
             <label className="sr-only" htmlFor="flowb-text">
-              ค้นหาในคิว
+              Search the queue
             </label>
             <InputGroup className="h-8 pointer-coarse:min-h-11">
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
-              <InputGroupInput id="flowb-text" placeholder="ค้นหาลูกค้า Policy ช่องทาง Event ID" value={text} onChange={(e) => setText(e.target.value)} />
+              <InputGroupInput id="flowb-text" placeholder="Search customer, policy, pipeline, event ID" value={text} onChange={(e) => setText(e.target.value)} />
             </InputGroup>
           </div>
 
@@ -246,7 +246,7 @@ export function FlowPage() {
                 <Fragment key={r.key}>
                   {view === 'todo' && (index === 0 || index === firstItem) && (
                     <li className="band">
-                      {r.kind === 'channel' ? 'ช่องทางที่มีปัญหา' : 'alert ที่ระบบทำต่อเองไม่ได้'}
+                      {r.kind === 'channel' ? 'Pipelines with problems' : 'Alerts the system could not finish'}
                       <span className="num">{r.kind === 'channel' ? (firstItem < 0 ? rows.length : firstItem) : rows.length - firstItem}</span>
                     </li>
                   )}
@@ -282,13 +282,13 @@ export function FlowPage() {
               ))}
             </ul>
             {rows.length === 0 && (
-              <EmptyState title={query ? `ไม่พบรายการที่ตรงกับ “${text.trim()}”` : view === 'todo' ? 'ไม่มีอะไรต้องจัดการ' : view === 'done' ? 'ยังไม่มี alert ที่จัดการแล้ว' : 'ไม่มีช่องทางของลูกค้าที่ดูอยู่'}>
+              <EmptyState title={query ? `Nothing matches “${text.trim()}”` : view === 'todo' ? 'Nothing needs attention' : view === 'done' ? 'No handled alerts yet' : 'No pipelines for the customers in view'}>
                 {query ? (
                   <Button variant="link" size="inline" onClick={() => setText('')}>
-                    ล้างคำค้น
+                    Clear search
                   </Button>
                 ) : view === 'todo' ? (
-                  <span className="text-[13px] text-muted-foreground">ไม่มีช่องทางที่ผิดพลาดหรือค้างอ่าน และไม่มี alert ค้าง</span>
+                  <span className="text-[13px] text-muted-foreground">No pipeline is failing or behind, and no alert is stuck.</span>
                 ) : null}
               </EmptyState>
             )}
@@ -297,12 +297,12 @@ export function FlowPage() {
           <footer className="queue-foot">
             <span>
               <Keycap>J</Keycap>
-              <Keycap>K</Keycap> เลื่อน
+              <Keycap>K</Keycap> move
             </span>
           </footer>
         </Card>
 
-        <section className="case-pane" aria-label="รายละเอียด">
+        <section className="case-pane" aria-label="Details">
           {current?.kind === 'channel' ? (
             <ChannelDetail
               key={current.key}
@@ -317,7 +317,7 @@ export function FlowPage() {
           ) : current?.kind === 'item' ? (
             <ItemDetail key={current.key} item={current.item} now={now} busy={busy === current.key} result={results[current.key]} act={itemActs(current.item)} onBack={() => setPhoneDetail(false)} />
           ) : (
-            <EmptyState title={view === 'todo' && !query ? 'ไม่มีอะไรต้องจัดการ' : 'เลือกรายการจากคิว'} />
+            <EmptyState title={view === 'todo' && !query ? 'Nothing needs attention' : 'Pick an item from the queue'} />
           )}
         </section>
       </div>
@@ -343,7 +343,7 @@ function HealthChip({ ch, s, name, on, onClick }: { ch: IngestChannel; s: Channe
       </Pill>
       <span className="text-ink-2">
         {word}
-        {s.health === 'ok' && s.behind > 0 && ` · ยังไม่ได้อ่าน ${fmtAge(s.behind)}`}
+        {s.health === 'ok' && s.behind > 0 && ` · ${fmtAge(s.behind)} unread`}
       </span>
     </button>
   );
@@ -353,14 +353,14 @@ function HealthChip({ ch, s, name, on, onClick }: { ch: IngestChannel; s: Channe
 function ChannelCard({ ch, s, now, busy, customer, selected, onOpen }: { ch: IngestChannel; s: ChannelState; now: number; busy: boolean; customer: string; selected: boolean; onOpen: () => void }) {
   const lead =
     s.health === 'failing'
-      ? { text: `ผิดพลาดมา ${fmtAge(now - (ch.error?.since ?? now))}`, tone: 'text-bad' }
+      ? { text: `Failing for ${fmtAge(now - (ch.error?.since ?? now))}`, tone: 'text-bad' }
       : s.health === 'late'
-        ? { text: `ไม่ได้ทำงานมา ${fmtAge(now - ch.lastRunAt)}`, tone: 'text-warn' }
+        ? { text: `No run for ${fmtAge(now - ch.lastRunAt)}`, tone: 'text-warn' }
         : s.health === 'off'
-          ? { text: `ปิดอยู่ · ทำงานล่าสุด ${agoText(fmtAge(now - ch.lastRunAt))}`, tone: 'text-ink-2' }
+          ? { text: `Off · last ran ${agoText(fmtAge(now - ch.lastRunAt))}`, tone: 'text-ink-2' }
           : s.behind
-            ? { text: `ใช้ได้แล้ว ยังไม่ได้อ่าน ${fmtAge(s.behind)}`, tone: 'text-warn' }
-            : { text: `ทำงานล่าสุด ${fmtTime(ch.lastRunAt)}`, tone: 'text-ink-2' };
+            ? { text: `Working again, ${fmtAge(s.behind)} unread`, tone: 'text-warn' }
+            : { text: `Last ran ${fmtTime(ch.lastRunAt)}`, tone: 'text-ink-2' };
   return (
     <div id={`flowb-${ch.id}`} className={cn('qi', selected && 'is-selected picked')}>
       <div className="qi-top">
@@ -378,11 +378,11 @@ function ChannelCard({ ch, s, now, busy, customer, selected, onOpen }: { ch: Ing
         </p>
       )}
       <div className="qi-meta">
-        {busy ? <Pill tone="blue">กำลังรัน</Pill> : <Pill tone={HEALTH_TONE[s.health]}>{CHANNEL_HEALTH_LABEL[s.health]}</Pill>}
+        {busy ? <Pill tone="blue">Running</Pill> : <Pill tone={HEALTH_TONE[s.health]}>{CHANNEL_HEALTH_LABEL[s.health]}</Pill>}
         <span className="ellipsis flex-1">{CHANNEL_SOURCE_LABEL[ch.source]}</span>
         {s.behind > 0 && (
-          <span className="flex-none text-ink-2" title="ยังไม่ได้อ่าน รอบที่สำเร็จจะอ่านย้อนให้">
-            ค้างอ่าน {fmtAge(s.behind)}
+          <span className="flex-none text-ink-2" title="Not read yet. The next good run catches it up.">
+            {fmtAge(s.behind)} behind
           </span>
         )}
       </div>
@@ -395,7 +395,7 @@ function ItemCard({ item, now, blocked, customer, selected, onOpen }: { item: Fl
   return (
     <div id={`flowb-${item.id}`} className={cn('qi', selected && 'is-selected picked')}>
       <div className="qi-top">
-        <span className="flex-none text-[13px] leading-5 font-medium text-ink-2">{done ? `จัดการเมื่อ ${agoText(fmtAge(now - done.at))}` : `ค้าง ${fmtAge(now - item.at)}`}</span>
+        <span className="flex-none text-[13px] leading-5 font-medium text-ink-2">{done ? `Handled ${agoText(fmtAge(now - done.at))}` : `Stuck ${fmtAge(now - item.at)}`}</span>
         <span className="qi-customer" title={customer}>
           {customer}
         </span>
@@ -408,18 +408,18 @@ function ItemCard({ item, now, blocked, customer, selected, onOpen }: { item: Fl
         <span className="ellipsis flex-1">
           {done ? (
             <>
-              <span className="text-ink-2">{done.caseId ? <span className="font-mono">{done.caseId}</span> : 'ปล่อยไป'}</span> · {done.by}
+              <span className="text-ink-2">{done.caseId ? <span className="font-mono">{done.caseId}</span> : 'Let go'}</span> · {done.by}
             </>
           ) : (
             <>
               {FLOW_CAUSE_LABEL[item.cause]}
-              {blocked && <span className="text-bad"> · ช่องทางผิดพลาด</span>}
+              {blocked && <span className="text-bad"> · Pipeline failing</span>}
             </>
           )}
         </span>
         {!done && item.attempts > 1 && (
           <span className="flex-none text-ink-2">
-            ลอง <span className="font-mono">{item.attempts}</span> ครั้ง
+            <span className="font-mono">{item.attempts}</span> attempts
           </span>
         )}
       </div>
