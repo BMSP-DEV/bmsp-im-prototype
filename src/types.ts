@@ -527,3 +527,159 @@ export interface WafLink {
   /* What F5 last said, word for word. */
   detail: string;
 }
+
+/* ---------- Accounts, roles and notifications ---------- */
+
+/* What a role may do in one area. Each level includes the ones below it, so the old "Edit without View" cannot
+   happen, and a role cannot be granted a level the area does not have. */
+export type AccessLevel = 'none' | 'view' | 'edit' | 'manage';
+
+/* An area a role grants: one page, or the pages that share its data (งาน, เคส and the case page are all `cases`). */
+export type ResourceId =
+  | 'cases'
+  | 'violations'
+  | 'ioc'
+  | 'sla'
+  | 'sources'
+  | 'flow'
+  | 'deliveries'
+  | 'templates'
+  | 'reports'
+  | 'senders'
+  | 'customers'
+  | 'policy'
+  | 'accounts'
+  | 'admin';
+
+/* A SOC role works for many customers. A customer role belongs to customer staff and always names its customers. */
+export type RoleSide = 'soc' | 'customer';
+
+export interface AccountRole {
+  id: string;
+  name: string;
+  description: string;
+  side: RoleSide;
+  /* Shipped with IM2: it can be read and copied, not changed or removed. */
+  builtIn: boolean;
+  grants: Record<ResourceId, AccessLevel>;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+/* invited: the link is out and nobody has set a password yet. Locked is not a status: it is a time (lockedUntil)
+   that runs out by itself or an admin clears. */
+export type AccountStatus = 'invited' | 'active' | 'suspended';
+
+export interface Account {
+  id: string;
+  name: string;
+  /* The name the rest of the app shows on cases, comments and logs: "นิดา ส." */
+  short: string;
+  email: string;
+  title: string;
+  roleId: string;
+  /* null: every customer, now and later (SOC roles only). A customer role always lists at least one. */
+  customers: string[] | null;
+  status: AccountStatus;
+  createdAt: number;
+  createdBy: string;
+  invite?: { sentAt: number; expiresAt: number; by: string };
+  /* When the authenticator was set up. null: not yet, or an admin reset it, so the next sign-in sets it up again. */
+  twoFactorSince: number | null;
+  passwordChangedAt: number | null;
+  lastSignIn: { at: number; ip: string; device: string } | null;
+  /* Wrong passwords and wrong codes in a row; a good sign-in clears it. */
+  failedSignIns: number;
+  lockedUntil: number | null;
+  suspended?: { at: number; by: string; note: string };
+}
+
+export interface AccountSession {
+  id: string;
+  accountId: string;
+  device: string;
+  ip: string;
+  startedAt: number;
+  lastSeenAt: number;
+}
+
+export type AuthEventKind =
+  | 'sign-in'
+  | 'password-wrong'
+  | 'code-wrong'
+  | 'locked'
+  | 'unlocked'
+  | 'sign-out'
+  | 'idle-timeout'
+  | 'session-expired'
+  | 'session-revoked'
+  | 'password-changed'
+  | 'reset-asked'
+  | 'password-reset'
+  | 'two-factor-set'
+  | 'two-factor-reset'
+  | 'invited'
+  | 'invite-accepted'
+  | 'invite-cancelled'
+  | 'role-changed'
+  | 'access-changed'
+  | 'suspended'
+  | 'restored'
+  | 'role-saved'
+  | 'role-removed'
+  | 'policy-changed';
+
+/* One line of the sign-in log (requirement 26). Kept for every account, including suspended ones. */
+export interface AuthEvent {
+  id: string;
+  at: number;
+  kind: AuthEventKind;
+  /* The account the event is about. null: a sign-in with an email no account has. */
+  accountId: string | null;
+  /* As typed, so failed attempts on unknown emails are still readable. */
+  email: string;
+  /* Who did it: the account itself, the admin who changed it, or "ระบบ". */
+  actor: string;
+  ip: string;
+  device: string;
+  /* What changed or why, in words: "SOC analyst → หัวหน้ากะ", or the reason an admin gave. */
+  detail?: string;
+}
+
+/* The Keycloak realm settings IM2 shows (requirement 21): Keycloak enforces them, IM2 only quotes them. */
+export interface SignInPolicy {
+  /* Keycloak signs a session out after this long idle. */
+  idleMinutes: number;
+  /* How long a brute-force lock lasts. */
+  lockMinutes: number;
+  /* How long the link in Keycloak's invite email works. */
+  inviteHours: number;
+}
+
+export type NoticeKind =
+  | 'customer-reply'
+  | 'soc-reply'
+  | 'sla-risk'
+  | 'mail-held'
+  | 'mail-failed'
+  | 'report-late'
+  | 'account-locked';
+
+/* Something happened that a person should know. Who gets it is worked out, never typed: named accounts, or everyone
+   whose role reaches the area at the level and who sees the notice's customer. Nobody is told of their own action. */
+export interface Notice {
+  id: string;
+  at: number;
+  kind: NoticeKind;
+  customerId: string | null;
+  title: string;
+  text: string;
+  href: string;
+  to: { accountIds: string[] } | { resource: ResourceId; level: AccessLevel };
+  /* The short name of whoever caused it, or null for the system. */
+  by: string | null;
+  readBy: string[];
+}
+
+/* Per person and kind: show it in the bell, and also mail it. */
+export type NoticePrefs = Record<NoticeKind, { bell: boolean; email: boolean }>;

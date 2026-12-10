@@ -30,6 +30,7 @@ import {
   flattenIncident,
   fmtAge,
   fmtClock,
+  fmtDate,
   fmtDetected,
   fmtMinutes,
   fmtTime,
@@ -45,7 +46,8 @@ import {
   useWidth,
   withStatus,
 } from '../lib';
-import { CUSTOMER_VIEW_ID, ENCRYPTION_RULES, SOPS } from '../mock';
+import { tokenState } from '../admin';
+import { ENCRYPTION_RULES, SOPS } from '../mock';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
 import { fill, ReportTable, resolveTemplate, type Resolved } from '../templates';
@@ -82,9 +84,9 @@ type Tab = 'overview' | 'data' | 'timeline' | 'chat' | 'people' | 'log';
 type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] };
 
 export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
-  const { incidents, role, customerOf } = useStore();
+  const { incidents, seesCustomer, customerOf } = useStore();
   /* A customer can only ever open their own cases, even with a direct link to someone else's. */
-  const inc = incidents.find((i) => i.id === id && (role === 'soc' || i.customerId === CUSTOMER_VIEW_ID));
+  const inc = incidents.find((i) => i.id === id && seesCustomer(i.customerId));
   if (!inc) {
     return (
       <EmptyState title="ไม่พบเคสนี้">
@@ -98,7 +100,7 @@ export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
 }
 
 function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; mode: 'pane' | 'page' }) {
-  const { role, me, updateIncident, addIocs, iocs, toast, flash, sendsOf } = useStore();
+  const { role, me, updateIncident, addIocs, iocs, toast, flash, sendsOf, can } = useStore();
   const now = useNow(1000);
   const [storedTab, setTab] = useMemory<Tab>('case:tab-v3', 'overview');
   const [storedSide, setSideTab] = useMemory<Tab>('case:side-tab', 'timeline');
@@ -111,6 +113,11 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const isSoc = role === 'soc';
+  /* What this person may do here. The customer's cases edit is replying, so every SOC control also needs isSoc. */
+  const canEdit = isSoc && can('cases', 'edit');
+  const canManage = isSoc && can('cases', 'manage');
+  const canIsolate = isSoc && can('ioc', 'edit');
+  const canDeliver = isSoc && can('deliveries', 'edit');
   /* The mail to this customer that still asks someone to act. SOC only: the customer never sees the send log. */
   const mail = isSoc ? sendsOf(inc.id).find(needsAction) : undefined;
   const closed = inc.status === 'closed';
@@ -223,20 +230,28 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 
   /* A mail the system already prepared is the send: checking it replaces writing a new one. */
   const openSend = () => setSheet(mail?.state === 'held' ? { kind: 'review', id: mail.id } : { kind: 'send' });
+  const held = mail?.state === 'held';
+  /* A held mail is sent by approving it, which is deliveries work. */
+  const canSend = canEdit && !!inc.assignee && preSend && (!held || canDeliver);
+  const canClaim = canEdit && !inc.assignee && !closed;
   const primary = closed
-    ? { label: 'Re-Open', icon: RotateCcw, run: () => goTo('investigating') }
+    ? canManage && { label: 'Re-Open', icon: RotateCcw, run: () => goTo('investigating') }
     : !inc.assignee
-      ? { label: 'รับงาน', icon: UserCheck, run: assignMe }
+      ? canClaim && { label: 'รับงาน', icon: UserCheck, run: assignMe }
       : preSend
-        ? { label: mail?.state === 'held' ? 'ตรวจและส่ง' : 'ส่งให้ลูกค้า', icon: Send, run: openSend }
-        : { label: 'ปิดเคส', icon: Check, run: () => setSheet({ kind: 'close' }) };
+        ? canSend && { label: held ? 'ตรวจและส่ง' : 'ส่งให้ลูกค้า', icon: Send, run: openSend }
+        : canEdit && { label: 'ปิดเคส', icon: Check, run: () => setSheet({ kind: 'close' }) };
+  /* Steps on the status line change status, and from a closed case they Re-Open it. */
+  const canStep = closed ? canManage : canEdit;
+  const canPdf = canEdit;
+  const canResend = canEdit && inc.sentAt !== null && !closed;
 
   const panel = (t: Tab) => {
     switch (t) {
       case 'overview':
-        return <Indicators inc={inc} iocValues={iocValues} canAct={isSoc} onIsolate={(value) => setSheet({ kind: 'isolate', preset: [value] })} />;
+        return <Indicators inc={inc} iocValues={iocValues} canAct={canIsolate} onIsolate={(value) => setSheet({ kind: 'isolate', preset: [value] })} />;
       case 'data':
-        return <CaseData inc={inc} canAct={isSoc} syncing={syncing} onSync={sync} />;
+        return <CaseData inc={inc} canAct={canEdit} syncing={syncing} onSync={sync} />;
       case 'timeline':
         return <Timeline inc={inc} />;
       case 'chat':
@@ -261,7 +276,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   };
 
   const shortcuts = useRef({ assign: assignMe, send: openSend, canAssign: false, canSend: false });
-  shortcuts.current = { assign: assignMe, send: openSend, canAssign: isSoc && !inc.assignee && !closed, canSend: isSoc && !!inc.assignee && preSend };
+  shortcuts.current = { assign: assignMe, send: openSend, canAssign: canClaim, canSend };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -283,7 +298,13 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             <StatusTag status={inc.status} extra={closed ? undefined : fmtAge(now - inc.detectedAt)} />
             {/* The PDF flow failing blocks sending, so it shows where the analyst already looks, with its fix. */}
             {/* When a mail already failed on the PDF, the mail banner below says it once, with the same fix. */}
-            {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && (
+            {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && !canPdf && (
+              <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-bad-wash px-2 text-xs font-medium text-bad" title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                PDF ล้มเหลว
+              </span>
+            )}
+            {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && canPdf && (
               <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={() => generatePdf()} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
                 {pdfBusy ? <Loader2 size={12} strokeWidth={2} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
                 {pdfBusy ? 'กำลังสร้าง PDF' : 'PDF ล้มเหลว · สร้างใหม่'}
@@ -292,17 +313,17 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
           </span>
         </div>
         <div className="case-tools">
-          {isSoc && (
-            <>
-              <Button variant="outline" title="Sync ข้อมูลจากต้นทาง" onClick={sync} disabled={syncing} aria-busy={syncing}>
-                {syncing ? <Loader2 {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} className="text-muted-foreground" />}
-                <span className="tool-label">Sync</span>
-              </Button>
-              <Button variant="outline" title="Isolate ส่งค่าเข้า IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
-                <ShieldOff {...ICON} className="text-muted-foreground" />
-                <span className="tool-label">Isolate</span>
-              </Button>
-            </>
+          {canEdit && (
+            <Button variant="outline" title="Sync ข้อมูลจากต้นทาง" onClick={sync} disabled={syncing} aria-busy={syncing}>
+              {syncing ? <Loader2 {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} className="text-muted-foreground" />}
+              <span className="tool-label">Sync</span>
+            </Button>
+          )}
+          {canIsolate && (
+            <Button variant="outline" title="Isolate ส่งค่าเข้า IoC" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
+              <ShieldOff {...ICON} className="text-muted-foreground" />
+              <span className="tool-label">Isolate</span>
+            </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -311,13 +332,13 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              {isSoc && (
+              {canPdf && (
                 <DropdownMenuItem onSelect={() => generatePdf()}>
                   <FileLock2 className="text-muted-foreground" />
                   สร้าง PDF และเข้ารหัส
                 </DropdownMenuItem>
               )}
-              {isSoc && inc.sentAt !== null && !closed && (
+              {canResend && (
                 <DropdownMenuItem onSelect={() => setSheet({ kind: 'send' })}>
                   <Send className="text-muted-foreground" />
                   ส่งซ้ำให้ลูกค้า
@@ -329,7 +350,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {isSoc && (
+          {primary && (
             <Button onClick={primary.run}>
               <primary.icon {...ICON} />
               {primary.label}
@@ -355,13 +376,13 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         </span>
       </div>
 
-      <StatusFlow status={inc.status} onPick={goTo} readOnly={!isSoc} />
-      {mail && <MailBanner attempt={mail} inc={inc} customer={customer} now={now} pdfBusy={pdfBusy} onMakePdf={() => generatePdf('สร้าง PDF ใหม่')} onReview={() => setSheet({ kind: 'review', id: mail.id })} />}
+      <StatusFlow status={inc.status} onPick={goTo} readOnly={!canStep} />
+      {mail && <MailBanner attempt={mail} inc={inc} customer={customer} now={now} pdfBusy={pdfBusy} canPdf={canPdf} canDeliver={canDeliver} onMakePdf={() => generatePdf('สร้าง PDF ใหม่')} onReview={() => setSheet({ kind: 'review', id: mail.id })} />}
 
       {mode === 'page' && <h2 className="visually-hidden">รายละเอียดเคส</h2>}
       <div className="case-grid">
-        <SummaryCard inc={inc} customer={customer} now={now} onApplySop={applySop} />
-        <SlaCard inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={isSoc} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
+        <SummaryCard inc={inc} customer={customer} now={now} canAct={canEdit} onApplySop={applySop} />
+        <SlaCard inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={canEdit} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
 
 
         <Card variant="pane" role="region" aria-label="รายละเอียดเคส" className="case-tabs gap-0 py-0">
@@ -382,11 +403,12 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       </div>
 
       {sheet?.kind === 'send' && <SendSheet inc={inc} customer={customer} onClose={closeSheet} />}
-      {sheet?.kind === 'review' && <HeldMailSheet id={sheet.id} inc={inc} customer={customer} now={now} onClose={closeSheet} />}
+      {sheet?.kind === 'review' && <HeldMailSheet id={sheet.id} inc={inc} customer={customer} now={now} canAct={canDeliver} onClose={closeSheet} />}
       {sheet?.kind === 'close' && (
         <ResolveModal
           inc={inc}
           iocValues={iocValues}
+          canIoc={canIsolate}
           onClose={closeSheet}
           onResolved={() => {
             flash(inc.id);
@@ -403,8 +425,10 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
           existing={iocValues}
           onClose={closeSheet}
           onConfirm={(items) => {
-            addIocs(items.map((item) => ({ ...item, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: Date.now() })));
-            updateIncident(inc.id, (x) => x, `Isolate ส่ง ${items.map((i) => i.value.slice(0, 18)).join(', ')} เข้า IoC`);
+            addIocs(
+              items.map((item) => ({ ...item, customerId: inc.customerId, incidentId: inc.id, by: me.name, at: Date.now() })),
+              `Isolate ส่ง ${items.map((i) => i.value.slice(0, 18)).join(', ')} เข้า IoC`,
+            );
             toast(`ส่งเข้า IoC แล้ว ${items.length} รายการ`);
             closeSheet();
           }}
@@ -432,7 +456,7 @@ function StatusFlow({ status, onPick, readOnly }: { status: Status; onPick: (s: 
 
 /* ---------- Summary: what happened, in one paragraph, before anything else ---------- */
 
-function SummaryCard({ inc, customer, now, onApplySop }: { inc: Incident; customer: Customer; now: number; onApplySop: () => void }) {
+function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident; customer: Customer; now: number; canAct: boolean; onApplySop: () => void }) {
   const { role } = useStore();
   const sop = SOPS[inc.kind];
   const aiDown = inc.aiState === 'down' && !inc.sopApplied;
@@ -440,7 +464,7 @@ function SummaryCard({ inc, customer, now, onApplySop }: { inc: Incident; custom
   const value = (key: string) => all.find((f) => f.key === key)?.value ?? '-';
   /* What happened, then what to do about it. Thai has no full stop, so the two get a line each. */
   const finding = aiDown ? (role === 'soc' ? 'ยังไม่มีผลวิเคราะห์สำหรับเคสนี้' : 'SOC กำลังวิเคราะห์เคสนี้') : sop.analysis;
-  const advice = aiDown ? (role === 'soc' ? `ใช้ ${sop.id} ${sop.name} แทนได้` : '') : sop.recommendation;
+  const advice = aiDown ? (canAct ? `ใช้ ${sop.id} ${sop.name} แทนได้` : '') : sop.recommendation;
   const source = aiDown ? 'AI ไม่ตอบสนอง' : inc.sopApplied ? `เติมจาก ${sop.id}` : `AI · สรุปเมื่อ ${fmtDetected(inc.detectedAt + 60000, now)}`;
 
   return (
@@ -463,7 +487,7 @@ function SummaryCard({ inc, customer, now, onApplySop }: { inc: Incident; custom
             </p>
           )}
         </div>
-        {aiDown && role === 'soc' && (
+        {aiDown && canAct && (
           <Button
             variant="outline"
             size="sm"
@@ -834,6 +858,7 @@ function timelineOf(inc: Incident): TimelineItem[] {
 /* ---------- Activity: history that scrolls, newest at the bottom, and the box to write in on the bottom edge ---------- */
 
 function ActivityFrame({ inc, label, count, children }: { inc: Incident; label: string; count: number; children: ReactNode }) {
+  const { can } = useStore();
   const listRef = useRef<HTMLDivElement>(null);
   /* Like a chat, it opens on the latest entry and follows each new one. */
   useLayoutEffect(() => {
@@ -845,7 +870,7 @@ function ActivityFrame({ inc, label, count, children }: { inc: Incident; label: 
       <div className="activity-list" ref={listRef} role="log" aria-label={label} tabIndex={0}>
         {children}
       </div>
-      <Composer inc={inc} />
+      {can('cases', 'edit') ? <Composer inc={inc} /> : <p className="composer text-[13px] leading-5 text-muted-foreground">บทบาทของคุณอ่านเคสได้อย่างเดียว</p>}
     </div>
   );
 }
@@ -1121,7 +1146,7 @@ function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: 
 }
 
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { updateIncident, toast, templates, rules, customers, smtps, sendCase } = useStore();
+  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
   const autoReport = resolveTemplate('report', customer, inc.logSource, templates, rules, customers);
   const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
@@ -1171,6 +1196,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         pdfByHand: manual.current,
       });
       setSending(false);
+      if (!attempt) return;
       if (attempt.state === 'sent') {
         toast(`ส่งเคสถึง ${picked.length} หน่วยงานแล้ว`);
         onClose();
@@ -1243,12 +1269,14 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
             }}
           />
         </div>
-        <p className={SUB}>
-          ระบบเลือกตามกติกาที่หน้า Template ถ้าลูกค้านี้ต้องใช้ตัวอื่นเป็นประจำ{' '}
-          <Button variant="link" size="inline" asChild>
-            <a href="#/templates">ตั้งกติกาที่หน้า Template</a>
-          </Button>
-        </p>
+        {can('templates', 'manage') && (
+          <p className={SUB}>
+            ระบบเลือกตามกติกาที่หน้า Template ถ้าลูกค้านี้ต้องใช้ตัวอื่นเป็นประจำ{' '}
+            <Button variant="link" size="inline" asChild>
+              <a href="#/templates">ตั้งกติกาที่หน้า Template</a>
+            </Button>
+          </p>
+        )}
 
         <Field label="ไฟล์แนบ">
           {pdfReady ? (
@@ -1364,8 +1392,28 @@ const MAIL_TONE: Record<'held' | 'failed' | 'unknown', { wash: string; icon: str
 
 /* One strip under the status steps for the case's open mail. It holds the fix for its own cause, so the PDF badge
    and the send stamp never repeat it as separate alerts. */
-function MailBanner({ attempt, inc, customer, now, pdfBusy, onMakePdf, onReview }: { attempt: SendAttempt; inc: Incident; customer: Customer; now: number; pdfBusy: boolean; onMakePdf: () => void; onReview: () => void }) {
-  const { smtps, retrySend, confirmDelivered, toast } = useStore();
+function MailBanner({
+  attempt,
+  inc,
+  customer,
+  now,
+  pdfBusy,
+  canPdf,
+  canDeliver,
+  onMakePdf,
+  onReview,
+}: {
+  attempt: SendAttempt;
+  inc: Incident;
+  customer: Customer;
+  now: number;
+  pdfBusy: boolean;
+  canPdf: boolean;
+  canDeliver: boolean;
+  onMakePdf: () => void;
+  onReview: () => void;
+}) {
+  const { smtps, retrySend, confirmDelivered, toast, can } = useStore();
   const [ask, setAsk] = useState<null | 'confirm' | 'resend'>(null);
   const [note, setNote] = useState('');
   const state = attempt.state as 'held' | 'failed' | 'unknown';
@@ -1414,7 +1462,9 @@ function MailBanner({ attempt, inc, customer, now, pdfBusy, onMakePdf, onReview 
               </p>
             )}
             <p className="text-ink-2">
-              {attempt.retryOf ? 'ส่งใหม่' : 'ส่ง'}เมื่อ <span className="font-mono">{when}</span> · {state === 'failed' && cause && !blocked ? fixed[cause] : cause ? SEND_CAUSE_FIX[cause] : ''}
+              {attempt.retryOf ? 'ส่งใหม่' : 'ส่ง'}เมื่อ <span className="font-mono">{when}</span>
+              {/* The fix is a step this person would take with buttons they may not have. */}
+              {canDeliver && <> · {state === 'failed' && cause && !blocked ? fixed[cause] : cause ? SEND_CAUSE_FIX[cause] : ''}</>}
             </p>
           </>
         )}
@@ -1422,39 +1472,41 @@ function MailBanner({ attempt, inc, customer, now, pdfBusy, onMakePdf, onReview 
       <div className="flex flex-wrap items-center gap-2">
         {state === 'held' && (
           <Button variant="outline" size="sm" onClick={onReview}>
-            ดูและส่ง
+            {canDeliver ? 'ดูและส่ง' : 'ดูเมล'}
           </Button>
         )}
-        {state === 'failed' && blocked && cause === 'smtp-auth' && (
+        {state === 'failed' && blocked && cause === 'smtp-auth' && can('senders', 'manage') && (
           <Button variant="outline" size="sm" asChild>
             <a href={`#/senders/${sender.id}`}>แก้ผู้ส่งเมล</a>
           </Button>
         )}
-        {state === 'failed' && blocked && cause === 'no-recipient' && (
+        {state === 'failed' && blocked && cause === 'no-recipient' && can('customers', 'edit') && (
           <Button variant="outline" size="sm" asChild>
             <a href={`#/customers/${customer.id}`}>แก้ผู้รับ</a>
           </Button>
         )}
-        {state === 'failed' && blocked && cause === 'pdf-failed' && (
+        {state === 'failed' && blocked && cause === 'pdf-failed' && canPdf && (
           <Button variant="outline" size="sm" onClick={onMakePdf} disabled={pdfBusy} aria-busy={pdfBusy}>
             {pdfBusy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <FileLock2 {...ICON_SM} className="text-muted-foreground" />}
             {pdfBusy ? 'กำลังสร้าง PDF' : 'สร้าง PDF ใหม่'}
           </Button>
         )}
-        {state === 'unknown' && (
+        {state === 'unknown' && canDeliver && (
           <Button variant="outline" size="sm" onClick={() => setAsk('confirm')}>
             ยืนยันว่าได้รับ
           </Button>
         )}
-        {state !== 'held' && (
+        {state !== 'held' && canDeliver && (
           <Button variant="outline" size="sm" disabled={blocked} title={blocked ? 'แก้สาเหตุก่อน ส่งตอนนี้จะไม่สำเร็จแบบเดิม' : undefined} onClick={state === 'unknown' ? () => setAsk('resend') : retry}>
             <RefreshCw {...ICON_SM} className="text-muted-foreground" />
             ส่งใหม่
           </Button>
         )}
-        <Button variant="link" size="inline" asChild>
-          <a href="#/deliveries">ดูในประวัติการส่ง</a>
-        </Button>
+        {can('deliveries') && (
+          <Button variant="link" size="inline" asChild>
+            <a href="#/deliveries">ดูในประวัติการส่ง</a>
+          </Button>
+        )}
       </div>
 
       {ask === 'confirm' && (
@@ -1513,7 +1565,7 @@ function MailBanner({ attempt, inc, customer, now, pdfBusy, onMakePdf, onReview 
 
 /* A mail the Auto Incident Policy prepared, shown as it will go out with today's groups and sender.
    Sending can still fail (a broken sender, say); the sheet then stays open on the cause. */
-function HeldMailSheet({ id, inc, customer, now, onClose }: { id: string; inc: Incident; customer: Customer; now: number; onClose: () => void }) {
+function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string; inc: Incident; customer: Customer; now: number; canAct: boolean; onClose: () => void }) {
   const { sendsOf, smtps, approveSend, rejectSend, toast } = useStore();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
@@ -1539,12 +1591,12 @@ function HeldMailSheet({ id, inc, customer, now, onClose }: { id: string; inc: I
 
   return (
     <Sheet
-      title="ตรวจเมลก่อนส่ง"
+      title={canAct ? 'ตรวจเมลก่อนส่ง' : 'เมลที่รอตรวจ'}
       width={600}
       onClose={onClose}
       dirty={rejecting && Boolean(note.trim())}
       footer={
-        failed || attempt.state !== 'held' ? (
+        failed || attempt.state !== 'held' || !canAct ? (
           <Button variant="outline" size="lg" onClick={onClose}>
             ปิด
           </Button>
@@ -1625,15 +1677,18 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
 
 /* ---------- Close: the draft is ready, a person checks it and decides ---------- */
 
-function ResolveModal({ inc, iocValues, onClose, onResolved }: { inc: Incident; iocValues: string[]; onClose: () => void; onResolved: () => void }) {
-  const { me, updateIncident, addIocs, toast, customerOf } = useStore();
+function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: Incident; iocValues: string[]; canIoc: boolean; onClose: () => void; onResolved: () => void }) {
+  const { me, myToken, updateIncident, addIocs, toast, customerOf } = useStore();
   const sop = SOPS[inc.kind];
+  /* Closing on Securonix goes out under the person's own token (requirement 14): without a working one it cannot. */
+  const token = tokenState(myToken);
+  const tokenWorks = token === 'ok' || token === 'expiring';
   const drafted = inc.aiState === 'ok' || inc.sopApplied;
   const [initialSummary] = useState(drafted ? `${sop.analysis} ${sop.recommendation}` : '');
   const [summary, setSummary] = useState(initialSummary);
   const [outcome, setOutcome] = useState('True Positive');
   const notInIoc = inc.groups.flatMap((g) => g.items).filter((f) => f.ioc && f.value !== null && !iocValues.includes(f.value));
-  const [closeOnSiem, setCloseOnSiem] = useState(inc.logSource === 'Securonix');
+  const [closeOnSiem, setCloseOnSiem] = useState(inc.logSource === 'Securonix' && tokenWorks);
   const [pushIoc, setPushIoc] = useState(false);
   const [tellCustomer, setTellCustomer] = useState(inc.sentAt !== null);
   const missing = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null).length;
@@ -1700,9 +1755,21 @@ function ResolveModal({ inc, iocValues, onClose, onResolved }: { inc: Incident; 
       </Field>
       <Field label="สิ่งที่ทำต่อ">
         <Choices>
-          <Choice checked={closeOnSiem} onToggle={() => setCloseOnSiem(!closeOnSiem)} title="ปิดเคสบน Securonix ด้วย" detail={`ใช้ Token ของ ${me.name} และบันทึกชื่อผู้ใช้บน IM2`} />
+          <Choice
+            checked={closeOnSiem}
+            disabled={!tokenWorks}
+            onToggle={() => setCloseOnSiem(!closeOnSiem)}
+            title="ปิดเคสบน Securonix ด้วย"
+            detail={
+              tokenWorks ? (
+                `ใช้ Token ของ ${me.name}${token === 'expiring' && myToken ? ` (หมดอายุ ${fmtDate(myToken.expiresAt)})` : ''} และบันทึกชื่อผู้ใช้บน IM2`
+              ) : (
+                <span className="text-warn">Token Securonix ของคุณ{token === 'expired' ? 'หมดอายุแล้ว' : 'ยังไม่ได้ตั้ง'} ปิดบน IM2 ได้ตามปกติ ส่วนบน Securonix ต้องปิดเองจนกว่าจะตั้ง Token ที่บัญชีของฉัน</span>
+              )
+            }
+          />
           <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="แจ้งสรุปให้ลูกค้าในสนทนา" detail="ใช้ข้อความจากช่อง เกิดอะไรขึ้น" />
-          {notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="ส่งตัวบ่งชี้เข้า IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
+          {canIoc && notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="ส่งตัวบ่งชี้เข้า IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
         </Choices>
       </Field>
       {warning && (

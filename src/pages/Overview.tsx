@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { SlidersHorizontal, Table2, TrendingUp } from 'lucide-react';
 import { fmtDate, fmtMinutes, navigate, SEVERITY_LABEL, SEVERITY_ORDER, slaOf, smoothPath, useHeight, useNow, useStored, useWidth } from '../lib';
-import { CUSTOMER_VIEW_ID, trendFor, type DayPoint } from '../mock';
+import { trendFor, type DayPoint } from '../mock';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { ICON, ON, Segmented, TenantCell } from '../ui';
@@ -49,7 +49,7 @@ function Diff({ now, before, days }: { now: number; before: number; days: number
 }
 
 export function OverviewPage() {
-  const { visible, customers, customerOf, role, scope, setScope } = useStore();
+  const { visible, myCustomers: customers, customerOf, role, scopeIds, setScope } = useStore();
   const now = useNow(5000);
   const [period, setPeriod] = useStored<Period>('overview-period', '14');
   const [asTable, setAsTable] = useState(false);
@@ -58,7 +58,7 @@ export function OverviewPage() {
   const isSoc = role === 'soc';
 
   const days = Number(period);
-  const ids = isSoc ? scope ?? customers.map((c) => c.id) : [CUSTOMER_VIEW_ID];
+  const ids = scopeIds;
   const allPoints = useMemo(() => trendFor(ids, days * 2), [ids.join(','), days]); // eslint-disable-line react-hooks/exhaustive-deps
   const points = allPoints.slice(days);
   const before = allPoints.slice(0, days);

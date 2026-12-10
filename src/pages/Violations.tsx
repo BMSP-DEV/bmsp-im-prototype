@@ -71,7 +71,9 @@ function VSev({ severity, className }: { severity: ViolationSeverity; className?
 }
 
 export function ViolationsPage() {
-  const { violations, incoming, takeIncoming, ackViolations, openCaseFromViolations, toast, customerOf, customers, scope } = useStore();
+  const { violations, incoming, takeIncoming, ackViolations, openCaseFromViolations, toast, customerOf, customers, scope, can } = useStore();
+  /* Ack and opening a case are the only actions here, so picking groups (X, checkboxes) goes with them. */
+  const canEdit = can('violations', 'edit');
   const now = useNow(30_000);
   const [view, setView] = useMemory<View>('violations:view', 'pending');
   const [severities, setSeverities] = useMemory<string[]>('violations:sev', []);
@@ -135,7 +137,7 @@ export function ViolationsPage() {
       if (e.code === 'KeyJ' || e.code === 'KeyK') {
         const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.code === 'KeyJ' ? 1 : -1)))];
         if (next) setSelId(next.head.id);
-      } else if (e.code === 'KeyX' && current) togglePick(current);
+      } else if (e.code === 'KeyX' && current && canEdit) togglePick(current);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -164,7 +166,9 @@ export function ViolationsPage() {
     const ids = groups.flatMap((g) => g.items).filter((v) => !v.caseId).map((v) => v.id);
     if (!ids.length) return;
     leave(groups);
-    const { caseId, undo } = openCaseFromViolations(ids);
+    const opened = openCaseFromViolations(ids);
+    if (!opened) return;
+    const { caseId, undo } = opened;
     setPicked([]);
     sonner.dismiss();
     sonner.success(`เปิดเคส ${caseId} จาก ${ids.length} เหตุการณ์แล้ว`, {
@@ -280,7 +284,7 @@ export function ViolationsPage() {
             </div>
           </div>
 
-          {pickedGroups.length > 0 && (
+          {canEdit && pickedGroups.length > 0 && (
             <div className="flex flex-none flex-wrap items-center gap-1.5 border-b bg-surface-2 px-4 py-2" role="group" aria-label="รายการที่เลือก">
               <span className="mr-auto text-[13px]">
                 เลือก <span className="font-mono">{pickedGroups.length}</span> กลุ่ม · <span className="font-mono">{pickedHere.length}</span> เหตุการณ์
@@ -335,7 +339,7 @@ export function ViolationsPage() {
                       customer={customerOf(g.head.customerId).name}
                       selected={g === current}
                       picked={isPicked(g)}
-                      onPick={() => togglePick(g)}
+                      onPick={canEdit ? () => togglePick(g) : undefined}
                       onOpen={() => {
                         setSelId(g.head.id);
                         setPhoneDetail(true);
@@ -361,15 +365,17 @@ export function ViolationsPage() {
               <Keycap>J</Keycap>
               <Keycap>K</Keycap> เลื่อน
             </span>
-            <span>
-              <Keycap>X</Keycap> เลือก
-            </span>
+            {canEdit && (
+              <span>
+                <Keycap>X</Keycap> เลือก
+              </span>
+            )}
           </footer>
         </Card>
 
         <section className="case-pane" aria-label="รายละเอียด violation">
           {current ? (
-            <Detail key={current.key} group={current} now={now} onBack={() => setPhoneDetail(false)} onAck={(note) => ack([current], note)} onOpenCase={() => openCase([current])} />
+            <Detail key={current.key} group={current} now={now} canAct={canEdit} onBack={() => setPhoneDetail(false)} onAck={(note) => ack([current], note)} onOpenCase={() => openCase([current])} />
           ) : (
             <EmptyState title="เลือกรายการจากคิวเพื่อเริ่มคัดกรอง" />
           )}
@@ -400,7 +406,8 @@ function GroupCard({
   customer: string;
   selected: boolean;
   picked: boolean;
-  onPick: () => void;
+  /* Missing when this person cannot act on violations: no box to tick. */
+  onPick?: () => void;
   onOpen: () => void;
 }) {
   const { head, items } = group;
@@ -410,9 +417,11 @@ function GroupCard({
     <div id={`vio-${head.id}`} className={cn('qi', selected && 'is-selected picked')}>
       <div className="flex gap-3">
         {/* The box sits above the stretched card link, with a 44px tap area on touch screens. */}
-        <label className="relative z-[1] -m-1.5 flex h-fit flex-none cursor-pointer p-1.5 pointer-coarse:-m-3.5 pointer-coarse:p-3.5">
-          <Checkbox className="mt-0.5" checked={picked} onCheckedChange={onPick} aria-label={`เลือก ${head.policy} ${customer}`} />
-        </label>
+        {onPick && (
+          <label className="relative z-[1] -m-1.5 flex h-fit flex-none cursor-pointer p-1.5 pointer-coarse:-m-3.5 pointer-coarse:p-3.5">
+            <Checkbox className="mt-0.5" checked={picked} onCheckedChange={onPick} aria-label={`เลือก ${head.policy} ${customer}`} />
+          </label>
+        )}
         <div className="min-w-0 flex-1">
           <div className="qi-top">
             <span className={cn('flex-none text-[13px] leading-5 font-medium', stale ? 'text-bad' : 'text-ink-2')}>
@@ -443,8 +452,10 @@ function GroupCard({
   );
 }
 
-function Detail({ group, now, onBack, onAck, onOpenCase }: { group: ViolationGroup; now: number; onBack: () => void; onAck: (note: string) => void; onOpenCase: () => void }) {
-  const { customerOf } = useStore();
+function Detail({ group, now, canAct, onBack, onAck, onOpenCase }: { group: ViolationGroup; now: number; canAct: boolean; onBack: () => void; onAck: (note: string) => void; onOpenCase: () => void }) {
+  const { customerOf, can } = useStore();
+  /* The case link leads to a page this person may not open. */
+  const caseLink = violationState(group.head) === 'case' && group.head.caseId && can('cases');
   const [memberId, setMemberId] = useState(group.head.id);
   const member = group.items.find((v) => v.id === memberId) ?? group.head;
   const { head, items } = group;
@@ -479,9 +490,10 @@ function Detail({ group, now, onBack, onAck, onOpenCase }: { group: ViolationGro
             <span className="font-medium text-foreground">{customer.name}</span> · {head.threat}
           </p>
         </div>
+        {(canAct || caseLink) && (
         <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
           {state === 'case' && head.caseId ? (
-            <Button asChild>
+            caseLink && <Button asChild>
               <a href={`#/case/${head.caseId}`}>
                 ไปที่เคส <span className="font-mono">{head.caseId}</span>
                 <ArrowRight {...ICON_SM} />
@@ -497,6 +509,7 @@ function Detail({ group, now, onBack, onAck, onOpenCase }: { group: ViolationGro
             </>
           )}
         </div>
+        )}
       </header>
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">

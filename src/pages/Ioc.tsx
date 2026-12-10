@@ -11,16 +11,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 export function IocPage() {
-  const { iocs, customers, customerOf, removeIoc, restoreIoc, updateIncident, toast } = useStore();
+  const { iocs, customers, customerOf, removeIoc, restoreIoc, toast, can } = useStore();
+  const canRemove = can('ioc', 'edit');
   /* A value isolated by mistake can be taken out; the case history keeps both steps. */
   const remove = (item: Ioc) => {
     const short = item.value.length > 22 ? `${item.value.slice(0, 22)}…` : item.value;
-    removeIoc(item.id);
-    updateIncident(item.incidentId, (x) => x, `นำ ${short} ออกจาก IoC`);
-    toast(`นำ ${short} ออกจาก IoC แล้ว`, () => {
-      restoreIoc(item);
-      updateIncident(item.incidentId, (x) => x, `คืน ${short} เข้า IoC`);
-    });
+    removeIoc(item, `นำ ${short} ออกจาก IoC`);
+    toast(`นำ ${short} ออกจาก IoC แล้ว`, () => restoreIoc(item, `คืน ${short} เข้า IoC`));
   };
   const [types, setTypes] = useMemory<string[]>('ioc:types', []);
   const [customerIds, setCustomerIds] = useMemory<string[]>('ioc:customers', []);
@@ -58,7 +55,7 @@ export function IocPage() {
               <TableHead>เคสต้นทาง</TableHead>
               <TableHead className="col-assignee">เพิ่มโดย</TableHead>
               <TableHead className="col-detected">เมื่อ</TableHead>
-              <TableHead aria-label="คำสั่ง" />
+              {canRemove && <TableHead aria-label="คำสั่ง" />}
               <TableHead className="cell-chevron w-8" aria-label="เปิดเคส" />
             </TableRow>
           </TableHeader>
@@ -87,17 +84,19 @@ export function IocPage() {
                   <Person name={i.by} />
                 </TableCell>
                 <TableCell className="col-detected font-mono text-muted-foreground">{fmtDateTime(i.at)}</TableCell>
-                <TableCell className="text-right">
-                  <Button variant="outline" size="sm"
-                    aria-label={`นำ ${i.value} ออกจาก IoC`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      remove(i);
-                    }}
-                  >
-                    นำออก
-                  </Button>
-                </TableCell>
+                {canRemove && (
+                  <TableCell className="text-right">
+                    <Button variant="outline" size="sm"
+                      aria-label={`นำ ${i.value} ออกจาก IoC`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(i);
+                      }}
+                    >
+                      นำออก
+                    </Button>
+                  </TableCell>
+                )}
                 <TableCell className="cell-chevron w-8">
                   <ChevronRight {...ICON} className="text-muted-foreground" />
                 </TableCell>
@@ -105,7 +104,7 @@ export function IocPage() {
             ))}
             {rows.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={8} className="h-auto p-0 whitespace-normal">
+                <TableCell colSpan={canRemove ? 8 : 7} className="h-auto p-0 whitespace-normal">
                   <EmptyState title="ไม่มี IoC ตามเงื่อนไขนี้" />
                 </TableCell>
               </TableRow>

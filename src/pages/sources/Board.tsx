@@ -67,7 +67,8 @@ export function Board({
   setWin: (v: Win) => void;
   srcId: string | null;
   setSrcId: (v: string | null) => void;
-  onAdd: () => void;
+  /* Left out when the role can't add sources. */
+  onAdd?: () => void;
   detail: (s: LogSource) => ReactNode;
 }) {
   const { silenceH } = useStore();
@@ -97,9 +98,11 @@ export function Board({
         </span>
         <span className="ml-auto flex items-center gap-3">
           {r.waiting > 0 && <span className="font-mono text-[13px] font-medium text-warn">รอ SOC {r.waiting}</span>}
-          <Button variant="link" size="inline" className="text-[13px] pointer-coarse:min-h-11" onClick={onAdd}>
-            เพิ่ม source ของลูกค้านี้
-          </Button>
+          {onAdd && (
+            <Button variant="link" size="inline" className="text-[13px] pointer-coarse:min-h-11" onClick={onAdd}>
+              เพิ่ม source ของลูกค้านี้
+            </Button>
+          )}
         </span>
       </header>
 
@@ -160,7 +163,7 @@ export function Board({
         </div>
         {map.length === 0 ? (
           <EmptyState title={query ? `ไม่พบ source ที่ตรงกับ “${query}”` : 'ลูกค้ารายนี้ยังไม่มี source ในรายการ'}>
-            {!query && (
+            {!query && onAdd && (
               <Button variant="outline" size="sm" onClick={onAdd}>
                 <Plus {...ICON_SM} />
                 เพิ่ม source แรก

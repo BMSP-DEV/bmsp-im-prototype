@@ -487,6 +487,25 @@ input[type='checkbox'] {
   padding-left: 12px;
   border-left: 1px solid var(--line);
 }
+/* The bell and the clock sit together at the end of the bar, after a rule when the page has tools. */
+.page-bar-bell {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.page-bar > .page-bar-bell {
+  margin-left: auto;
+}
+.page-bar-tools + .page-bar-bell {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+.page-bar > .page-bar-bell + .live-clock {
+  margin-left: 4px;
+  padding-left: 0;
+  border-left: 0;
+}
 
 .nowrap {
   white-space: nowrap;

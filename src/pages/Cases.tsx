@@ -21,7 +21,7 @@ import {
   useNow,
   useStored,
 } from '../lib';
-import { ANALYSTS, CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, LOG_SOURCES, trendFor, weeklyCounts, type WeekPoint } from '../mock';
+import { ANALYSTS, CUSTOMERS, INCIDENTS, LOG_SOURCES, trendFor, weeklyCounts, type WeekPoint } from '../mock';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { EmptyState, Field, ICON, ICON_SM, IconTile, MultiMenu, ON, Person, SEV_TONE, SevTag, Sheet, SlaCell, StatusTag, Tabs, TenantCell } from '../ui';
@@ -64,11 +64,14 @@ interface Column {
   /* Shown on the second line of another cell instead of as its own column. */
   sub?: boolean;
   className?: string;
-  render: (inc: Incident, customer: Customer, now: number, claim: (id: string) => void, columns: string[]) => ReactNode;
+  /* claim is missing when this person cannot claim cases. */
+  render: (inc: Incident, customer: Customer, now: number, claim: ((id: string) => void) | undefined, columns: string[]) => ReactNode;
 }
 
 /* A strip under the table head: selection, filters, conditions. Each holds still while a wide table scrolls sideways. */
 const BAR = 'flex flex-none flex-wrap items-center gap-1.5 border-b px-4 py-2';
+
+/* Without the checkbox column the sticky title column starts at the edge (styles.css leaves room for the box). */
 
 const fieldValue = (inc: Incident, key: string) => inc.groups.flatMap((g) => g.items).find((i) => i.key === key)?.value ?? '';
 
@@ -123,6 +126,8 @@ const COLUMNS: Column[] = [
     render: (inc, _c, _n, claim) =>
       inc.assignee ? (
         <Person name={inc.assignee} />
+      ) : !claim ? (
+        <span className="text-muted-foreground">ยังไม่มีผู้รับ</span>
       ) : (
         <Button
           size="xs"
@@ -203,7 +208,7 @@ function WeekTrend({ points }: { points: WeekPoint[] }) {
 }
 
 export function CasesPage() {
-  const { visible, customers, customerOf, role, me, scope, updateIncident, toast, flashId } = useStore();
+  const { visible, myCustomers: customers, customerOf, role, me, scopeIds, updateIncident, toast, flashId, can } = useStore();
   const now = useNow(1000);
   const [view, setView] = useMemory<View>('cases:view', 'all');
   const [text, setText] = useMemory('cases:text', '');
@@ -224,8 +229,11 @@ export function CasesPage() {
   const keyboardMoved = useRef(false);
 
   const isSoc = role === 'soc';
+  const canClaim = isSoc && can('cases', 'edit');
+  /* Adding and importing cases. Export is a read: everyone who sees the list may take it with them. */
+  const canManage = isSoc && can('cases', 'manage');
   const q = text.trim().toLowerCase();
-  const ids = isSoc ? scope ?? customers.map((c) => c.id) : [CUSTOMER_VIEW_ID];
+  const ids = scopeIds;
   const idsKey = ids.join(',');
   const weeks = useMemo(() => weeklyCounts(ids), [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const mttr = useMemo(() => {
@@ -332,7 +340,7 @@ export function CasesPage() {
           {compact ? <Maximize2 {...ICON} className="text-muted-foreground" /> : <Minimize2 {...ICON} className="text-muted-foreground" />}
           {compact ? 'ขยายภาพรวม' : 'ย่อภาพรวม'}
         </Button>
-        {isSoc && (
+        {canManage && (
           <Button onClick={() => setAdding(true)}>
             <Plus {...ICON} />
             เพิ่ม Incident
@@ -393,7 +401,7 @@ export function CasesPage() {
             panelId="cases-table"
             tabs={[
               { id: 'open', label: 'เปิดอยู่', count: open.length },
-              { id: 'waiting', label: isSoc ? 'รอลูกค้าตอบ' : 'รอคุณตอบ', count: visible.filter(viewTest.waiting).length },
+              { id: 'waiting', label: isSoc || !can('cases', 'edit') ? 'รอลูกค้าตอบ' : 'รอคุณตอบ', count: visible.filter(viewTest.waiting).length },
               { id: 'closed', label: 'ปิดแล้ว', count: visible.filter(viewTest.closed).length },
               { id: 'all', label: 'ทั้งหมด', count: visible.length },
             ]}
@@ -432,7 +440,7 @@ export function CasesPage() {
             <span className="mr-1 text-[13px]">
               เลือก <span className="font-mono">{picked.length}</span> เคส
             </span>
-            {isSoc && (
+            {canClaim && (
               <Button variant="outline" size="sm"
                 onClick={() => {
                   picked.forEach((id) => updateIncident(id, (inc) => ({ ...inc, assignee: me.name, status: inc.status === 'new' ? 'investigating' : inc.status }), 'รับงาน'));
@@ -558,7 +566,7 @@ export function CasesPage() {
                       </TableCell>
                       {shownColumns.map((col) => (
                         <TableCell key={col.key} className={cn('h-[60px]', col.className, col.key === 'title' && 'max-md:pl-4')}>
-                          {col.render(inc, customer, now, claim, columns)}
+                          {col.render(inc, customer, now, canClaim ? claim : undefined, columns)}
                         </TableCell>
                       ))}
                       <TableCell className="cell-chevron h-[60px] w-8">
@@ -581,7 +589,7 @@ export function CasesPage() {
           )}
         </div>
       </Card>
-      {adding && <AddIncidentSheet onClose={() => setAdding(false)} />}
+      {canManage && adding && <AddIncidentSheet onClose={() => setAdding(false)} />}
     </div>
     </>
   );
@@ -662,7 +670,7 @@ function DeepFilter({ conditions, onApply }: { conditions: Condition[]; onApply:
 const PAIR = 'grid grid-cols-2 gap-3 max-md:grid-cols-1';
 
 function AddIncidentSheet({ onClose }: { onClose: () => void }) {
-  const { customers, addIncidents, me, toast } = useStore();
+  const { myCustomers: customers, addIncidents, me, toast } = useStore();
   const [mode, setMode] = useState<'manual' | 'import'>('manual');
   const [customerId, setCustomerId] = useState(customers[0].id);
   const [title, setTitle] = useState('');

@@ -12,8 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
-import { ChannelDetail } from './flow/ChannelDetail';
-import { ItemDetail } from './flow/ItemDetail';
+import { ChannelDetail, type ChannelActions } from './flow/ChannelDetail';
+import { ItemDetail, type ItemActions } from './flow/ItemDetail';
 import { agoText, channelRows, HEALTH_TONE, keyProblem, matches, rowsOf, type ChannelState, type Row, type View } from './flow/model';
 import { Sev, type Outcome } from './flow/parts';
 
@@ -30,7 +30,9 @@ const RUN_MS = 700;
 
 export function FlowPage() {
   const store = useStore();
-  const { channels, flowItems, customerOf, toast } = store;
+  const { channels, flowItems, customerOf, toast, can } = store;
+  const canEdit = can('flow', 'edit');
+  const canManage = can('flow', 'manage');
   const now = useNow(30_000);
   const [view, setView] = useMemory<View>('flowb:view', 'todo');
   const [text, setText] = useMemory('flowb:text', '');
@@ -104,23 +106,30 @@ export function FlowPage() {
       return next;
     });
 
-  const channelActs = (ch: IngestChannel) => ({
-    run: () =>
-      later(ch.id, () => {
-        const r = store.runChannel(ch.id);
-        note(ch.id, { ...r, at: Date.now(), what: 'รันเมื่อ' });
-        if (r.ok) toast(`${customerOf(ch.customerId).name}: ${r.text}`);
-      }),
-    toggle: (on: boolean) => {
-      const undo = store.setChannelEnabled(ch.id, on);
-      note(ch.id, null);
-      toast(on ? `เปิด ${ch.name} แล้ว เริ่มอ่านจาก ${fmtTime(Date.now())}` : `ปิด ${ch.name} แล้ว ไม่รับ event และไม่เปิดเคส`, undo);
-    },
-    renewKey: () => {
-      store.renewChannelSecret(ch.id);
-      note(ch.id, null);
-      toast(keyProblem(ch) ? `ใส่ key ใหม่แล้ว รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง` : `ใส่ key ใหม่ของ ${ch.name} แล้ว`);
-    },
+  /* Only what the role may do is handed down; ChannelDetail and ItemDetail draw nothing for the rest. */
+  const channelActs = (ch: IngestChannel): ChannelActions => ({
+    run: canEdit
+      ? () =>
+          later(ch.id, () => {
+            const r = store.runChannel(ch.id);
+            note(ch.id, { ...r, at: Date.now(), what: 'รันเมื่อ' });
+            if (r.ok) toast(`${customerOf(ch.customerId).name}: ${r.text}`);
+          })
+      : undefined,
+    toggle: canManage
+      ? (on: boolean) => {
+          const undo = store.setChannelEnabled(ch.id, on);
+          note(ch.id, null);
+          toast(on ? `เปิด ${ch.name} แล้ว เริ่มอ่านจาก ${fmtTime(Date.now())}` : `ปิด ${ch.name} แล้ว ไม่รับ event และไม่เปิดเคส`, undo);
+        }
+      : undefined,
+    renewKey: canManage
+      ? () => {
+          store.renewChannelSecret(ch.id);
+          note(ch.id, null);
+          toast(keyProblem(ch) ? `ใส่ key ใหม่แล้ว รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง` : `ใส่ key ใหม่ของ ${ch.name} แล้ว`);
+        }
+      : undefined,
     openItem: reveal,
   });
 
@@ -137,26 +146,30 @@ export function FlowPage() {
     });
   };
 
-  const itemActs = (item: FlowItem) => ({
-    retry: () =>
-      later(item.id, () => {
-        const r = store.retryFlowItem(item.id);
-        if (r.ok && r.caseId) {
-          note(item.id, null);
-          setPhoneDetail(false);
-          caseToast(`ลองใหม่สำเร็จ เปิดเคส ${r.caseId} แล้ว`, r.caseId);
-        } else note(item.id, { ok: false, text: r.text, at: Date.now(), what: `ลองครั้งที่ ${item.attempts + 1} เมื่อ` });
-      }),
-    openCase: () => {
-      const { caseId, undo } = store.openCaseFromFlow(item.id);
-      setPhoneDetail(false);
-      caseToast(`เปิดเคส ${caseId} จาก alert นี้แล้ว`, caseId, undo);
-    },
-    dismiss: (reason: string) => {
-      const undo = store.dismissFlowItem(item.id, reason);
-      setPhoneDetail(false);
-      toast(`ปล่อย alert ${item.policy} ไปแล้ว`, undo);
-    },
+  const itemActs = (item: FlowItem): ItemActions => ({
+    ...(canEdit && {
+      retry: () =>
+        later(item.id, () => {
+          const r = store.retryFlowItem(item.id);
+          if (r.ok && r.caseId) {
+            note(item.id, null);
+            setPhoneDetail(false);
+            caseToast(`ลองใหม่สำเร็จ เปิดเคส ${r.caseId} แล้ว`, r.caseId);
+          } else note(item.id, { ok: false, text: r.text, at: Date.now(), what: `ลองครั้งที่ ${item.attempts + 1} เมื่อ` });
+        }),
+      openCase: () => {
+        const opened = store.openCaseFromFlow(item.id);
+        if (!opened) return;
+        const { caseId, undo } = opened;
+        setPhoneDetail(false);
+        caseToast(`เปิดเคส ${caseId} จาก alert นี้แล้ว`, caseId, undo);
+      },
+      dismiss: (reason: string) => {
+        const undo = store.dismissFlowItem(item.id, reason);
+        setPhoneDetail(false);
+        toast(`ปล่อย alert ${item.policy} ไปแล้ว`, undo);
+      },
+    }),
     showChannel: () => reveal(item.channelId),
   });
 

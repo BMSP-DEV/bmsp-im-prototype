@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Activity, AtSign, Building2, ChevronsUpDown, FileText, Gauge, Inbox, LayoutTemplate, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, Terminal, Users, Workflow, Zap } from 'lucide-react';
+import { Activity, AtSign, Building2, ChevronsUpDown, Eye, FileText, Gauge, Inbox, LayoutTemplate, LogOut, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, Terminal, UserRound, Users, Workflow, Zap } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import {
@@ -11,6 +11,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
@@ -31,19 +34,21 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { fmtTime, groupViolations, navigate, slaOf, useNow, violationState } from './lib';
-import { APP_VERSION, CUSTOMER_VIEW_ID } from './mock';
+import { fmtTime, groupViolations, navigate, slaOf, useNow, useRoute, violationState } from './lib';
+import { accountState, accountsToHandle, LEVEL_LABEL, PAGE_RESOURCE, resourceOf, ROLE_SIDE_LABEL, spaced } from './accounts';
+import { adminAttention } from './admin';
+import { Bell } from './Bell';
+import { APP_VERSION } from './mock';
 import { flowToHandle } from './flows';
 import { ruleFor } from './policies';
 import { reportsToHandle } from './reports';
 import { sourcesToHandle } from './sources';
 import { needsAction } from './sends';
 import { useStore } from './store';
-import type { Role } from './types';
 import { RiskCells, RiskHead } from './ui';
 
 /* The product mark is the SLA fuse: time used and time left. */
-function Mark() {
+export function Mark() {
   return (
     <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground group-data-[collapsible=icon]:size-8" aria-hidden="true">
       <svg width="18" height="18" viewBox="0 0 24 24">
@@ -56,12 +61,12 @@ function Mark() {
 
 /* Which customers the whole app is looking at: top of the sidebar, like an account switcher. */
 function ScopeSwitcher() {
-  const { role, customers, incidents, scope, setScope } = useStore();
+  const { role, account, myCustomers: customers, incidents, scope, setScope, ownCustomerId } = useStore();
   const { isMobile, state } = useSidebar();
   const now = useNow(5000);
 
   if (role !== 'soc') {
-    const own = customers.find((c) => c.id === CUSTOMER_VIEW_ID);
+    const own = customers.find((c) => c.id === ownCustomerId);
     return (
       <SidebarMenu>
         <SidebarMenuItem>
@@ -77,13 +82,15 @@ function ScopeSwitcher() {
     );
   }
 
-  const selected = scope ?? customers.map((c) => c.id);
+  const selected = scope?.filter((id) => customers.some((c) => c.id === id)) ?? customers.map((c) => c.id);
   const toggle = (id: string) => {
     const next = selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id];
     setScope(next.length === customers.length || next.length === 0 ? null : next);
   };
   const names = customers.filter((c) => selected.includes(c.id));
-  const label = scope === null ? 'ทุกลูกค้า' : names.length === 1 ? names[0].name : `ลูกค้า ${names.length} จาก ${customers.length} ราย`;
+  /* "ทุกลูกค้า" only when the account really sees every customer; someone limited to two sees their two. */
+  const all = scope === null || names.length === customers.length;
+  const label = all && customers.length === 1 ? customers[0].name : all && account.customers === null ? 'ทุกลูกค้า' : all ? `ลูกค้าของฉัน ${customers.length} ราย` : names.length === 1 ? names[0].name : `ลูกค้า ${names.length} จาก ${customers.length} ราย`;
 
   return (
     <SidebarMenu>
@@ -123,42 +130,42 @@ function ScopeSwitcher() {
 
 /* Four groups in the order of a shift: work the cases, watch the feeds, deliver to customers, then settings.
    An item with no page yet stays in its group, dimmed, and says it comes in a later round. */
-type NavItem = { to: string; label: string; icon: typeof Inbox; soc: boolean; ready: boolean };
+type NavItem = { to: string; label: string; icon: typeof Inbox; ready: boolean };
 const NAV: { label: string; items: NavItem[] }[] = [
   {
     label: 'ทำงาน',
     items: [
-      { to: 'work', label: 'งาน', icon: Inbox, soc: false, ready: true },
-      { to: 'cases', label: 'เคส', icon: Table2, soc: false, ready: true },
-      { to: 'violations', label: 'Violations', icon: Siren, soc: true, ready: true },
-      { to: 'ioc', label: 'IoC', icon: ShieldAlert, soc: true, ready: true },
+      { to: 'work', label: 'งาน', icon: Inbox, ready: true },
+      { to: 'cases', label: 'เคส', icon: Table2, ready: true },
+      { to: 'violations', label: 'Violations', icon: Siren, ready: true },
+      { to: 'ioc', label: 'IoC', icon: ShieldAlert, ready: true },
     ],
   },
   {
     label: 'เฝ้าระวัง',
     items: [
-      { to: 'sla', label: 'SLA และ KPI', icon: Gauge, soc: false, ready: true },
-      { to: 'sources', label: 'Log Source', icon: Activity, soc: true, ready: true },
-      { to: 'flow', label: 'Flow Status', icon: Workflow, soc: true, ready: true },
+      { to: 'sla', label: 'SLA และ KPI', icon: Gauge, ready: true },
+      { to: 'sources', label: 'Log Source', icon: Activity, ready: true },
+      { to: 'flow', label: 'Flow Status', icon: Workflow, ready: true },
     ],
   },
   {
     label: 'ส่งถึงลูกค้า',
     items: [
       /* Daily first: the send log carries the mail that waits for a check or failed. The sender configs are set once. */
-      { to: 'deliveries', label: 'ประวัติการส่ง', icon: Send, soc: true, ready: true },
-      { to: 'templates', label: 'Template', icon: LayoutTemplate, soc: true, ready: true },
-      { to: 'reports', label: 'รายงาน', icon: FileText, soc: true, ready: true },
-      { to: 'senders', label: 'ผู้ส่งเมล', icon: AtSign, soc: true, ready: true },
+      { to: 'deliveries', label: 'ประวัติการส่ง', icon: Send, ready: true },
+      { to: 'templates', label: 'Template', icon: LayoutTemplate, ready: true },
+      { to: 'reports', label: 'รายงาน', icon: FileText, ready: true },
+      { to: 'senders', label: 'ผู้ส่งเมล', icon: AtSign, ready: true },
     ],
   },
   {
     label: 'ตั้งค่า',
     items: [
-      { to: 'customers', label: 'ลูกค้า', icon: Building2, soc: true, ready: true },
-      { to: 'policy', label: 'Auto Incident Policy', icon: Zap, soc: true, ready: true },
-      { to: 'accounts', label: 'บัญชีและสิทธิ์', icon: Users, soc: true, ready: false },
-      { to: 'admin', label: 'Admin Console', icon: Terminal, soc: true, ready: false },
+      { to: 'customers', label: 'ลูกค้า', icon: Building2, ready: true },
+      { to: 'policy', label: 'Auto Incident Policy', icon: Zap, ready: true },
+      { to: 'accounts', label: 'บัญชีและสิทธิ์', icon: Users, ready: true },
+      { to: 'admin', label: 'Admin Console', icon: Terminal, ready: true },
     ],
   },
 ];
@@ -167,7 +174,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
 const ACTIVE = 'data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:hover:bg-sidebar-primary data-[active=true]:hover:text-sidebar-primary-foreground';
 
 function NavMain({ page }: { page: string }) {
-  const { role, visible, customerOf, customers, iocs, violations, sends, smtps, policies, policySeen, channels, flowItems, sources, unmappedGroups, silenceH, reportIssues, setPaletteOpen, toast } = useStore();
+  const { can, accounts, visible, customerOf, customers, iocs, violations, sends, smtps, policies, policySeen, channels, flowItems, sources, unmappedGroups, silenceH, reportIssues, connections, notifyChannels, notifyRoutes, apiClients, setPaletteOpen, toast } = useStore();
   const { setOpenMobile } = useSidebar();
   const now = useNow(5000);
   const open = visible.filter((i) => i.status !== 'closed');
@@ -180,6 +187,8 @@ function NavMain({ page }: { page: string }) {
   const sourcesWaiting = sourcesToHandle(sources, unmappedGroups, silenceH, now);
   const reportsWaiting = reportsToHandle(reportIssues, now);
   const unsetPolicies = policySeen.filter((x) => !ruleFor(policies, x.customerId, x.policy)).length;
+  const accountsWaiting = accountsToHandle(accounts, now);
+  const adminWaiting = adminAttention({ connections, notifyChannels, notifyRoutes, apiClients }, now).length;
   const counts: Record<string, number | undefined> = {
     cases: open.length,
     violations: pendingViolations,
@@ -191,6 +200,8 @@ function NavMain({ page }: { page: string }) {
     sources: sourcesWaiting,
     reports: reportsWaiting,
     policy: policies.length,
+    accounts: accountsWaiting,
+    admin: adminWaiting,
   };
   const tooltips: Record<string, string> = {
     violations: `รอคัดกรอง ${pendingViolations} กลุ่ม`,
@@ -199,6 +210,8 @@ function NavMain({ page }: { page: string }) {
     sources: `ต้องจัดการ ${sourcesWaiting} รายการ`,
     reports: `ต้องจัดการ ${reportsWaiting} ฉบับ`,
     policy: `${policies.length} กฎ · ยังไม่ได้ตั้ง ${unsetPolicies} ชื่อ`,
+    accounts: `ต้องจัดการ ${accountsWaiting} บัญชี`,
+    admin: `ต้องจัดการ ${adminWaiting} รายการ`,
   };
 
   return (
@@ -215,7 +228,8 @@ function NavMain({ page }: { page: string }) {
         </SidebarMenu>
       </SidebarGroup>
       {NAV.map((group) => {
-        const items = group.items.filter((item) => role === 'soc' || !item.soc);
+        /* The menu shows what the role can see; the same rule guards each page. */
+        const items = group.items.filter((item) => can(PAGE_RESOURCE[item.to], 'view'));
         if (!items.length) return null;
         return (
           <SidebarGroup key={group.label} className="pt-0">
@@ -265,10 +279,14 @@ function NavMain({ page }: { page: string }) {
 }
 
 function NavUser() {
-  const { role, setRole, me, theme, setTheme, shortcuts, setShortcuts } = useStore();
+  const { account, myRole, accounts, roles, switchAccount, signOut, theme, setTheme, shortcuts, setShortcuts } = useStore();
   const { isMobile } = useSidebar();
-  const pick = (value: string) => {
-    setRole(value as Role);
+  const now = useNow(30000);
+  /* Prototype only: anyone who could sign in right now. */
+  const people = accounts.filter((a) => ['active', 'setup-2fa'].includes(accountState(a, now)));
+  const sides = (['soc', 'customer'] as const).map((side) => ({ side, list: people.filter((a) => roles.find((r) => r.id === a.roleId)?.side === side) }));
+  const pick = (id: string) => {
+    switchAccount(id);
     navigate('/work');
   };
   return (
@@ -276,23 +294,47 @@ function NavUser() {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`บัญชี ${me.name}`}>
+            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" tooltip={`บัญชี ${account.short}`}>
               <Avatar className="size-8 rounded-md">
-                <AvatarFallback className="rounded-md">{me.name.charAt(0)}</AvatarFallback>
+                <AvatarFallback className="rounded-md">{account.name.charAt(0)}</AvatarFallback>
               </Avatar>
               <span className="grid flex-1 leading-tight">
-                <span className="truncate font-medium text-foreground">{me.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{me.title}</span>
+                <span className="truncate font-medium text-foreground">{account.short}</span>
+                <span className="truncate text-xs text-muted-foreground">{myRole?.name ?? account.title}</span>
               </span>
               <ChevronsUpDown className="ml-auto text-muted-foreground" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-64" side={isMobile ? 'top' : 'right'} align="end" sideOffset={4}>
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">ดูในมุมของ</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={role} onValueChange={pick}>
-              <DropdownMenuRadioItem value="soc">SOC analyst</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="customer">ลูกค้า ศรีนคร โลจิสติกส์</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
+            <DropdownMenuLabel className="grid gap-0.5 font-normal">
+              <span className="truncate text-sm font-medium">{account.name}</span>
+              <span className="truncate font-mono text-xs text-muted-foreground">{account.email}</span>
+            </DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => navigate('/me')}>
+              <UserRound />
+              บัญชีของฉัน
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Users />
+                สลับผู้ใช้ (ต้นแบบ)
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="min-w-64">
+                <DropdownMenuRadioGroup value={account.id} onValueChange={pick}>
+                  {sides.map(({ side, list }) => (
+                    <Fragment key={side}>
+                      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{ROLE_SIDE_LABEL[side]}</DropdownMenuLabel>
+                      {list.map((a) => (
+                        <DropdownMenuRadioItem key={a.id} value={a.id}>
+                          <span className="flex-1 truncate">{a.short}</span>
+                          <span className="truncate text-xs text-muted-foreground">{roles.find((r) => r.id === a.roleId)?.name}</span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </Fragment>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
               {theme === 'dark' ? <Sun /> : <Moon />}
@@ -301,6 +343,11 @@ function NavUser() {
             <DropdownMenuCheckboxItem checked={shortcuts} onCheckedChange={setShortcuts} onSelect={(e) => e.preventDefault()}>
               ปุ่มลัด J K A S /
             </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={signOut}>
+              <LogOut />
+              ออกจากระบบ
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{APP_VERSION}</DropdownMenuLabel>
           </DropdownMenuContent>
@@ -328,6 +375,7 @@ export function AppSidebar({ page }: { page: string }) {
   );
 }
 
+
 function LiveClock() {
   const now = useNow(1000);
   return (
@@ -339,6 +387,26 @@ function LiveClock() {
 }
 
 /* The top bar of every page: sidebar toggle, where you are, then the page's own tools on the right. */
+/* Every page says so when the role can only look: the buttons that would change something are not there, and this is why. */
+function ReadOnlyNote() {
+  const { can, myRole } = useStore();
+  const resource = PAGE_RESOURCE[useRoute()[0] ?? 'work'];
+  if (!resource || !can(resource, 'view')) return null;
+  const def = resourceOf(resource);
+  /* The level just above seeing: แก้ไข for most areas, จัดการ where an area has no แก้ไข (Admin Console). */
+  const next = def.levels[def.levels.indexOf('view') + 1];
+  if (!next || can(resource, next)) return null;
+  const adds = myRole?.side === 'customer' ? def.customerAdds?.[next] : def.adds[next];
+  return (
+    <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={`บทบาท ${myRole?.name ?? ''} ดูได้อย่างเดียว${adds ? ` ระดับ${LEVEL_LABEL[next]}จะ${adds}` : ''}`} data-readonly>
+      <Eye className="size-3.5 flex-none" aria-hidden="true" />
+      <span className="truncate">
+        ดูได้อย่างเดียว<span className="max-lg:hidden"> · บทบาท {myRole?.name} แก้{spaced(def.label)}ไม่ได้</span>
+      </span>
+    </span>
+  );
+}
+
 export function PageBar({ title, crumbs, meta, children }: { title: ReactNode; crumbs?: { label: string; href: string }[]; meta?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-bar">
@@ -366,7 +434,11 @@ export function PageBar({ title, crumbs, meta, children }: { title: ReactNode; c
         <h1 className="page-bar-title">{title}</h1>
       )}
       {meta}
+      <ReadOnlyNote />
       {children && <div className="page-bar-tools">{children}</div>}
+      <span className="page-bar-bell">
+        <Bell />
+      </span>
       <LiveClock />
     </header>
   );

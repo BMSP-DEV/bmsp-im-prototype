@@ -87,7 +87,9 @@ function SlaPhrase({ inc, customer, now }: { inc: Incident; customer: Customer; 
 }
 
 export function DeliveriesPage() {
-  const { sends, incidents, customerOf } = useStore();
+  const { sends, incidents, customerOf, can } = useStore();
+  /* Approve, reject, resend and confirm are all deliveries edit; without it the outbox only reads. */
+  const canAct = can('deliveries', 'edit');
   const now = useNow(1000);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -155,18 +157,18 @@ export function DeliveriesPage() {
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-4 pt-4 pb-6 [scrollbar-gutter:var(--sb-gutter)] max-md:overflow-visible">
             {failedGroups.length > 0 && (
               <section id="dc-fix" aria-labelledby="dc-fix-title" className="flex flex-col gap-2">
-                <GroupTitle id="dc-fix-title" tone="red" label="ส่งไม่สำเร็จ แก้แล้วส่งใหม่" count={failing} />
+                <GroupTitle id="dc-fix-title" tone="red" label={canAct ? 'ส่งไม่สำเร็จ แก้แล้วส่งใหม่' : 'ส่งไม่สำเร็จ'} count={failing} />
                 {failedGroups.map((g) => (
-                  <FixCard key={g.key} group={g} now={now} onOpen={setOpenId} />
+                  <FixCard key={g.key} group={g} now={now} canAct={canAct} onOpen={setOpenId} />
                 ))}
               </section>
             )}
-            {held.length > 0 && <HeldStack held={held} now={now} />}
+            {held.length > 0 && <HeldStack held={held} now={now} canAct={canAct} />}
             {unknownGroups.length > 0 && (
               <section id="dc-unknown" aria-labelledby="dc-unknown-title" className="flex flex-col gap-2">
                 <GroupTitle id="dc-unknown-title" tone="amber" label="ไม่รู้ว่าถึงลูกค้าหรือยัง" count={unknown} />
                 {unknownGroups.map((g) => (
-                  <FixCard key={g.key} group={g} now={now} onOpen={setOpenId} />
+                  <FixCard key={g.key} group={g} now={now} canAct={canAct} onOpen={setOpenId} />
                 ))}
               </section>
             )}
@@ -186,8 +188,10 @@ export function DeliveriesPage() {
 
 /* ---------- Fix groups: the cause once, the one fix, then one resend for every mail behind it ---------- */
 
-function FixCard({ group, now, onOpen }: { group: FixGroup; now: number; onOpen: (id: string) => void }) {
-  const { incidents, customerOf, smtps, sends, retrySend, updateIncident, toast } = useStore();
+function FixCard({ group, now, canAct, onOpen }: { group: FixGroup; now: number; canAct: boolean; onOpen: (id: string) => void }) {
+  const { incidents, customerOf, smtps, sends, retrySend, updateIncident, toast, can } = useStore();
+  /* The store makes the PDF through the case, so it also takes cases edit. */
+  const canMakePdf = canAct && can('cases', 'edit');
   const { items, cause } = group;
   const incOf = (s: SendAttempt) => incidents.find((i) => i.id === s.incidentId) as Incident;
   const customers = unique(items.map((s) => s.customerId)).map(customerOf);
@@ -249,8 +253,8 @@ function FixCard({ group, now, onOpen }: { group: FixGroup; now: number; onOpen:
                 </span>
               </span>
               <span className="ml-auto flex flex-none items-center gap-3">
-                {cause === 'pdf-failed' && <PdfFix inc={inc} onMake={() => updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), 'สร้าง PDF ใหม่')} />}
-                {unknown && <UnknownActions attempt={s} onResend={() => resend([s])} />}
+                {cause === 'pdf-failed' && <PdfFix inc={inc} onMake={canMakePdf ? () => updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), 'สร้าง PDF ใหม่') : undefined} />}
+                {unknown && canAct && <UnknownActions attempt={s} onResend={() => resend([s])} />}
                 <Button variant="link" size="inline" className="text-xs" onClick={() => onOpen(s.id)}>
                   ดูเมล
                 </Button>
@@ -263,17 +267,19 @@ function FixCard({ group, now, onOpen }: { group: FixGroup; now: number; onOpen:
 
       {/* The thing that fixes it, whether it is fixed yet, and one resend for every mail behind it. */}
       <div className="-mx-3 -mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2.5">
-        {cause === 'smtp-auth' && <SenderFix smtpId={items[0].smtpId} failedAt={items[items.length - 1].at} now={now} />}
-        {cause === 'pdf-failed' && <FixLine ready={!blocked.length} readyText="PDF พร้อมแล้ว ส่งใหม่ได้" brokenText="สร้าง PDF ใหม่ที่แถวของเคสก่อน ส่งใหม่ตอนนี้จะไม่สำเร็จอีก" />}
+        {cause === 'smtp-auth' && <SenderFix smtpId={items[0].smtpId} failedAt={items[items.length - 1].at} now={now} canAct={canAct} />}
+        {cause === 'pdf-failed' && (
+          <FixLine ready={!blocked.length} readyText={canAct ? 'PDF พร้อมแล้ว ส่งใหม่ได้' : 'PDF พร้อมแล้ว'} brokenText={canMakePdf ? 'สร้าง PDF ใหม่ที่แถวของเคสก่อน ส่งใหม่ตอนนี้จะไม่สำเร็จอีก' : 'ยังสร้าง PDF ไม่สำเร็จ'} />
+        )}
         {cause === 'no-recipient' && (
-          <FixLine ready={!blocked.length} readyText="มีผู้รับในบรรทัดถึงแล้ว ส่งใหม่ได้" brokenText="ยังไม่มีอีเมลในบรรทัดถึง ส่งใหม่ตอนนี้จะไม่สำเร็จอีก">
+          <FixLine ready={!blocked.length} readyText={canAct ? 'มีผู้รับในบรรทัดถึงแล้ว ส่งใหม่ได้' : 'มีผู้รับในบรรทัดถึงแล้ว'} brokenText={canAct ? 'ยังไม่มีอีเมลในบรรทัดถึง ส่งใหม่ตอนนี้จะไม่สำเร็จอีก' : 'ยังไม่มีอีเมลในบรรทัดถึง'}>
             <a href={`#/customers/${customers[0].id}`} className="inline-flex flex-none items-center gap-1 text-brand hover:underline">
-              เพิ่มผู้รับที่หน้าลูกค้า <ArrowUpRight {...ICON_SM} />
+              {can('customers', 'edit') ? 'เพิ่มผู้รับที่หน้าลูกค้า' : 'ดูที่หน้าลูกค้า'} <ArrowUpRight {...ICON_SM} />
             </a>
           </FixLine>
         )}
-        {unknown && <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-2">{SEND_CAUSE_FIX.timeout}</p>}
-        {!unknown && (
+        {unknown && <p className="min-w-0 flex-1 text-[13px] leading-5 text-ink-2">{canAct ? SEND_CAUSE_FIX.timeout : 'ยังไม่รู้ว่าลูกค้าได้รับหรือไม่'}</p>}
+        {!unknown && canAct && (
           <Button variant="outline" size="sm" className="ml-auto max-md:w-full" onClick={() => resend(items)}>
             <RotateCcw {...ICON_SM} />
             {items.length > 1 ? `ส่งใหม่ทั้ง ${items.length}` : 'ส่งใหม่'}
@@ -312,8 +318,8 @@ function FixLine({ ready, readyText, brokenText, children }: { ready: boolean; r
   );
 }
 
-function SenderFix({ smtpId, failedAt, now }: { smtpId: string; failedAt: number; now: number }) {
-  const { smtps } = useStore();
+function SenderFix({ smtpId, failedAt, now, canAct }: { smtpId: string; failedAt: number; now: number; canAct: boolean }) {
+  const { smtps, can } = useStore();
   const smtp = smtps.find((x) => x.id === smtpId);
   if (!smtp) return null;
   const problem = smtpProblem(smtp, now);
@@ -328,27 +334,30 @@ function SenderFix({ smtpId, failedAt, now }: { smtpId: string; failedAt: number
             ผู้ส่ง {smtp.name} ตั้ง {secret} ใหม่เมื่อ <span className="font-mono">{fmtTime(smtp.secretSetAt)}</span> โดย {smtp.secretSetBy}
           </>
         ) : (
-          <>ผู้ส่ง {smtp.name} ไม่มีปัญหาที่ระบบเห็น ทดสอบที่หน้าผู้ส่งก่อนส่งใหม่</>
+          <>
+            ผู้ส่ง {smtp.name} ไม่มีปัญหาที่ระบบเห็น{canAct && can('senders', 'edit') && ' ทดสอบที่หน้าผู้ส่งก่อนส่งใหม่'}
+          </>
         )
       }
       brokenText={
         <>
-          ผู้ส่ง {smtp.name}: {problem} ส่งใหม่ตอนนี้จะไม่สำเร็จอีก
+          ผู้ส่ง {smtp.name}: {problem}
+          {canAct && ' ส่งใหม่ตอนนี้จะไม่สำเร็จอีก'}
         </>
       }
     >
       <a href={`#/senders/${smtp.id}`} className="inline-flex flex-none items-center gap-1 text-brand hover:underline">
-        แก้ที่หน้าผู้ส่งเมล <ArrowUpRight {...ICON_SM} />
+        {can('senders', 'manage') ? 'แก้ที่หน้าผู้ส่งเมล' : 'ดูที่หน้าผู้ส่งเมล'} <ArrowUpRight {...ICON_SM} />
       </a>
     </FixLine>
   );
 }
 
-function PdfFix({ inc, onMake }: { inc: Incident; onMake: () => void }) {
-  if (inc.pdf === 'ready') {
+function PdfFix({ inc, onMake }: { inc: Incident; onMake?: () => void }) {
+  if (inc.pdf === 'ready' || !onMake) {
     return (
-      <Pill tone="green" className="font-normal">
-        PDF พร้อมแล้ว
+      <Pill tone={inc.pdf === 'ready' ? 'green' : 'red'} className="font-normal">
+        {inc.pdf === 'ready' ? 'PDF พร้อมแล้ว' : 'PDF ยังไม่พร้อม'}
       </Pill>
     );
   }
@@ -431,7 +440,7 @@ function UnknownActions({ attempt, onResend }: { attempt: SendAttempt; onResend:
 
 /* ---------- Held mail: read it, decide, and the next one comes up ---------- */
 
-function HeldStack({ held, now }: { held: SendAttempt[]; now: number }) {
+function HeldStack({ held, now, canAct }: { held: SendAttempt[]; now: number; canAct: boolean }) {
   const { incidents, customerOf, approveSend, rejectSend, toast } = useStore();
   const [selId, setSelId] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -496,35 +505,37 @@ function HeldStack({ held, now }: { held: SendAttempt[]; now: number }) {
       {/* The decision stays in view while the mail below is read. */}
       <div className="sticky top-0 z-[var(--z-sticky)] -mx-4 mt-2 flex flex-wrap items-center gap-2 border-y bg-card px-4 py-2.5">
         <TenantStrip customer={customer} department={current.recipients.map((r) => r.name).join(', ')} />
-        <div className="ml-auto flex flex-none gap-2 max-md:w-full max-md:[&>*]:flex-1">
-          <Popover
-            align="right"
-            width={320}
-            trigger={
-              <Button variant="outline">
-                <X {...ICON_SM} />
-                ไม่ส่ง
-              </Button>
-            }
-          >
-            {(close) => (
-              <div className="flex flex-col gap-3 p-3">
-                <label className="flex flex-col gap-1 text-[13px] text-ink-2">
-                  เหตุผล (ไม่บังคับ)
-                  <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="เช่น ยังไม่มี dst_port จะเติมแล้วส่งเอง" />
-                </label>
-                <p className="text-xs leading-[18px] text-ink-3">เคสยังต้องส่งเองจากหน้าเคส และ MTTD นับต่อ</p>
-                <Button variant="outline" size="sm" onClick={() => reject(close)}>
-                  ไม่ส่งเมลนี้
+        {canAct && (
+          <div className="ml-auto flex flex-none gap-2 max-md:w-full max-md:[&>*]:flex-1">
+            <Popover
+              align="right"
+              width={320}
+              trigger={
+                <Button variant="outline">
+                  <X {...ICON_SM} />
+                  ไม่ส่ง
                 </Button>
-              </div>
-            )}
-          </Popover>
-          <Button onClick={send}>
-            <Send {...ICON_SM} />
-            ส่ง
-          </Button>
-        </div>
+              }
+            >
+              {(close) => (
+                <div className="flex flex-col gap-3 p-3">
+                  <label className="flex flex-col gap-1 text-[13px] text-ink-2">
+                    เหตุผล (ไม่บังคับ)
+                    <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="เช่น ยังไม่มี dst_port จะเติมแล้วส่งเอง" />
+                  </label>
+                  <p className="text-xs leading-[18px] text-ink-3">เคสยังต้องส่งเองจากหน้าเคส และ MTTD นับต่อ</p>
+                  <Button variant="outline" size="sm" onClick={() => reject(close)}>
+                    ไม่ส่งเมลนี้
+                  </Button>
+                </div>
+              )}
+            </Popover>
+            <Button onClick={send}>
+              <Send {...ICON_SM} />
+              ส่ง
+            </Button>
+          </div>
+        )}
       </div>
       <p className="flex flex-wrap gap-x-3 text-xs leading-5 text-ink-3">
         <span>
