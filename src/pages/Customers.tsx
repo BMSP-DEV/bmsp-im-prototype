@@ -127,7 +127,8 @@ function TableCardHeader({ title, note, action }: { title: string; note: string;
 const coversTo = (departments: Department[]) => departments.some((d) => d.line === 'to' && d.autoSend && d.contacts.length > 0);
 
 function Departments({ customer }: { customer: Customer }) {
-  const { incidents } = useStore();
+  const { incidents, can } = useStore();
+  const canEdit = can('customers', 'edit');
   const save = useSaveCustomer(customer);
   /* 'new' opens an empty editor; a department opens it filled in. */
   const [editing, setEditing] = useState<Department | 'new' | null>(null);
@@ -142,17 +143,19 @@ function Departments({ customer }: { customer: Customer }) {
         title="หน่วยงานและผู้รับ"
         note="หน่วยงานที่รับทุกเคสถูกเลือกไว้ให้ตอนส่ง และเลือกเพิ่มหรือลดได้ในแต่ละเคส แต่ละหน่วยงานอยู่บรรทัดถึง สำเนา หรือสำเนาลับของเมล"
         action={
-          <Button variant="outline" size="sm" onClick={() => setEditing('new')}>
-            <Plus size={14} strokeWidth={1.75} className="text-muted-foreground" />
-            เพิ่มหน่วยงาน
-          </Button>
+          canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setEditing('new')}>
+              <Plus size={14} strokeWidth={1.75} className="text-muted-foreground" />
+              เพิ่มหน่วยงาน
+            </Button>
+          )
         }
       />
       {!coversTo(customer.departments) && (
         <Alert variant="warning" className="mx-4 mt-3 w-auto">
           <AlertTriangle />
           <AlertTitle>ไม่มีหน่วยงานในบรรทัดถึงที่รับทุกเคส</AlertTitle>
-          <AlertDescription>เคสใหม่ที่ไม่ได้มาจากหน่วยงานในบรรทัดถึงจะไม่มีผู้รับในบรรทัดถึง และส่งไม่สำเร็จ ให้หน่วยงานหนึ่งอยู่บรรทัดถึงและรับทุกเคส</AlertDescription>
+          <AlertDescription>เคสใหม่ที่ไม่ได้มาจากหน่วยงานในบรรทัดถึงจะไม่มีผู้รับในบรรทัดถึง และส่งไม่สำเร็จ{canEdit && ' ให้หน่วยงานหนึ่งอยู่บรรทัดถึงและรับทุกเคส'}</AlertDescription>
         </Alert>
       )}
       <Table>
@@ -162,9 +165,11 @@ function Departments({ customer }: { customer: Customer }) {
             <TableHead>บรรทัด</TableHead>
             <TableHead>ผู้รับเมล</TableHead>
             <TableHead>รับทุกเคส</TableHead>
-            <TableHead>
-              <span className="sr-only">แก้ไข</span>
-            </TableHead>
+            {canEdit && (
+              <TableHead>
+                <span className="sr-only">แก้ไข</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -175,13 +180,17 @@ function Departments({ customer }: { customer: Customer }) {
                 <span className={NOTE}>{d.type}</span>
               </TableCell>
               <TableCell>
-                <NativeSelect size="sm" wrapperClassName="w-[100px]" aria-label={`${d.name} อยู่บรรทัด`} value={d.line} onChange={(e) => setLine(d, e.target.value as RecipientLine)}>
-                  {LINES.map((line) => (
-                    <option key={line} value={line}>
-                      {LINE_LABEL[line]}
-                    </option>
-                  ))}
-                </NativeSelect>
+                {canEdit ? (
+                  <NativeSelect size="sm" wrapperClassName="w-[100px]" aria-label={`${d.name} อยู่บรรทัด`} value={d.line} onChange={(e) => setLine(d, e.target.value as RecipientLine)}>
+                    {LINES.map((line) => (
+                      <option key={line} value={line}>
+                        {LINE_LABEL[line]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                ) : (
+                  LINE_LABEL[d.line]
+                )}
               </TableCell>
               <TableCell className="py-2 whitespace-normal">
                 {/* The address is what the mail goes to; the person's name is on hover. */}
@@ -192,13 +201,15 @@ function Departments({ customer }: { customer: Customer }) {
                 ))}
               </TableCell>
               <TableCell>
-                <Toggle checked={d.autoSend} onChange={(v) => setAuto(d, v)} label={`${d.name} รับทุกเคส`} />
+                <Toggle checked={d.autoSend} onChange={(v) => setAuto(d, v)} label={`${d.name} รับทุกเคส`} disabled={!canEdit} />
               </TableCell>
-              <TableCell className="w-0 pl-0">
-                <Button variant="ghost" size="icon-sm" aria-label={`แก้ไข ${d.name}`} title="แก้ไข" onClick={() => setEditing(d)}>
-                  <Pencil {...ICON} className="text-muted-foreground" />
-                </Button>
-              </TableCell>
+              {canEdit && (
+                <TableCell className="w-0 pl-0">
+                  <Button variant="ghost" size="icon-sm" aria-label={`แก้ไข ${d.name}`} title="แก้ไข" onClick={() => setEditing(d)}>
+                    <Pencil {...ICON} className="text-muted-foreground" />
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -433,6 +444,13 @@ function MinutesInput({ value, label, onCommit }: { value: number; label: string
 
 function SlaTable({ customer }: { customer: Customer }) {
   const save = useSaveCustomer(customer);
+  const canEdit = useStore().can('customers', 'edit');
+  const minutes = (key: keyof SlaTarget, severity: Severity) =>
+    canEdit ? (
+      <MinutesInput label={`${key.toUpperCase()} ระดับ${SEVERITY_LABEL[severity]} (นาที)`} value={customer.sla[severity][key]} onCommit={(v) => set(severity, key, v)} />
+    ) : (
+      <span className="font-mono">{customer.sla[severity][key]}</span>
+    );
   const set = (severity: Severity, key: keyof SlaTarget, value: number) =>
     save(`${key.toUpperCase()} ระดับ${SEVERITY_LABEL[severity]} เป็น ${fmtMinutes(value)} แล้ว`, (c) => ({ ...c, sla: { ...c.sla, [severity]: { ...c.sla[severity], [key]: value } } }));
 
@@ -458,11 +476,11 @@ function SlaTable({ customer }: { customer: Customer }) {
                   <SevTag severity={severity} />
                 </TableCell>
                 <TableCell>
-                  <MinutesInput label={`MTTD ระดับ${SEVERITY_LABEL[severity]} (นาที)`} value={target.mttd} onCommit={(v) => set(severity, 'mttd', v)} />
+                  {minutes('mttd', severity)}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{fmtMinutes(target.mttd)}</TableCell>
                 <TableCell>
-                  <MinutesInput label={`MTTR ระดับ${SEVERITY_LABEL[severity]} (นาที)`} value={target.mttr} onCommit={(v) => set(severity, 'mttr', v)} />
+                  {minutes('mttr', severity)}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{fmtMinutes(target.mttr)}</TableCell>
               </TableRow>
@@ -510,7 +528,8 @@ function DeliverySettings({ customer }: { customer: Customer }) {
   const save = useSaveCustomer(customer);
   const [confirmOff, setConfirmOff] = useState(false);
   const setEncryption = (enabled: boolean) => save(enabled ? 'เปิดการเข้ารหัส PDF แล้ว' : 'ปิดการเข้ารหัส PDF แล้ว', (c) => ({ ...c, encryption: { ...c.encryption, enabled } }));
-  const { templates, rules, customers, smtps, sends } = useStore();
+  const { templates, rules, customers, smtps, sends, can } = useStore();
+  const canEdit = can('customers', 'edit');
   const mailTpl = resolveTemplate('email', customer, null, templates, rules, customers);
   const fallback = defaultSmtp(smtps);
   const sender = smtpOf(customer, smtps);
@@ -534,16 +553,20 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         {/* Who the mail comes from, and whether a person checks it first: the two things that decide if it leaves at all. */}
         <div className="flex flex-col gap-2">
           <SettingRow title="ผู้ส่งเมล" note="เมลของลูกค้านี้ ทั้งที่ระบบเตรียมและที่ส่งเองจากเคส ออกผ่านผู้ส่งนี้">
-            <NativeSelect wrapperClassName="w-[220px] max-md:w-[168px]" aria-label="ผู้ส่งเมล" value={customer.smtpId ?? 'default'} onChange={(e) => setSender(e.target.value)}>
-              <option value="default">{fallback.name} · ค่าเริ่มต้น</option>
-              {smtps
-                .filter((x) => !x.isDefault)
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-            </NativeSelect>
+            {canEdit ? (
+              <NativeSelect wrapperClassName="w-[220px] max-md:w-[168px]" aria-label="ผู้ส่งเมล" value={customer.smtpId ?? 'default'} onChange={(e) => setSender(e.target.value)}>
+                <option value="default">{fallback.name} · ค่าเริ่มต้น</option>
+                {smtps
+                  .filter((x) => !x.isDefault)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+              </NativeSelect>
+            ) : (
+              <span className="text-[13px] leading-5">{customer.smtpId ? sender.name : `${fallback.name} · ค่าเริ่มต้น`}</span>
+            )}
           </SettingRow>
           <div className="flex flex-col gap-0.5 text-[13px] leading-5">
             <span>
@@ -563,7 +586,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
               <span className="text-bad">
                 ใช้ไม่ได้ตอนนี้ เมลจะส่งไม่สำเร็จ: {problem}{' '}
                 <Button variant="link" size="inline" asChild>
-                  <a href={`#/senders/${sender.id}`}>แก้ที่หน้าผู้ส่งเมล</a>
+                  <a href={`#/senders/${sender.id}`}>{can('senders', 'manage') ? 'แก้ที่หน้าผู้ส่งเมล' : 'ดูที่หน้าผู้ส่งเมล'}</a>
                 </Button>
               </span>
             ) : (
@@ -585,7 +608,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
                 : 'เมลที่ Auto Incident Policy เตรียมไว้ออกทันทีโดยไม่มีใครตรวจ MTTD จึงหยุดเร็วที่สุด'
             }
           >
-            <Toggle checked={customer.reviewBeforeSend} label="ตรวจก่อนส่ง" onChange={setReview} />
+            <Toggle checked={customer.reviewBeforeSend} label="ตรวจก่อนส่ง" onChange={setReview} disabled={!canEdit} />
           </SettingRow>
           {held > 0 && (
             <p className={NOTE}>
@@ -601,11 +624,12 @@ function DeliverySettings({ customer }: { customer: Customer }) {
 
         <div className="flex flex-col gap-2">
           <SettingRow title="เข้ารหัสไฟล์ PDF" note={customer.encryption.enabled ? 'ส่งเคสเป็น PDF เข้ารหัสตามกติกาด้านล่าง' : 'PDF ของลูกค้านี้จะถูกส่งโดยไม่เข้ารหัส'}>
-            <Toggle checked={customer.encryption.enabled} label="เข้ารหัสไฟล์ PDF" onChange={(enabled) => (enabled ? setEncryption(true) : setConfirmOff(true))} />
+            <Toggle checked={customer.encryption.enabled} label="เข้ารหัสไฟล์ PDF" onChange={(enabled) => (enabled ? setEncryption(true) : setConfirmOff(true))} disabled={!canEdit} />
           </SettingRow>
           {customer.encryption.enabled && (
             <div className="form-2">
               <Field label="รูปแบบรหัสผ่าน">
+                {canEdit ? (
                 <NativeSelect
                   wrapperClassName="w-full"
                   value={customer.encryption.rule}
@@ -620,6 +644,9 @@ function DeliverySettings({ customer }: { customer: Customer }) {
                     </option>
                   ))}
                 </NativeSelect>
+                ) : (
+                  <Input value={ENCRYPTION_RULES.find((r) => r.id === customer.encryption.rule)?.label ?? customer.encryption.rule} readOnly />
+                )}
               </Field>
               <Field label="วิธีเข้ารหัส">
                 <Input value="AES-256" readOnly />
@@ -633,7 +660,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <div className="flex flex-col gap-2">
           <SettingRow title="Template ที่ลูกค้านี้ได้" note="ตั้งที่หน้า Template ที่เดียว ระบบเลือกให้ตามกติกาตอนส่งเคส">
             <Button variant="outline" size="sm" asChild>
-              <a href="#/templates">จัดการ Template</a>
+              <a href="#/templates">{can('templates', 'edit') ? 'จัดการ Template' : 'ดู Template'}</a>
             </Button>
           </SettingRow>
           <Table>

@@ -475,18 +475,20 @@ export function Segmented<T extends string>({
   onChange,
   label,
   className,
+  disabled,
 }: {
   options: { id: T; label: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <TabsRoot value={value} onValueChange={(v) => onChange(v as T)} className={className}>
       <TabsList aria-label={label}>
         {options.map((o) => (
-          <TabsTrigger key={o.id} value={o.id} className="pick px-3 data-[state=active]:border-picked data-[state=active]:bg-picked data-[state=active]:text-foreground dark:data-[state=active]:border-picked dark:data-[state=active]:bg-picked dark:data-[state=active]:text-foreground">
+          <TabsTrigger key={o.id} value={o.id} disabled={disabled} className="pick px-3 data-[state=active]:border-picked data-[state=active]:bg-picked data-[state=active]:text-foreground dark:data-[state=active]:border-picked dark:data-[state=active]:bg-picked dark:data-[state=active]:text-foreground">
             {o.label}
           </TabsTrigger>
         ))}
@@ -495,8 +497,8 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />;
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <Switch checked={checked} onCheckedChange={onChange} aria-label={label} disabled={disabled} />;
 }
 
 /* A lone control gets a real label (click it to focus the control). Anything else is a named group. */

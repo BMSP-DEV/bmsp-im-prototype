@@ -15,12 +15,14 @@ import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 type View = 'open' | 'mine' | 'unassigned' | 'risk' | 'waiting' | 'closed';
 
 export function WorkPage({ caseId }: { caseId?: string }) {
-  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast, sends } = useStore();
+  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast, sends, can } = useStore();
   const now = useNow(1000);
   const [view, setView] = useMemory<View>('work:view', 'open');
   const [severities, setSeverities] = useMemory<string[]>('work:severity', []);
   const [customerIds, setCustomerIds] = useMemory<string[]>('work:customers', []);
   const isSoc = role === 'soc';
+  /* Claiming and sending are SOC work that needs cases edit; the A and S shortcuts follow the same rule. */
+  const canWork = isSoc && can('cases', 'edit');
 
   const levelOf = (inc: Incident) => slaOf(inc, customerOf(inc.customerId), now).level;
   const tests: Record<View, (i: Incident) => boolean> = {
@@ -43,7 +45,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
       ]
     : [
         { id: 'open', label: 'เปิดอยู่ทั้งหมด', short: 'เปิดอยู่' },
-        { id: 'waiting', label: 'รอคุณตอบ', short: 'รอคุณตอบ' },
+        can('cases', 'edit') ? { id: 'waiting', label: 'รอคุณตอบ', short: 'รอคุณตอบ' } : { id: 'waiting', label: 'รอลูกค้าตอบ', short: 'รอลูกค้า' },
         { id: 'closed', label: 'ปิดแล้ว', short: 'ปิดแล้ว' },
       ];
 
@@ -180,7 +182,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
                 </li>
               )}
               <li>
-                <QueueItem inc={inc} customer={customerOf(inc.customerId)} mail={mailOf.get(inc.id)} now={now} selected={inc.id === caseId} canClaim={isSoc} onClaim={() => claim(inc)} />
+                <QueueItem inc={inc} customer={customerOf(inc.customerId)} mail={mailOf.get(inc.id)} now={now} selected={inc.id === caseId} canClaim={canWork} onClaim={() => claim(inc)} />
               </li>
             </Fragment>
           ))}
@@ -201,7 +203,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
             <Keycap>J</Keycap>
             <Keycap>K</Keycap> เลื่อนเคส
           </span>
-          {isSoc && (
+          {canWork && (
             <>
               <span>
                 <Keycap>A</Keycap> รับงาน

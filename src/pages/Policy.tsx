@@ -34,7 +34,9 @@ type Row = { kind: 'rule'; rule: PolicyRule; seen?: PolicySeen } | { kind: 'unse
 const COLS = 5;
 
 export function PolicyPage() {
-  const { customers, scope, policies, policySeen, violations, savePolicies, removePolicies, toast, me } = useStore();
+  const { customers, scope, policies, policySeen, violations, savePolicies, removePolicies, toast, me, can } = useStore();
+  const canEdit = can('policy', 'edit');
+  const canDelete = can('policy', 'manage');
   const now = useNow(60_000);
   const [view, setView] = useState<View>('all');
   const [text, setText] = useState('');
@@ -126,6 +128,8 @@ export function PolicyPage() {
   return (
     <>
       <PageBar title="Auto Incident Policy" meta={<span className="font-mono text-sm text-muted-foreground">{policies.length}</span>}>
+        {canEdit && (
+        <>
         <Button variant="outline" aria-label="เพิ่มหลายชื่อ" onClick={() => setBulk({ customerId: presetCustomer })}>
           <ListPlus {...ICON} className="text-muted-foreground" />
           <span className="max-md:hidden">เพิ่มหลายชื่อ</span>
@@ -134,6 +138,8 @@ export function PolicyPage() {
           <Plus {...ICON} />
           <span className="max-md:sr-only">เพิ่ม Policy</span>
         </Button>
+        </>
+        )}
       </PageBar>
 
       <div className="flex min-h-0 flex-1 flex-col max-md:overflow-auto">
@@ -265,7 +271,7 @@ export function PolicyPage() {
                               ยังไม่ได้ตั้ง <span className="font-mono">{open.length}</span> ชื่อ
                             </Button>
                           )}
-                          {view === 'unset' ? (
+                          {!canEdit ? null : view === 'unset' ? (
                             <Button variant="outline" size="xs" className="pointer-coarse:min-h-11" onClick={() => setBulk({ customerId: customer.id, names: rows.map((r) => (r.kind === 'unset' ? r.seen.policy : r.rule.policy)) })}>
                               ตั้งทั้ง {rows.length} ชื่อพร้อมกัน
                             </Button>
@@ -288,12 +294,12 @@ export function PolicyPage() {
                         customer={customer}
                         now={now}
                         fresh={fresh.includes(row.rule.id)}
-                        onActive={(on) => setActive(row.rule, on)}
-                        onEdit={() => setSheet({ mode: 'edit', rule: row.rule })}
-                        onDelete={() => setDeleting(row.rule)}
+                        onActive={canEdit ? (on) => setActive(row.rule, on) : null}
+                        onEdit={canEdit ? () => setSheet({ mode: 'edit', rule: row.rule }) : null}
+                        onDelete={canDelete ? () => setDeleting(row.rule) : null}
                       />
                     ) : (
-                      <UnsetRow key={row.seen.policy} seen={row.seen} now={now} waiting={waiting(customer.id, row.seen.policy)} onSet={() => setSheet({ mode: 'add', customerId: customer.id, names: [row.seen.policy] })} />
+                      <UnsetRow key={row.seen.policy} seen={row.seen} now={now} waiting={waiting(customer.id, row.seen.policy)} onSet={canEdit ? () => setSheet({ mode: 'add', customerId: customer.id, names: [row.seen.policy] }) : null} />
                     ),
                   )}
                 </Fragment>
@@ -322,6 +328,7 @@ export function PolicyPage() {
                   ล้างตัวกรอง
                 </Button>
               ) : (
+                canEdit &&
                 view !== 'unset' && (
                   <Button variant="outline" size="sm" onClick={() => setSheet({ mode: 'add', customerId: presetCustomer })}>
                     เพิ่ม Policy
@@ -402,9 +409,10 @@ function RuleRow({
   customer: Customer;
   now: number;
   fresh: boolean;
-  onActive: (on: boolean) => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  /* Null where the role may not: the switch then only shows the state, the buttons are gone. */
+  onActive: ((on: boolean) => void) | null;
+  onEdit: (() => void) | null;
+  onDelete: (() => void) | null;
 }) {
   const Icon = rule.active ? ACTION_ICON[rule.action] : CirclePause;
   const opens = rule.action !== 'ignore';
@@ -468,21 +476,25 @@ function RuleRow({
       <TableCell className={cn(CELL, 'py-2 max-md:col-start-2 max-md:row-span-4 max-md:row-start-1')}>
         <div className="flex items-center gap-1 max-md:flex-col max-md:items-end">
           <label className="flex h-8 items-center px-1 pointer-coarse:h-11 pointer-coarse:px-2.5">
-            <Switch checked={rule.active} onCheckedChange={onActive} aria-label={`เปิดใช้ ${rule.policy}`} />
+            <Switch checked={rule.active} disabled={!onActive} onCheckedChange={onActive ?? undefined} aria-label={`เปิดใช้ ${rule.policy}`} />
           </label>
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`แก้กฎของ ${rule.policy}`} title="แก้" onClick={onEdit}>
-            <Pencil />
-          </Button>
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-bad pointer-coarse:size-11" aria-label={`ลบกฎของ ${rule.policy}`} title="ลบ" onClick={onDelete}>
-            <Trash2 />
-          </Button>
+          {onEdit && (
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`แก้กฎของ ${rule.policy}`} title="แก้" onClick={onEdit}>
+              <Pencil />
+            </Button>
+          )}
+          {onDelete && (
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-bad pointer-coarse:size-11" aria-label={`ลบกฎของ ${rule.policy}`} title="ลบ" onClick={onDelete}>
+              <Trash2 />
+            </Button>
+          )}
         </div>
       </TableCell>
     </TableRow>
   );
 }
 
-function UnsetRow({ seen, now, waiting, onSet }: { seen: PolicySeen; now: number; waiting: number; onSet: () => void }) {
+function UnsetRow({ seen, now, waiting, onSet }: { seen: PolicySeen; now: number; waiting: number; onSet: (() => void) | null }) {
   return (
     <TableRow className={ROW}>
       <PolicyCell name={seen.policy} seen={seen} now={now} />
@@ -508,9 +520,11 @@ function UnsetRow({ seen, now, waiting, onSet }: { seen: PolicySeen; now: number
       <TableCell className={cn(CELL, 'text-[13px] text-muted-foreground max-md:hidden')}>ไม่มีเมล</TableCell>
       <TableCell className={cn(CELL, 'max-md:hidden')} />
       <TableCell className={cn(CELL, 'py-2 max-md:col-start-2 max-md:row-span-2 max-md:row-start-1')}>
-        <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onSet}>
-          ตั้งกฎ
-        </Button>
+        {onSet && (
+          <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onSet}>
+            ตั้งกฎ
+          </Button>
+        )}
       </TableCell>
     </TableRow>
   );

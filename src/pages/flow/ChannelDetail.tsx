@@ -16,10 +16,11 @@ import { Fact, LINK, NOTE, Result, Section, SevDot, type Outcome } from './parts
 
 const SOON = 14 * 86_400_000;
 
+/* run needs flow edit, toggle and renewKey flow manage; one the role can't use is left out. */
 export interface ChannelActions {
-  run: () => void;
-  toggle: (on: boolean) => void;
-  renewKey: () => void;
+  run?: () => void;
+  toggle?: (on: boolean) => void;
+  renewKey?: () => void;
   openItem: (id: string) => void;
 }
 
@@ -34,6 +35,7 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
 
   /* One primary action, the next step: a new key for a key error, otherwise a run that catches up, or switching it back on. */
   const primary = !ch.enabled ? 'toggle' : fixKey ? 'key' : s.health === 'failing' || s.behind > 0 ? 'run' : null;
+  const { run, toggle, renewKey } = act;
 
   const openKey = () => {
     setKeyOpen(true);
@@ -60,16 +62,16 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
         </div>
         <div className="flex flex-none flex-wrap items-center gap-2 max-md:w-full">
           <label className="mr-1 inline-flex items-center gap-2 text-[13px] text-ink-2 pointer-coarse:min-h-11">
-            <Switch checked={ch.enabled} onCheckedChange={act.toggle} />
+            <Switch checked={ch.enabled} disabled={!toggle} onCheckedChange={toggle} />
             {ch.enabled ? 'เปิดอยู่' : 'ปิดอยู่'}
           </label>
-          {ch.enabled && (
-            <Button variant={primary === 'run' ? 'default' : 'outline'} disabled={busy} onClick={act.run} className="max-md:flex-1">
+          {ch.enabled && run && (
+            <Button variant={primary === 'run' ? 'default' : 'outline'} disabled={busy} onClick={run} className="max-md:flex-1">
               <Play {...ICON_SM} />
               {busy ? 'กำลังรัน…' : 'รันตอนนี้'}
             </Button>
           )}
-          {!keyOpen && (
+          {renewKey && !keyOpen && (
             <Button variant={primary === 'key' ? 'default' : 'outline'} onClick={openKey} className="max-md:flex-1">
               <KeyRound {...ICON_SM} />
               ใส่ key ใหม่
@@ -80,7 +82,7 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
         <section className="flex flex-col gap-3 border-b p-4">
-          <StateBanner ch={ch} s={s} now={now} />
+          <StateBanner ch={ch} s={s} now={now} canRun={!!run} canKey={!!renewKey} />
           {ch.error && (
             <div>
               <p className={cn(NOTE, 'mb-1')}>
@@ -147,17 +149,17 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
         </Section>
 
         <Section title={ch.source === 'securonix_pull' ? 'Key ที่ใช้อ่าน Securonix' : 'Key ที่ Cyware ใช้ส่งเข้า IM2'}>
-          {keyOpen ? (
+          {keyOpen && renewKey ? (
             <KeyForm
               fixes={fixKey}
               onCancel={() => setKeyOpen(false)}
               onSave={() => {
                 setKeyOpen(false);
-                act.renewKey();
+                renewKey();
               }}
             />
           ) : (
-            <KeyRow ch={ch} now={now} onChange={openKey} />
+            <KeyRow ch={ch} now={now} onChange={renewKey && openKey} />
           )}
         </Section>
       </div>
@@ -166,7 +168,7 @@ export function ChannelDetail({ ch, s, now, busy, result, act, onBack }: { ch: I
 }
 
 /* What is wrong, in a sentence, and the way out. Mirrors the broken-sender bar on the senders page. */
-function StateBanner({ ch, s, now }: { ch: IngestChannel; s: ChannelState; now: number }) {
+function StateBanner({ ch, s, now, canRun, canKey }: { ch: IngestChannel; s: ChannelState; now: number; canRun: boolean; canKey: boolean }) {
   if (!ch.enabled)
     return (
       <Alert className="border-line bg-surface-2">
@@ -186,7 +188,9 @@ function StateBanner({ ch, s, now }: { ch: IngestChannel; s: ChannelState; now: 
           <p>
             ระบบลองทุก {ch.everyMin} นาทีและล้มทุกรอบ ยังไม่ได้อ่านตั้งแต่ <span className="font-mono">{fmtTime(ch.cursorAt)}</span> แต่ไม่มีอะไรหาย รอบแรกที่สำเร็จจะอ่านย้อนให้
           </p>
-          <p className="font-medium text-foreground">{keyProblem(ch) ? 'key หมดอายุหรือใช้ไม่ได้ ขอ key ใหม่แล้วใส่ที่นี่' : 'รอให้เซิร์ฟเวอร์กลับมา แล้วรันตอนนี้'}</p>
+          <p className="font-medium text-foreground">
+            {keyProblem(ch) ? `key หมดอายุหรือใช้ไม่ได้${canKey ? ' ขอ key ใหม่แล้วใส่ที่นี่' : ' ต้องใส่ key ใหม่'}` : `รอให้เซิร์ฟเวอร์กลับมา${canRun ? ' แล้วรันตอนนี้' : ''}`}
+          </p>
         </AlertDescription>
       </Alert>
     );
@@ -199,7 +203,7 @@ function StateBanner({ ch, s, now }: { ch: IngestChannel; s: ChannelState; now: 
         </AlertTitle>
         <AlertDescription>
           <p>
-            รอบล่าสุดไม่มีข้อความผิดพลาด จึงยังไม่รู้สาเหตุ · รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง ถ้ายังไม่ทำงานตามรอบ
+            รอบล่าสุดไม่มีข้อความผิดพลาด จึงยังไม่รู้สาเหตุ ·{canRun && ' รันตอนนี้เพื่ออ่านย้อนช่วงที่ค้าง'} ถ้ายังไม่ทำงานตามรอบ
             {ch.source === 'cyware_webhook' ? ' ตรวจ playbook ใน Cyware' : ' ตรวจงานดึงข้อมูลของ IM2'}
           </p>
         </AlertDescription>
@@ -212,7 +216,7 @@ function StateBanner({ ch, s, now }: { ch: IngestChannel; s: ChannelState; now: 
         <AlertTitle>ใช้ได้แล้ว ยังไม่ได้อ่าน {fmtAge(s.behind)}</AlertTitle>
         <AlertDescription>
           <p>
-            รอบถัดไปเวลา <span className="font-mono">{fmtTime(ch.lastRunAt + ch.everyMin * 60_000)}</span> จะอ่านย้อนให้เอง หรือรันตอนนี้
+            รอบถัดไปเวลา <span className="font-mono">{fmtTime(ch.lastRunAt + ch.everyMin * 60_000)}</span> จะอ่านย้อนให้เอง{canRun && ' หรือรันตอนนี้'}
           </p>
         </AlertDescription>
       </Alert>
@@ -239,7 +243,7 @@ function ItemLine({ item, now, onOpen }: { item: FlowItem; now: number; onOpen: 
 }
 
 /* Write-only, like a mail sender's secret: who set it, when, and when it runs out. Never the value. */
-function KeyRow({ ch, now, onChange }: { ch: IngestChannel; now: number; onChange: () => void }) {
+function KeyRow({ ch, now, onChange }: { ch: IngestChannel; now: number; onChange?: () => void }) {
   const exp = ch.secretExpiresAt;
   const expired = exp !== null && exp < now;
   const soon = exp !== null && !expired && exp - now < SOON;
@@ -255,10 +259,12 @@ function KeyRow({ ch, now, onChange }: { ch: IngestChannel; now: number; onChang
           </span>
         )}
       </div>
-      <Button variant="outline" size="sm" onClick={onChange}>
-        <KeyRound {...ICON_SM} className="text-muted-foreground" />
-        เปลี่ยน…
-      </Button>
+      {onChange && (
+        <Button variant="outline" size="sm" onClick={onChange}>
+          <KeyRound {...ICON_SM} className="text-muted-foreground" />
+          เปลี่ยน…
+        </Button>
+      )}
     </div>
   );
 }

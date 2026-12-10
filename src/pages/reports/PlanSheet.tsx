@@ -26,7 +26,20 @@ import { NOTE } from '../flow/parts';
 
 const MAX_DUE = 720;
 
-export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: ReportPlan | null; customerId?: string; onClose: () => void; onSaved: (plan: ReportPlan) => void }) {
+/* readOnly shows an existing plan to someone who may not change it: every value in place, nothing to save. */
+export function PlanSheet({
+  plan,
+  customerId,
+  readOnly = false,
+  onClose,
+  onSaved,
+}: {
+  plan: ReportPlan | null;
+  customerId?: string;
+  readOnly?: boolean;
+  onClose: () => void;
+  onSaved: (plan: ReportPlan) => void;
+}) {
   const { customers, reportPlans, saveReportPlan, toast } = useStore();
   const [cid, setCid] = useState(plan?.customerId ?? customerId ?? customers[0]?.id ?? '');
   const customer = customers.find((c) => c.id === cid) as Customer | undefined;
@@ -83,10 +96,11 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
 
   return (
     <Sheet
-      title={plan ? 'ตั้งค่าแผนรายงาน' : 'เพิ่มแผนรายงาน'}
+      title={readOnly ? 'แผนรายงาน' : plan ? 'ตั้งค่าแผนรายงาน' : 'เพิ่มแผนรายงาน'}
       onClose={onClose}
-      dirty={plan ? changed : Boolean(name.trim())}
+      dirty={!readOnly && (plan ? changed : Boolean(name.trim()))}
       footer={
+        !readOnly && (
         <div className="flex w-full items-center gap-2">
           <p className={cn(NOTE, 'min-w-0 flex-1')}>{plan ? 'มีผลทุกฉบับต่อจากนี้ ฉบับที่ส่งแล้วไม่เปลี่ยน' : 'ฉบับแรกสร้างเมื่อรอบปัจจุบันจบ'}</p>
           <Button variant="ghost" onClick={onClose}>
@@ -96,8 +110,11 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
             {plan ? 'บันทึกแผน' : 'เพิ่มแผน'}
           </Button>
         </div>
+        )
       }
     >
+      {/* A disabled fieldset turns every control inside it off at once, values still shown. */}
+      <fieldset disabled={readOnly} className="contents">
       {!plan && (
         <Field label="ลูกค้า">
           <NativeSelect value={cid} className="w-full" onChange={(ev) => setCid(ev.target.value)} wrapperClassName="w-full">
@@ -116,10 +133,10 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
 
       <div className="grid grid-cols-2 gap-4">
         <Field label="รอบ">
-          <Segmented label="รอบรายงาน" value={cadence} onChange={setCadence} options={(['daily', 'monthly'] as const).map((id) => ({ id, label: REPORT_CADENCE_LABEL[id] }))} />
+          <Segmented label="รอบรายงาน" value={cadence} onChange={setCadence} disabled={readOnly} options={(['daily', 'monthly'] as const).map((id) => ({ id, label: REPORT_CADENCE_LABEL[id] }))} />
         </Field>
         <Field label="ภาษาในเอกสาร">
-          <Segmented label="ภาษาในเอกสาร" value={language} onChange={setLanguage} options={(['th', 'en'] as const).map((id) => ({ id, label: REPORT_LANGUAGE_LABEL[id] }))} />
+          <Segmented label="ภาษาในเอกสาร" value={language} onChange={setLanguage} disabled={readOnly} options={(['th', 'en'] as const).map((id) => ({ id, label: REPORT_LANGUAGE_LABEL[id] }))} />
         </Field>
       </div>
 
@@ -131,7 +148,7 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
             : `พิมพ์ ${printing.length} ส่วนตามที่เปิดไว้ในแผน`
         }
       >
-        <Segmented label="รูปแบบไฟล์" value={format} onChange={setFormat} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
+        <Segmented label="รูปแบบไฟล์" value={format} onChange={setFormat} disabled={readOnly} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
       </Field>
 
       <Field label="ผู้รับ" hint={emails.length ? `${emails.length} ที่อยู่` : 'ไม่มีผู้รับ ฉบับจะส่งไม่ได้'}>
@@ -153,7 +170,7 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
       </Field>
 
       <Field label="การส่ง" hint={sendMode === 'auto' ? 'ฉบับที่ผ่านทุกการตรวจจะส่งเองทันทีที่สร้างเสร็จ' : 'รอคนตรวจแล้วกดส่ง'}>
-        <Segmented label="การส่ง" value={sendMode} onChange={setSendMode} options={(['review', 'auto'] as const).map((id) => ({ id, label: id === 'review' ? 'ตรวจก่อนส่ง' : 'ส่งเลย' }))} />
+        <Segmented label="การส่ง" value={sendMode} onChange={setSendMode} disabled={readOnly} options={(['review', 'auto'] as const).map((id) => ({ id, label: id === 'review' ? 'ตรวจก่อนส่ง' : 'ส่งเลย' }))} />
       </Field>
 
       <Field
@@ -164,8 +181,9 @@ export function PlanSheet({ plan, customerId, onClose, onSaved }: { plan: Report
       </Field>
 
       <Field label="เปิดใช้แผน" hint={active ? 'สร้างฉบับใหม่ทุกครั้งที่รอบจบ' : 'หยุดสร้างฉบับใหม่ ฉบับเดิมยังอยู่'}>
-        <Toggle checked={active} onChange={setActive} label="เปิดใช้แผน" />
+        <Toggle checked={active} onChange={setActive} disabled={readOnly} label="เปิดใช้แผน" />
       </Field>
+      </fieldset>
     </Sheet>
   );
 }

@@ -12,15 +12,17 @@ import { Textarea } from '@/components/ui/textarea';
 import { agoText, HEALTH_TONE, stateOf } from './model';
 import { Fact, LINK, NOTE, Result, Section, Sev, type Outcome } from './parts';
 
+/* retry, openCase and dismiss come together with flow edit, or not at all. */
 export interface ItemActions {
-  retry: () => void;
-  openCase: () => void;
-  dismiss: (note: string) => void;
+  retry?: () => void;
+  openCase?: () => void;
+  dismiss?: (note: string) => void;
   showChannel: () => void;
 }
 
 export function ItemDetail({ item, now, busy, result, act, onBack }: { item: FlowItem; now: number; busy: boolean; result?: Outcome; act: ItemActions; onBack: () => void }) {
-  const { customerOf, channels, unmappedGroups } = useStore();
+  const { customerOf, channels, unmappedGroups, can } = useStore();
+  const { retry, openCase, dismiss } = act;
   const customer = customerOf(item.customerId);
   const ch = channels.find((c) => c.id === item.channelId);
   const s = ch ? stateOf(ch, now) : null;
@@ -56,38 +58,40 @@ export function ItemDetail({ item, now, busy, result, act, onBack }: { item: Flo
             <span className="font-medium text-foreground">{customer.name}</span> · <span className="font-mono">{item.resourceGroup}</span>
           </p>
         </div>
-        <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
-          {open ? (
-            <>
-              {blocked && (
-                <Button onClick={act.showChannel}>
-                  ไปแก้ที่ช่องทาง
-                  <ArrowRight {...ICON_SM} />
+        {open
+          ? retry &&
+            openCase &&
+            dismiss && (
+              <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
+                {blocked && (
+                  <Button onClick={act.showChannel}>
+                    ไปแก้ที่ช่องทาง
+                    <ArrowRight {...ICON_SM} />
+                  </Button>
+                )}
+                {canRetry && (
+                  <Button variant={blocked ? 'outline' : 'default'} disabled={busy} onClick={retry}>
+                    <RotateCw {...ICON_SM} />
+                    {busy ? 'กำลังลองใหม่…' : 'ลองใหม่'}
+                  </Button>
+                )}
+                <Button variant={canRetry ? 'outline' : 'default'} disabled={busy} onClick={openCase}>
+                  <FolderPlus {...ICON_SM} />
+                  เปิดเคส
                 </Button>
-              )}
-              {canRetry && (
-                <Button variant={blocked ? 'outline' : 'default'} disabled={busy} onClick={act.retry}>
-                  <RotateCw {...ICON_SM} />
-                  {busy ? 'กำลังลองใหม่…' : 'ลองใหม่'}
-                </Button>
-              )}
-              <Button variant={canRetry ? 'outline' : 'default'} disabled={busy} onClick={act.openCase}>
-                <FolderPlus {...ICON_SM} />
-                เปิดเคส
-              </Button>
-              <DismissButton disabled={busy} onDismiss={act.dismiss} />
-            </>
-          ) : (
-            item.outcome?.caseId && (
-              <Button asChild>
-                <a href={`#/case/${item.outcome.caseId}`}>
-                  ไปที่เคส <span className="font-mono">{item.outcome.caseId}</span>
-                  <ArrowRight {...ICON_SM} />
-                </a>
-              </Button>
+                <DismissButton disabled={busy} onDismiss={dismiss} />
+              </div>
             )
-          )}
-        </div>
+          : item.outcome?.caseId && (
+              <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
+                <Button asChild>
+                  <a href={`#/case/${item.outcome.caseId}`}>
+                    ไปที่เคส <span className="font-mono">{item.outcome.caseId}</span>
+                    <ArrowRight {...ICON_SM} />
+                  </a>
+                </Button>
+              </div>
+            )}
       </header>
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
@@ -96,10 +100,11 @@ export function ItemDetail({ item, now, busy, result, act, onBack }: { item: Flo
             {blocked && ch ? (
               <Alert className="border-transparent bg-bad-wash text-foreground [&>svg]:text-bad">
                 <AlertTriangle />
-                <AlertTitle>ลองใหม่ตอนนี้จะไม่สำเร็จ ช่องทางของลูกค้ารายนี้ผิดพลาดอยู่</AlertTitle>
+                <AlertTitle>{retry ? 'ลองใหม่ตอนนี้จะไม่สำเร็จ ช่องทางของลูกค้ารายนี้ผิดพลาดอยู่' : 'ช่องทางของลูกค้ารายนี้ผิดพลาดอยู่'}</AlertTitle>
                 <AlertDescription className="text-ink-2">
                   <p>
-                    {ch.name} รับ event ไม่ได้มา {fmtAge(now - (ch.error?.since ?? now))} แก้ช่องทางก่อน แล้วจึงลองใหม่ ·{' '}
+                    {ch.name} รับ event ไม่ได้มา {fmtAge(now - (ch.error?.since ?? now))}
+                    {retry && ' แก้ช่องทางก่อน แล้วจึงลองใหม่'} ·{' '}
                     <button type="button" className={LINK} onClick={act.showChannel}>
                       ไปที่ช่องทาง
                     </button>
@@ -109,12 +114,12 @@ export function ItemDetail({ item, now, busy, result, act, onBack }: { item: Flo
             ) : null}
             <div>
               <p className="text-sm leading-[22px] font-medium">{FLOW_CAUSE_LABEL[item.cause]}</p>
-              <p className="text-sm leading-[22px] text-ink-2">{FLOW_CAUSE_FIX[item.cause]}</p>
+              {retry && <p className="text-sm leading-[22px] text-ink-2">{FLOW_CAUSE_FIX[item.cause]}</p>}
               {item.cause === 'unmapped' && unmappedGroups.some((g) => g.resourceGroup === item.resourceGroup) && (
                 <p className="text-sm leading-[22px] text-ink-2">
                   alert ถัดไปของ group นี้จะค้างแบบเดียวกันจนกว่าจะผูก ·{' '}
                   <a className={LINK} href="#/sources" onClick={(e) => showSourceGroup(e, item.resourceGroup)}>
-                    ผูกที่ Log Source
+                    {can('sources', 'edit') ? 'ผูกที่ Log Source' : 'ดูที่ Log Source'}
                   </a>
                 </p>
               )}
@@ -181,7 +186,7 @@ export function ItemDetail({ item, now, busy, result, act, onBack }: { item: Flo
                   : s.health === 'late'
                     ? `ไม่ได้ทำงานมา ${fmtAge(now - ch.lastRunAt)}`
                     : `ทำงานล่าสุด ${agoText(fmtAge(now - ch.lastRunAt))}`}
-              {canRetry && !ch.error && open && ' · ลองใหม่ได้'}
+              {canRetry && retry && !ch.error && open && ' · ลองใหม่ได้'}
             </p>
           </Section>
         )}

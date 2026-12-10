@@ -13,11 +13,12 @@ import { Fact, LINK, NOTE, Section } from '../flow/parts';
 import { SourceHours } from './Heatmap';
 import { agoText, STATUS_TONE, type State } from './model';
 
+/* An action the role can't use is left out, and its control with it. */
 export interface SourceActions {
-  notice: (note: string | null) => void;
-  watch: (on: boolean, note: string | null) => void;
-  edit: () => void;
-  remove: () => void;
+  notice?: (note: string | null) => void;
+  watch?: (on: boolean, note: string | null) => void;
+  edit?: () => void;
+  remove?: () => void;
   /* The customer's name opens the ลูกค้า tab on this source; from that tab, the card opens back in ต้องจัดการ. */
   showCustomer?: () => void;
   showQueue?: () => void;
@@ -46,22 +47,23 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
   };
 
   /* One primary action, and it changes with the state: tell the customer, watch it again, or nothing loud at all. */
-  const actions = (
+  const { notice, watch, edit, remove } = act;
+  const actions = (notice || watch || edit || remove) && (
     <div className={cn('flex flex-none flex-wrap items-center gap-2', !compact && 'max-md:w-full max-md:[&>*]:flex-1')}>
-      {waiting && form !== 'notice' && (
+      {notice && waiting && form !== 'notice' && (
         <Button size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => open('notice')}>
           <MessageSquareText {...ICON_SM} />
           แจ้งลูกค้าแล้ว…
         </Button>
       )}
-      {told && (
-        <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => act.notice(null)}>
+      {notice && told && (
+        <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => notice(null)}>
           <BellOff {...ICON_SM} />
           ยกเลิกการแจ้ง
         </Button>
       )}
-      {!s.watch ? (
-        <Button size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => act.watch(true, null)}>
+      {!watch ? null : !s.watch ? (
+        <Button size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={() => watch(true, null)}>
           <Eye {...ICON_SM} />
           กลับมาเฝ้า
         </Button>
@@ -73,19 +75,23 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           </Button>
         )
       )}
-      <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={act.edit}>
-        <Pencil {...ICON_SM} />
-        แก้ไข
-      </Button>
-      <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} className="flex-none! text-muted-foreground pointer-coarse:size-11" aria-label={`ลบ ${s.host}`} title="ลบ" onClick={() => setAsking(true)}>
-        <Trash2 {...ICON} />
-      </Button>
+      {edit && (
+        <Button variant="outline" size={compact ? 'sm' : 'default'} className="pointer-coarse:min-h-11" onClick={edit}>
+          <Pencil {...ICON_SM} />
+          แก้ไข
+        </Button>
+      )}
+      {remove && (
+        <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} className="flex-none! text-muted-foreground pointer-coarse:size-11" aria-label={`ลบ ${s.host}`} title="ลบ" onClick={() => setAsking(true)}>
+          <Trash2 {...ICON} />
+        </Button>
+      )}
     </div>
   );
 
   const state = (
     <>
-      <Banner s={s} st={st} now={now} seen={seen} th={th} customer={customer.name} />
+      <Banner s={s} st={st} now={now} seen={seen} th={th} customer={customer.name} canAct={!!notice} />
       {form && (
         <NoteForm
           key={form}
@@ -97,8 +103,8 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           onCancel={() => setForm(null)}
           onSubmit={(note) => {
             setForm(null);
-            if (form === 'notice') act.notice(note);
-            else act.watch(false, note);
+            if (form === 'notice') notice?.(note);
+            else watch?.(false, note);
           }}
         />
       )}
@@ -146,7 +152,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
     </Section>
   );
 
-  const confirm = asking && (
+  const confirm = asking && remove && (
     <Modal
       title={`ลบ ${s.host}?`}
       subtitle={customer.name}
@@ -156,7 +162,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           <Button variant="ghost" onClick={() => setAsking(false)}>
             ยกเลิก
           </Button>
-          {s.watch && (
+          {s.watch && watch && (
             <Button
               variant="outline"
               onClick={() => {
@@ -173,7 +179,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
             className="border-bad text-bad hover:text-bad dark:border-bad"
             onClick={() => {
               setAsking(false);
-              act.remove();
+              remove();
             }}
           >
             <Trash2 {...ICON_SM} />
@@ -264,7 +270,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
 }
 
 /* What is wrong, since when, and the way out, in the style of the broken-sender bar. */
-function Banner({ s, st, now, seen, th, customer }: { s: LogSource; st: State; now: number; seen: number | null; th: number; customer: string }) {
+function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: State; now: number; seen: number | null; th: number; customer: string; canAct: boolean }) {
   if (st.status === 'off')
     return (
       <Alert className="border-line bg-surface-2">
@@ -294,7 +300,7 @@ function Banner({ s, st, now, seen, th, customer }: { s: LogSource; st: State; n
               แจ้ง {customer} แล้วโดย {s.notice.by} <span className="font-mono">{fmtDateTime(s.notice.at)}</span> ({agoText(fmtAge(now - s.notice.at))}): {s.notice.note}
             </p>
           ) : (
-            <p className="font-medium text-foreground">ยังไม่มีใครแจ้ง {customer} · แจ้งให้ตรวจการส่ง log ของเครื่องนี้ แล้วบันทึกว่าแจ้งแล้ว ถ้าปลดระวางหรือปิดซ่อม ตั้งเป็นไม่เฝ้า</p>
+            <p className="font-medium text-foreground">ยังไม่มีใครแจ้ง {customer}{canAct && ' · แจ้งให้ตรวจการส่ง log ของเครื่องนี้ แล้วบันทึกว่าแจ้งแล้ว ถ้าปลดระวางหรือปิดซ่อม ตั้งเป็นไม่เฝ้า'}</p>
           )}
         </AlertDescription>
       </Alert>
@@ -305,7 +311,9 @@ function Banner({ s, st, now, seen, th, customer }: { s: LogSource; st: State; n
         <AlertTriangle />
         <AlertTitle>ยังไม่เคยได้รับ log ตั้งแต่เพิ่มเมื่อ {agoText(fmtAge(now - s.addedAt))}</AlertTitle>
         <AlertDescription>
-          <p>ลูกค้าอาจยังไม่ได้ตั้งให้ส่งเข้า Securonix หรือชื่อ host ในรายการไม่ตรงกับที่ Securonix เห็น · ตรวจชื่อ host แล้วแจ้ง {customer}</p>
+          <p>
+            ลูกค้าอาจยังไม่ได้ตั้งให้ส่งเข้า Securonix หรือชื่อ host ในรายการไม่ตรงกับที่ Securonix เห็น{canAct && ` · ตรวจชื่อ host แล้วแจ้ง ${customer}`}
+          </p>
           {s.notice && (
             <p className="text-foreground">
               แจ้งแล้วโดย {s.notice.by} <span className="font-mono">{fmtDateTime(s.notice.at)}</span>: {s.notice.note}

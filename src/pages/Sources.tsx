@@ -36,7 +36,9 @@ type SheetState = { kind: 'add'; customerId: string | null } | { kind: 'edit'; s
 
 export function SourcesPage() {
   const store = useStore();
-  const { sources, unmappedGroups, dismissedGroups, silenceH, customers, scope, customerOf, flowItems, toast } = store;
+  const { sources, unmappedGroups, dismissedGroups, silenceH, customers, scope, customerOf, flowItems, toast, can } = store;
+  const canEdit = can('sources', 'edit');
+  const canManage = can('sources', 'manage');
   const now = useNow(30_000);
   /* Kept in memory under sources:, so leaving the page and coming back keeps the place. Another page can open a card
      by setting sources:tab to 'todo' and sources:sel to its key (src:<id> or grp:<resource group>). */
@@ -122,7 +124,7 @@ export function SourcesPage() {
   };
 
   const actsFor = (s: LogSource, inQueue: boolean): SourceActions => ({
-    notice: (note) => {
+    notice: canEdit ? (note) => {
       /* Telling the customer moves the card down to the follow-up band, so the queue hands over to the next one. */
       if (inQueue && note !== null && current) {
         lastIndex.current = rows.indexOf(current);
@@ -130,18 +132,18 @@ export function SourcesPage() {
       }
       const undo = store.noticeSource(s.id, note);
       toast(note === null ? `ยกเลิกการแจ้งของ ${s.host} แล้ว กลับไปอยู่ในต้องจัดการ` : `บันทึกว่าแจ้ง ${customerOf(s.customerId).name} แล้ว ${s.host} ย้ายไปรอ log กลับมา`, undo);
-    },
-    watch: (on, note) => {
+    } : undefined,
+    watch: canEdit ? (on, note) => {
       const undo = store.setSourceWatch(s.id, on, note);
       toast(on ? `กลับมาเฝ้า ${s.host} แล้ว` : `ไม่เฝ้า ${s.host} แล้ว ยังอยู่ในรายการพร้อมประวัติ`, undo);
-    },
-    edit: () => setSheet({ kind: 'edit', s }),
+    } : undefined,
+    edit: canEdit ? () => setSheet({ kind: 'edit', s }) : undefined,
     /* Asked first in the detail: the history goes with it and there is no undo. */
-    remove: () => {
+    remove: canManage ? () => {
       store.removeSources([s.id]);
       if (!inQueue) setSrcId(null);
       toast(`ลบ ${s.host} พร้อมประวัติแล้ว`);
-    },
+    } : undefined,
     showCustomer: inQueue ? () => showInCustomers(s) : undefined,
     showQueue: !inQueue && queue.some((r) => r.key === srcKey(s.id)) ? () => showInQueue(s) : undefined,
   });
@@ -160,26 +162,30 @@ export function SourcesPage() {
     <>
       <PageBar title="Log Source" meta={<span className="ml-1 font-mono text-sm text-muted-foreground max-sm:hidden" title="source ในรายการทั้งหมด">{sources.length}</span>}>
         <ThresholdButton />
-        <Button
-          variant="outline"
-          aria-label="วางหลายแถวจาก Excel"
-          title="วางหลายแถวจาก Excel"
-          className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11"
-          onClick={() => setSheet({ kind: 'paste', customerId: sheetCustomer })}
-        >
-          <ClipboardPaste {...ICON} className="muted" />
-          <span className="max-sm:hidden">วางหลายแถว</span>
-        </Button>
-        <Button
-          variant="outline"
-          aria-label="เพิ่ม source"
-          title="เพิ่ม source"
-          className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11"
-          onClick={() => setSheet({ kind: 'add', customerId: sheetCustomer })}
-        >
-          <Plus {...ICON} />
-          <span className="max-sm:hidden">เพิ่ม source</span>
-        </Button>
+        {canEdit && (
+          <>
+            <Button
+              variant="outline"
+              aria-label="วางหลายแถวจาก Excel"
+              title="วางหลายแถวจาก Excel"
+              className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11"
+              onClick={() => setSheet({ kind: 'paste', customerId: sheetCustomer })}
+            >
+              <ClipboardPaste {...ICON} className="muted" />
+              <span className="max-sm:hidden">วางหลายแถว</span>
+            </Button>
+            <Button
+              variant="outline"
+              aria-label="เพิ่ม source"
+              title="เพิ่ม source"
+              className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11"
+              onClick={() => setSheet({ kind: 'add', customerId: sheetCustomer })}
+            >
+              <Plus {...ICON} />
+              <span className="max-sm:hidden">เพิ่ม source</span>
+            </Button>
+          </>
+        )}
       </PageBar>
 
       <p className="flex-none border-b px-4 py-1.5 text-[13px] leading-5 text-ink-2">
@@ -337,11 +343,15 @@ export function SourcesPage() {
                 key={current.key}
                 g={current.g}
                 now={now}
-                onBind={() => setSheet({ kind: 'bind', g: current.g })}
-                onDismiss={(note) => {
-                  const undo = store.dismissGroup(current.g.resourceGroup, note);
-                  toast(`ปล่อย ${current.g.resourceGroup} ไปแล้ว ไม่ใช่ของลูกค้า`, undo);
-                }}
+                onBind={canEdit ? () => setSheet({ kind: 'bind', g: current.g }) : undefined}
+                onDismiss={
+                  canEdit
+                    ? (note) => {
+                        const undo = store.dismissGroup(current.g.resourceGroup, note);
+                        toast(`ปล่อย ${current.g.resourceGroup} ไปแล้ว ไม่ใช่ของลูกค้า`, undo);
+                      }
+                    : undefined
+                }
                 onBack={() => setPhoneDetail(false)}
               />
             ) : current?.kind === 'dismissed' ? (
@@ -366,7 +376,7 @@ export function SourcesPage() {
                 setWin={setWin}
                 srcId={srcId}
                 setSrcId={setSrcId}
-                onAdd={() => setSheet({ kind: 'add', customerId: custRow.customer.id })}
+                onAdd={canEdit ? () => setSheet({ kind: 'add', customerId: custRow.customer.id }) : undefined}
                 detail={(s) => <SourceDetail key={s.id} s={s} st={sourceStatus(s, silenceH, now)} now={now} act={actsFor(s, false)} compact onClose={() => setSrcId(null)} />}
               />
             </div>
@@ -386,15 +396,27 @@ export function SourcesPage() {
 
 /* The default threshold, with what it would change before it is saved: a number that moves sources between states. */
 function ThresholdButton() {
-  const { silenceH, sources, unmappedGroups, setSilenceH, toast } = useStore();
+  const { silenceH, sources, unmappedGroups, setSilenceH, toast, can } = useStore();
+  const label = (
+    <>
+      <Timer {...ICON} className="muted" />
+      <span className="max-sm:hidden">เกณฑ์หยุดส่ง</span> <span className="font-mono">{silenceH}</span> ชม.
+    </>
+  );
+  const title = 'ไม่มี log นานเท่านี้จึงนับว่าหยุดส่ง ใช้กับ source ที่ไม่ได้ตั้งเกณฑ์ของตัวเอง';
+  if (!can('sources', 'manage'))
+    return (
+      <span className="inline-flex items-center gap-1.5 px-1 text-sm text-ink-2" title={title}>
+        {label}
+      </span>
+    );
   return (
     <Popover
       align="right"
       width={340}
       trigger={
-        <Button variant="outline" aria-label={`เกณฑ์หยุดส่ง ${silenceH} ชม.`} title="ไม่มี log นานเท่านี้จึงนับว่าหยุดส่ง ใช้กับ source ที่ไม่ได้ตั้งเกณฑ์ของตัวเอง" className="max-sm:px-2.5 pointer-coarse:min-h-11">
-          <Timer {...ICON} className="muted" />
-          <span className="max-sm:hidden">เกณฑ์หยุดส่ง</span> <span className="font-mono">{silenceH}</span> ชม.
+        <Button variant="outline" aria-label={`เกณฑ์หยุดส่ง ${silenceH} ชม.`} title={title} className="max-sm:px-2.5 pointer-coarse:min-h-11">
+          {label}
         </Button>
       }
     >

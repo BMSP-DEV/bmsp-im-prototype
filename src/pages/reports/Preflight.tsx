@@ -23,7 +23,8 @@ export interface SendActions {
   next: (() => void) | null;
 }
 
-export function Preflight({ e, now, act, compact, brief }: { e: Edition; now: number; act: SendActions; compact?: boolean; brief?: boolean }) {
+/* canWrite: send, rebuild, write and skip in this edition. canPlan: the plan's recipients. */
+export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { e: Edition; now: number; act: SendActions; canWrite: boolean; canPlan: boolean; compact?: boolean; brief?: boolean }) {
   const to = planEmails(e.plan, e.customer);
   const file = reportFileName(e.plan, e.issue, e.customer);
   const blocks = e.checks.filter((c) => c.level === 'block');
@@ -90,7 +91,7 @@ export function Preflight({ e, now, act, compact, brief }: { e: Edition; now: nu
                       {g.level === 'warn' && <span className="mt-1.5 size-2 flex-none rounded-full bg-ink-3" aria-hidden="true" />}
                       <span className={cn('min-w-0 flex-1 [overflow-wrap:anywhere]', g.level === 'info' && 'text-ink-2')}>{c.text}</span>
                     </p>
-                    <Fix check={c} e={e} act={act} />
+                    <Fix check={c} e={e} act={act} canWrite={canWrite} canPlan={canPlan} />
                   </li>
                 ))}
               </ul>
@@ -103,9 +104,11 @@ export function Preflight({ e, now, act, compact, brief }: { e: Edition; now: nu
             <Users {...ICON_SM} className="muted" />
             ผู้รับ
             <span className="font-mono text-xs font-normal text-muted-foreground">{to.length}</span>
-            <Button variant="link" size="inline" className="ml-auto text-xs pointer-coarse:min-h-11" onClick={act.openPlan}>
-              แก้ผู้รับ
-            </Button>
+            {canPlan && (
+              <Button variant="link" size="inline" className="ml-auto text-xs pointer-coarse:min-h-11" onClick={act.openPlan}>
+                แก้ผู้รับ
+              </Button>
+            )}
           </h3>
           {brief && to.length ? (
             <p className="text-[13px] leading-5 text-ink-2">ดูที่อยู่ทั้งหมดตอนกดส่ง</p>
@@ -139,9 +142,18 @@ export function Preflight({ e, now, act, compact, brief }: { e: Edition; now: nu
       </div>
 
       <footer className={cn('flex flex-none flex-col gap-2 border-t bg-card px-4 py-3', compact && !brief && 'sticky bottom-0')}>
-        <Primary e={e} act={act} blocks={blocks} />
+        {canWrite ? (
+          <Primary e={e} act={act} blocks={blocks} />
+        ) : (
+          act.next && (
+            <Button className="w-full pointer-coarse:min-h-11" onClick={act.next}>
+              เปิดฉบับถัดไป
+              <ArrowRight {...ICON} />
+            </Button>
+          )
+        )}
         <div className="flex items-center gap-2">
-          {!e.issue.sent && (
+          {canWrite && !e.issue.sent && (
             <Button variant="outline" size="sm" className="flex-1 pointer-coarse:min-h-11" onClick={act.rebuild}>
               <RefreshCw {...ICON_SM} className="muted" />
               ดึงข้อมูลใหม่
@@ -167,8 +179,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /* Each check says where it is dealt with. Nothing here pretends to fix something this round cannot. */
-function Fix({ check, e, act }: { check: ReportCheck; e: Edition; act: SendActions }) {
-  if (check.id === 'manual-empty')
+function Fix({ check, e, act, canWrite, canPlan }: { check: ReportCheck; e: Edition; act: SendActions; canWrite: boolean; canPlan: boolean }) {
+  if (check.id === 'manual-empty' && canWrite)
     return (
       <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={act.write}>
         <PencilLine {...ICON_SM} />
@@ -176,7 +188,9 @@ function Fix({ check, e, act }: { check: ReportCheck; e: Edition; act: SendActio
       </Button>
     );
   if (check.id === 'waf-error' || check.id === 'waf-missing')
-    return (
+    return !canWrite ? (
+      <p className={NOTE}>การเชื่อมต่อแก้ที่ Admin Console ซึ่งยังไม่มีในรอบนี้</p>
+    ) : (
       <>
         <p className={NOTE}>การเชื่อมต่อแก้ที่ Admin Console ซึ่งยังไม่มีในรอบนี้ ถ้าต้องส่งให้ทันกำหนด ให้ข้ามส่วนนี้</p>
         <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={() => act.skipWaf('waf')}>
@@ -185,7 +199,7 @@ function Fix({ check, e, act }: { check: ReportCheck; e: Edition; act: SendActio
         </Button>
       </>
     );
-  if (check.id === 'no-recipient')
+  if (check.id === 'no-recipient' && canPlan)
     return (
       <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={act.openPlan}>
         <Users {...ICON_SM} />

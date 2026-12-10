@@ -41,6 +41,8 @@ export function Outline({
   active,
   act,
   canReorder,
+  canWrite,
+  canPlan,
   onAdd,
 }: {
   e: Edition;
@@ -48,8 +50,11 @@ export function Outline({
   active: ReportSectionId | null;
   act: OutlineActions;
   canReorder: boolean;
-  /* Sections of the catalogue this plan does not list yet. */
-  onAdd: { options: ReportSectionId[]; add: (id: ReportSectionId) => void };
+  /* Write and skip work on this edition; switching, moving and adding sections change the plan. */
+  canWrite: boolean;
+  canPlan: boolean;
+  /* Sections of the catalogue this plan does not list yet; null when the plan cannot be changed. */
+  onAdd: { options: ReportSectionId[]; add: (id: ReportSectionId) => void } | null;
 }) {
   const to = planEmails(e.plan, e.customer);
   return (
@@ -66,7 +71,7 @@ export function Outline({
           </div>
           <Button variant="outline" size="sm" className="flex-none pointer-coarse:min-h-11" onClick={act.openPlan}>
             <SlidersHorizontal {...ICON_SM} className="muted" />
-            ตั้งค่าแผน
+            {canPlan ? 'ตั้งค่าแผน' : 'ดูแผน'}
           </Button>
         </div>
         <p className={cn(NOTE, 'truncate')} title={`ผู้รับ ${to.length} ที่อยู่`}>
@@ -84,6 +89,9 @@ export function Outline({
           const mark = markOf(r);
           const on = active === r.id;
           const jumps = r.use !== 'off';
+          const writes = canWrite && r.fill === 'manual' && r.use !== 'off' && r.use !== 'skipped';
+          const skips = canWrite && r.use !== 'off' && !r.required;
+          const plans = canPlan && (r.offInPlan || r.use !== 'off');
           return (
             <li key={r.id} className={cn('group flex items-start gap-1 border-b pr-1 pl-1', on && 'bg-surface-2')}>
               <button
@@ -112,7 +120,7 @@ export function Outline({
                 {r.note && r.use !== 'off' && <span className="line-clamp-2 text-[11px] leading-4 text-ink-2">{r.note.text}</span>}
                 {!r.note && r.warns.length > 0 && <span className="line-clamp-2 text-[11px] leading-4 text-ink-2">{r.warns[0].text}</span>}
               </button>
-              {!r.fixed && (
+              {!r.fixed && (writes || skips || plans) && (
                 <Popover
                   align="right"
                   width={248}
@@ -129,7 +137,7 @@ export function Outline({
                 >
                   {(close) => (
                     <div className="flex flex-col py-0.5">
-                      {r.fill === 'manual' && r.use !== 'off' && r.use !== 'skipped' && (
+                      {writes && (
                         <MenuItem
                           icon={<PencilLine {...ICON_SM} />}
                           onClick={() => {
@@ -140,8 +148,7 @@ export function Outline({
                           เขียนส่วนนี้
                         </MenuItem>
                       )}
-                      {r.use !== 'off' &&
-                        !r.required &&
+                      {skips &&
                         (r.use === 'skipped' ? (
                           <MenuItem
                             icon={<Undo2 {...ICON_SM} />}
@@ -163,7 +170,7 @@ export function Outline({
                             ข้ามในฉบับนี้
                           </MenuItem>
                         ))}
-                      {(r.offInPlan || r.use !== 'off') && (
+                      {plans && (
                         <>
                           <p className="mt-1 border-t px-2 pt-1.5 pb-1 text-[11px] leading-4 text-muted-foreground">แก้แผน · มีผลทุกฉบับต่อจากนี้</p>
                           <MenuItem
@@ -206,6 +213,7 @@ export function Outline({
         })}
       </ul>
 
+      {onAdd && (
       <footer className="flex flex-none items-center gap-2 border-t px-3 py-2">
         <Popover
           width={300}
@@ -239,6 +247,7 @@ export function Outline({
           {onAdd.options.length ? `คลังมีอีก ${onAdd.options.length} ส่วน` : 'ใช้ทุกส่วนที่รูปแบบนี้มีแล้ว'}
         </span>
       </footer>
+      )}
     </div>
   );
 }

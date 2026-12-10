@@ -51,7 +51,10 @@ interface Editing {
 /* The big left side is the template itself: how it reads, and where it is edited.
    The right side is the list to find one: search, filters, and everything about each template in full. */
 export function TemplatesPage() {
-  const { templates, rules, customers, incidents, removeRule, saveRule, removeTemplate, saveTemplate, toast, me } = useStore();
+  const { templates, rules, customers, incidents, removeRule, saveRule, removeTemplate, saveTemplate, toast, me, can } = useStore();
+  const canEdit = can('templates', 'edit');
+  /* Delete, and the rules that decide who gets which template. */
+  const canManage = can('templates', 'manage');
   const [kind, setKindState] = useMemory<TemplateKind>('templates:kind', 'report');
   const [customerId, setCustomerId] = useMemory('templates:test-customer', customers[0].id);
   const [sourceState, setSource] = useMemory('templates:test-source', customers[0].logSources[0]);
@@ -244,6 +247,7 @@ export function TemplatesPage() {
                       </Button>
                     </>
                   ) : (
+                    canEdit && (
                     <>
                       <Button onClick={() => startEdit(shown)}>
                         <Pencil {...ICON_SM} />
@@ -252,7 +256,7 @@ export function TemplatesPage() {
                       <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`ทำสำเนา ${shown.name}`} title="ทำสำเนา" onClick={() => startNew(shown, `${shown.name} สำเนา`)}>
                         <Copy {...ICON_SM} />
                       </Button>
-                      {!shown.builtIn && (
+                      {canManage && !shown.builtIn && (
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -266,6 +270,7 @@ export function TemplatesPage() {
                         </Button>
                       )}
                     </>
+                    )
                   )}
                 </CardAction>
               </CardHeader>
@@ -337,7 +342,14 @@ export function TemplatesPage() {
                         />
                       )}
                     </div>
-                    <Track kind={kind} customer={customer} logSource={logSource} onEditRule={setRuleDraft} onAddRule={(patch) => setRuleDraft(blankRule(patch))} onPick={select} />
+                    <Track
+                      kind={kind}
+                      customer={customer}
+                      logSource={logSource}
+                      onEditRule={canManage ? setRuleDraft : null}
+                      onAddRule={canManage ? (patch) => setRuleDraft(blankRule(patch)) : null}
+                      onPick={select}
+                    />
                   </div>
                   <div className="tw-body">
                     <div className="paper">
@@ -389,10 +401,12 @@ export function TemplatesPage() {
                       ล้างตัวกรอง
                     </Button>
                   )}
-                  <Button variant="outline" size="sm" className="ml-auto" onClick={() => startNew(fallback, '')}>
-                    <Plus {...ICON_SM} className="text-muted-foreground" />
-                    สร้าง
-                  </Button>
+                  {canEdit && (
+                    <Button variant="outline" size="sm" className="ml-auto" onClick={() => startNew(fallback, '')}>
+                      <Plus {...ICON_SM} className="text-muted-foreground" />
+                      สร้าง
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -437,8 +451,9 @@ export function TemplatesPage() {
                               </Badge>
                             )}
                             {rulesOf(t).map((rule) => (
-                              <RuleChip key={rule.id} rule={rule} customers={customers} onEdit={() => setRuleDraft(rule)} onRemove={() => deleteRule(rule)} />
+                              <RuleChip key={rule.id} rule={rule} customers={customers} onEdit={canManage ? () => setRuleDraft(rule) : null} onRemove={() => deleteRule(rule)} />
                             ))}
+                            {canManage && (
                             <Button
                               variant="outline"
                               size="icon-xs"
@@ -449,6 +464,7 @@ export function TemplatesPage() {
                             >
                               <Plus size={14} strokeWidth={1.75} className="size-3.5" />
                             </Button>
+                            )}
                           </dd>
                         </div>
                         <div className="grid grid-cols-[76px_minmax(0,1fr)] items-start gap-2">
@@ -480,7 +496,7 @@ export function TemplatesPage() {
           </div>
         </div>
 
-        {ruleDraft && <RuleSheet key={ruleDraft.id} initial={ruleDraft} isNew={!rules.some((r) => r.id === ruleDraft.id)} onClose={() => setRuleDraft(null)} />}
+        {ruleDraft && canManage && <RuleSheet key={ruleDraft.id} initial={ruleDraft} isNew={!rules.some((r) => r.id === ruleDraft.id)} onClose={() => setRuleDraft(null)} />}
       </div>
     </>
   );
@@ -580,13 +596,30 @@ function CustomerPicker({ customers, value, onChange, all }: { customers: Custom
 }
 
 /* One rule as a chip on its template: click to change it, the x removes it. */
-function RuleChip({ rule, customers, onEdit, onRemove }: { rule: TemplateRule; customers: Customer[]; onEdit: () => void; onRemove: () => void }) {
+/* Without the right to change rules it is the same chip as plain text. */
+function RuleChip({ rule, customers, onEdit, onRemove }: { rule: TemplateRule; customers: Customer[]; onEdit: (() => void) | null; onRemove: () => void }) {
   const customer = customers.find((c) => c.id === rule.customerId);
   const label = ruleLabel(rule, customers);
   const parts: ReactNode[] = [];
   if (customer) parts.push(<span key="c">{customer.name}</span>);
   if (rule.partner) parts.push(<span key="p">Partner {rule.partner}</span>);
   if (rule.logSource) parts.push(<span key="s">{rule.logSource}</span>);
+  const text = parts.flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <span key={`plus-${i}`} className="text-muted-foreground">
+            +
+          </span>,
+          part,
+        ],
+  );
+  if (!onEdit)
+    return (
+      <span className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-surface-2 px-2 text-[13px]" title={label}>
+        {text}
+      </span>
+    );
   return (
     /* On touch the chip grows with its two 44px buttons, so the whole target can be tapped. */
     <span className="inline-flex h-7 items-center overflow-hidden rounded-md border bg-surface-2 pointer-coarse:h-11">
@@ -598,16 +631,7 @@ function RuleChip({ rule, customers, onEdit, onRemove }: { rule: TemplateRule; c
         title="แก้กติกา"
         onClick={onEdit}
       >
-        {parts.flatMap((part, i) =>
-          i === 0
-            ? [part]
-            : [
-                <span key={`plus-${i}`} className="text-muted-foreground">
-                  +
-                </span>,
-                part,
-              ],
-        )}
+        {text}
       </Button>
       <Button
         variant="ghost"
@@ -634,7 +658,8 @@ type StepState = 'win' | 'skip' | 'none' | 'idle';
 const STEP_LI =
   "relative min-w-0 flex-[1_1_140px] not-first:before:absolute not-first:before:top-1/2 not-first:before:-left-[15px] not-first:before:size-[7px] not-first:before:-translate-y-1/2 not-first:before:rotate-45 not-first:before:border-t-[1.5px] not-first:before:border-r-[1.5px] not-first:before:border-ink-3 not-first:before:content-['']";
 
-function TrackStep({ state, level, tpl, label, onClick }: { state: StepState; level: ReactNode; tpl: ReactNode; label: string; onClick: () => void }) {
+function TrackStep({ state, level, tpl, label, onClick }: { state: StepState; level: ReactNode; tpl: ReactNode; label: string; onClick: (() => void) | null }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
     <li className={STEP_LI}>
       <Item
@@ -642,25 +667,27 @@ function TrackStep({ state, level, tpl, label, onClick }: { state: StepState; le
         variant="outline"
         size="sm"
         className={cn(
-          'relative min-h-14 w-full flex-col flex-nowrap items-start gap-0.5 rounded-lg bg-card py-2 pr-7 pl-2.5 text-left hover:border-line-2',
+          'relative min-h-14 w-full flex-col flex-nowrap items-start gap-0.5 rounded-lg bg-card py-2 pr-7 pl-2.5 text-left',
+          onClick && 'hover:border-line-2',
           state === 'win' && 'picked border-picked bg-picked hover:border-picked',
-          state === 'none' && 'border-dashed bg-transparent hover:border-brand',
+          state === 'none' && 'border-dashed bg-transparent',
+          state === 'none' && onClick && 'hover:border-brand',
         )}
       >
-        <button aria-label={label} onClick={onClick}>
+        <Tag aria-label={onClick ? label : undefined} title={onClick ? undefined : label} onClick={onClick ?? undefined}>
           <span className={cn('inline-flex max-w-full items-center gap-1.5 text-xs leading-[22px] whitespace-nowrap text-muted-foreground')}>{level}</span>
           <span
             className={cn(
               'inline-flex max-w-full items-center gap-1 truncate text-[13px] leading-5 font-medium',
               state !== 'win' && 'font-normal text-muted-foreground',
               state === 'skip' && 'line-through',
-              state === 'none' && 'group-hover/item:text-brand',
+              state === 'none' && onClick && 'group-hover/item:text-brand',
             )}
           >
             {tpl}
           </span>
           {state === 'win' && <Check {...ICON_SM} className="absolute top-[9px] right-[9px] text-foreground" />}
-        </button>
+        </Tag>
       </Item>
     </li>
   );
@@ -677,8 +704,9 @@ function Track({
   kind: TemplateKind;
   customer: Customer;
   logSource: string | null;
-  onEditRule: (rule: TemplateRule) => void;
-  onAddRule: (patch: Partial<TemplateRule>) => void;
+  /* Null without the right to change rules: a step then only shows its template. */
+  onEditRule: ((rule: TemplateRule) => void) | null;
+  onAddRule: ((patch: Partial<TemplateRule>) => void) | null;
   onPick: (templateId: string) => void;
 }) {
   const { templates, rules } = useStore();
@@ -703,17 +731,19 @@ function Track({
       {steps.map((step) => {
         const rule = matches.find((r) => levelOf(r) === step.level) ?? null;
         const state = !rule ? 'none' : rule === winner ? 'win' : 'skip';
-        const says = state === 'win' ? 'ใช้ข้อนี้' : state === 'skip' ? 'ถูกข้าม' : 'ยังไม่มีกติกา กดเพื่อตั้ง';
+        const says = state === 'win' ? 'ใช้ข้อนี้' : state === 'skip' ? 'ถูกข้าม' : onAddRule ? 'ยังไม่มีกติกา กดเพื่อตั้ง' : 'ยังไม่มีกติกา';
         return (
           <TrackStep
             key={step.level}
             state={state}
             level={step.label}
             label={`${step.text} ${rule ? nameOf(rule.templateId) : ''} ${says}`}
-            onClick={() => (rule ? onEditRule(rule) : onAddRule(step.patch))}
+            onClick={rule ? () => (onEditRule ? onEditRule(rule) : onPick(rule.templateId)) : onAddRule && (() => onAddRule(step.patch))}
             tpl={
               rule ? (
                 nameOf(rule.templateId)
+              ) : !onAddRule ? (
+                'ไม่มีกติกา'
               ) : (
                 <>
                   <Plus size={12} strokeWidth={2} />

@@ -12,7 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Fact, LINK, NOTE, Section, SevDot } from '../flow/parts';
 import { agoText, num, type Dismissed } from './model';
 
-export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: UnmappedGroup; now: number; onBind: () => void; onDismiss: (note: string) => void; onBack: () => void }) {
+/* Without onBind and onDismiss the role can't edit sources: the group reads, with no way out offered. */
+export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: UnmappedGroup; now: number; onBind?: () => void; onDismiss?: (note: string) => void; onBack: () => void }) {
   const { customerOf, flowItems } = useStore();
   const alerts = flowItems.filter((x) => x.resourceGroup === g.resourceGroup && flowOpen(x));
   const suggested = g.customerId ? customerOf(g.customerId).name : null;
@@ -34,13 +35,15 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
             Tenant <span className="font-mono">{g.tenant}</span> · {suggested ? <span className="font-medium text-foreground">{suggested}</span> : 'tenant ใช้ร่วม ไม่มีลูกค้า'}
           </p>
         </div>
-        <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
-          <Button variant={suggested ? 'default' : 'outline'} className="pointer-coarse:min-h-11" onClick={onBind}>
-            <Link2 {...ICON_SM} />
-            ผูกกับลูกค้า…
-          </Button>
-          <DismissButton primary={!suggested} onDismiss={onDismiss} />
-        </div>
+        {onBind && onDismiss && (
+          <div className="flex flex-none flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">
+            <Button variant={suggested ? 'default' : 'outline'} className="pointer-coarse:min-h-11" onClick={onBind}>
+              <Link2 {...ICON_SM} />
+              ผูกกับลูกค้า…
+            </Button>
+            <DismissButton primary={!suggested} onDismiss={onDismiss} />
+          </div>
+        )}
       </header>
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
@@ -61,9 +64,11 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
                   </>
                 )}
               </p>
-              <p className="font-medium text-foreground">
-                {suggested ? `ถ้าเป็นของ ${suggested} ผูกโดยเพิ่ม host ที่ Securonix เห็น ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล` : 'มาจาก tenant ที่ใช้ร่วม ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล ถ้าใช่ ผูกและเลือกลูกค้าเอง'}
-              </p>
+              {onBind && (
+                <p className="font-medium text-foreground">
+                  {suggested ? `ถ้าเป็นของ ${suggested} ผูกโดยเพิ่ม host ที่ Securonix เห็น ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล` : 'มาจาก tenant ที่ใช้ร่วม ถ้าไม่ใช่ของลูกค้ารายใด ปล่อยไปพร้อมเหตุผล ถ้าใช่ ผูกและเลือกลูกค้าเอง'}
+                </p>
+              )}
             </AlertDescription>
           </Alert>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 @[560px]:grid-cols-4">
@@ -80,7 +85,7 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
           </dl>
         </section>
 
-        <Section title="Host ที่ Securonix เห็นใน group นี้" aside={`${g.hosts.length} host · ผูกแล้วจะเพิ่มเป็น source ของลูกค้า`}>
+        <Section title="Host ที่ Securonix เห็นใน group นี้" aside={`${g.hosts.length} host${onBind ? ' · ผูกแล้วจะเพิ่มเป็น source ของลูกค้า' : ''}`}>
           <ul className="flex flex-col gap-1">
             {g.hosts.map((h) => (
               <li key={h} className="font-mono text-[13px] leading-5">
@@ -107,7 +112,7 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
           ) : (
             <p className="text-[13px] leading-5 text-ink-2">ไม่มี alert ค้างจาก group นี้</p>
           )}
-          {alerts.length > 0 && <p className={cn(NOTE, 'border-t px-4 py-2')}>ผูกแล้ว alert ที่ค้างยังอยู่ที่ Flow Status ให้เปิดเคสหรือปล่อยไปที่นั่น alert ใหม่จะผูกกับลูกค้าเอง</p>}
+          {alerts.length > 0 && onBind && <p className={cn(NOTE, 'border-t px-4 py-2')}>ผูกแล้ว alert ที่ค้างยังอยู่ที่ Flow Status ให้เปิดเคสหรือปล่อยไปที่นั่น alert ใหม่จะผูกกับลูกค้าเอง</p>}
         </Section>
       </div>
     </div>

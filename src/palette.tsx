@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { navigate, slaBand, slaOf } from './lib';
+import { PAGE_RESOURCE } from './accounts';
 import { useStore } from './store';
 import { SevTag } from './ui';
 
@@ -14,7 +15,7 @@ interface Item {
 
 /* One box to reach any case, IP, hash, customer or page. */
 export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen, visible, customers, iocs, customerOf, role, theme, setTheme, setScope } = useStore();
+  const { paletteOpen, setPaletteOpen, visible, myCustomers: customers, iocs, customerOf, role, can, seesCustomer, theme, setTheme, setScope } = useStore();
   const [query, setQuery] = useState('');
   const close = () => setPaletteOpen(false);
 
@@ -30,7 +31,8 @@ export function CommandPalette() {
       setPaletteOpen(false);
     };
 
-    const cases = visible
+    /* Every result opens on the Work page, so without cases view there is nothing to open. */
+    const cases = (can('cases') ? visible : [])
       .filter((inc) => {
         if (!q) return inc.status !== 'closed';
         const c = customerOf(inc.customerId);
@@ -59,15 +61,15 @@ export function CommandPalette() {
       }));
 
     const iocItems =
-      role === 'soc' && q
+      can('ioc') && can('cases') && q
         ? iocs
-            .filter((i) => i.value.toLowerCase().includes(q))
+            .filter((i) => seesCustomer(i.customerId) && i.value.toLowerCase().includes(q))
             .slice(0, 4)
             .map<Item>((i) => ({ id: i.id, group: 'IoC', label: <span className="mono">{i.value}</span>, meta: <span className="text-xs text-muted-foreground">{customerOf(i.customerId).name}</span>, run: open(`/work/${i.incidentId}`) }))
         : [];
 
     const customerItems =
-      role === 'soc'
+      role === 'soc' && can('cases')
         ? customers
             .filter((c) => q && `${c.code} ${c.name}`.toLowerCase().includes(q))
             .map<Item>((c) => ({
@@ -82,12 +84,16 @@ export function CommandPalette() {
             }))
         : [];
 
-    const pages: [string, string][] = [
-      ['/work', 'ไปหน้างาน'],
-      ['/cases', 'ไปหน้าเคสทั้งหมด'],
-      ['/sla', 'ไปหน้า SLA และ KPI'],
-      ...(role === 'soc' ? ([['/customers', 'ไปหน้าลูกค้า'], ['/templates', 'ไปหน้า Template รายงานและเมล'], ['/ioc', 'ไปหน้า IoC']] as [string, string][]) : []),
-    ];
+    const pages = (
+      [
+        ['/work', 'ไปหน้างาน'],
+        ['/cases', 'ไปหน้าเคสทั้งหมด'],
+        ['/sla', 'ไปหน้า SLA และ KPI'],
+        ['/customers', 'ไปหน้าลูกค้า'],
+        ['/templates', 'ไปหน้า Template รายงานและเมล'],
+        ['/ioc', 'ไปหน้า IoC'],
+      ] as [string, string][]
+    ).filter(([path]) => can(PAGE_RESOURCE[path.slice(1)]));
     const commands = [
       ...pages.map<Item>(([path, label]) => ({ id: path, group: 'คำสั่ง', label, run: open(path) })),
       {
@@ -104,7 +110,7 @@ export function CommandPalette() {
     return [...cases, ...iocItems, ...customerItems, ...commands];
     // close is recreated each render but only calls a stable setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, visible, customers, iocs, customerOf, role, theme, setTheme, setScope, setPaletteOpen]);
+  }, [query, visible, customers, iocs, customerOf, role, can, seesCustomer, theme, setTheme, setScope, setPaletteOpen]);
 
   const groups = items.reduce<[string, Item[]][]>((list, item) => {
     const last = list[list.length - 1];

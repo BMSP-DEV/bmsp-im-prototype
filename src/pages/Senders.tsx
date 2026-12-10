@@ -140,10 +140,14 @@ function errorsOf(d: Draft, base: SmtpConfig, isNew: boolean, smtps: SmtpConfig[
 const focusFirstError = () => window.setTimeout(() => document.querySelector<HTMLElement>('.sender-detail [aria-invalid="true"]')?.focus(), 0);
 
 export function SendersPage({ senderId }: { senderId?: string }) {
-  const { smtps, customers, sends, customerOf, saveSmtp, removeSmtp, testSmtp, retrySend, toast, me } = useStore();
+  const { smtps, customers, sends, customerOf, saveSmtp, removeSmtp, testSmtp, retrySend, toast, me, can } = useStore();
+  /* Senders edit only tests; adding, editing, deleting and the secret are manage. Resending stuck mail is deliveries edit. */
+  const canManage = can('senders', 'manage');
+  const canTest = can('senders', 'edit');
+  const canRetry = can('deliveries', 'edit');
   const now = useNow(30_000);
   const [blank, setBlank] = useState(blankConfig);
-  const creating = senderId === NEW;
+  const creating = senderId === NEW && canManage;
   const base = creating ? blank : (smtps.find((s) => s.id === senderId) ?? defaultSmtp(smtps));
   const key = creating ? NEW : base.id;
 
@@ -344,10 +348,12 @@ export function SendersPage({ senderId }: { senderId?: string }) {
   return (
     <>
       <PageBar title="ผู้ส่งเมล" meta={<span className="font-mono text-sm text-muted-foreground">{smtps.length}</span>}>
-        <Button variant="outline" size="sm" onClick={startNew} disabled={creating}>
-          <Plus {...ICON_SM} className="text-muted-foreground" />
-          เพิ่มผู้ส่ง
-        </Button>
+        {canManage && (
+          <Button variant="outline" size="sm" onClick={startNew} disabled={creating}>
+            <Plus {...ICON_SM} className="text-muted-foreground" />
+            เพิ่มผู้ส่ง
+          </Button>
+        )}
       </PageBar>
       <div className="split">
         <aside className="split-list border-r max-md:border-r-0 max-md:border-b" aria-label="รายการผู้ส่งเมล">
@@ -401,6 +407,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 </Button>
               </div>
             ) : (
+              canManage &&
               !base.isDefault && (
                 <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`ลบ ${base.name}`} title="ลบผู้ส่งนี้" onClick={remove}>
                   <Trash2 {...ICON_SM} />
@@ -472,18 +479,21 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     <AlertDescription className="text-ink-2">
                       {users.length > 0 && `ลูกค้า ${users.length} รายส่งไม่ได้`}
                       {stuck.length > 0 && ` · ค้าง ${stuck.length} เมล`}
-                      {base.kind === 'o365'
-                        ? ' · สร้าง client secret ใหม่ใน Azure (App registrations › Certificates & secrets) แล้วใส่ที่นี่'
-                        : ' · ขอรหัสผ่านใหม่จากผู้ดูแลเซิร์ฟเวอร์เมล แล้วใส่ที่นี่'}
+                      {canManage &&
+                        (base.kind === 'o365'
+                          ? ' · สร้าง client secret ใหม่ใน Azure (App registrations › Certificates & secrets) แล้วใส่ที่นี่'
+                          : ' · ขอรหัสผ่านใหม่จากผู้ดูแลเซิร์ฟเวอร์เมล แล้วใส่ที่นี่')}
                     </AlertDescription>
                   </div>
                   {secretOpen ? (
                     <span className={NOTE}>บันทึกแล้วจึงส่งเมลที่ค้างใหม่ได้</span>
                   ) : (
-                    <Button size="sm" onClick={changeSecret}>
-                      <KeyRound {...ICON_SM} />
-                      ใส่ {secretName(base.kind)} ใหม่
-                    </Button>
+                    canManage && (
+                      <Button size="sm" onClick={changeSecret}>
+                        <KeyRound {...ICON_SM} />
+                        ใส่ {secretName(base.kind)} ใหม่
+                      </Button>
+                    )
                   )}
                 </Alert>
               ) : stuck.length > 0 ? (
@@ -491,9 +501,9 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                   <RotateCw />
                   <div className="min-w-[14rem] flex-1">
                     <AlertTitle>ผู้ส่งนี้ใช้ได้แล้ว ยังค้าง {stuck.length} เมลที่ส่งไม่สำเร็จ</AlertTitle>
-                    <AlertDescription>{changed ? 'บันทึกการแก้ก่อน แล้วจึงส่งใหม่' : 'ส่งใหม่ด้วยผู้รับและข้อมูลเคสตอนนี้ เมลเดิมยังเก็บไว้ในประวัติการส่ง'}</AlertDescription>
+                    <AlertDescription>{!canRetry ? 'เมลเดิมยังเก็บไว้ในประวัติการส่ง' : changed ? 'บันทึกการแก้ก่อน แล้วจึงส่งใหม่' : 'ส่งใหม่ด้วยผู้รับและข้อมูลเคสตอนนี้ เมลเดิมยังเก็บไว้ในประวัติการส่ง'}</AlertDescription>
                   </div>
-                  {!changed && (
+                  {!changed && canRetry && (
                     <Button onClick={retryAll}>
                       <Send {...ICON_SM} />
                       ส่งใหม่ {stuck.length} เมลที่ค้าง
@@ -509,9 +519,11 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                       <AlertTitle>
                         {secretName(base.kind)} หมดอายุในอีก {fmtAge(base.secretExpiresAt - now)} (<span className="font-mono">{fmtDateTime(base.secretExpiresAt)}</span>)
                       </AlertTitle>
-                      <AlertDescription>{users.length > 0 ? `หลังจากนั้นลูกค้า ${users.length} รายจะส่งเมลไม่ได้ ใส่ secret ใหม่ไว้ก่อน` : 'ใส่ secret ใหม่ไว้ก่อนหมดอายุ'}</AlertDescription>
+                      <AlertDescription>
+                        {users.length > 0 ? `หลังจากนั้นลูกค้า ${users.length} รายจะส่งเมลไม่ได้${canManage ? ' ใส่ secret ใหม่ไว้ก่อน' : ''}` : canManage ? 'ใส่ secret ใหม่ไว้ก่อนหมดอายุ' : 'ยังไม่มีลูกค้าใช้ผู้ส่งนี้'}
+                      </AlertDescription>
                     </div>
-                    {!secretOpen && (
+                    {!secretOpen && canManage && (
                       <Button variant="outline" size="sm" onClick={changeSecret}>
                         <KeyRound {...ICON_SM} />
                         ใส่{secretName(base.kind)}ใหม่
@@ -534,188 +546,196 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 save();
               }}
             >
-              <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                <Field label="ชื่อผู้ส่ง" hint={hint('name', 'ชื่อที่ทีมเห็นในรายการและหน้าลูกค้า ลูกค้าไม่เห็น')}>
-                  <Input value={f.name} aria-invalid={!!shown('name')} autoFocus={creating} onChange={(e) => setFields({ name: e.target.value })} onBlur={() => touch('name')} />
-                </Field>
-                <Field label="ประเภท" hint={!creating && f.kind !== base.kind ? `เปลี่ยนประเภทแล้ว ต้องใส่${secretName(f.kind)}ใหม่ด้านล่าง` : undefined}>
-                  <Segmented
-                    label="ประเภทผู้ส่ง"
-                    value={f.kind}
-                    onChange={(kind) => setFields({ kind })}
-                    options={[
-                      { id: 'smtp', label: 'SMTP' },
-                      { id: 'o365', label: 'Microsoft 365' },
-                    ]}
-                  />
-                </Field>
-              </div>
-
-              <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                <div>
-                  <h3 className={H3}>การเชื่อมต่อ</h3>
-                  <p className={NOTE}>
-                    {f.kind === 'o365' ? (
-                      <>
-                        ส่งผ่าน Microsoft Graph ด้วยแอปใน Azure ที่ได้สิทธิ์ <span className="font-mono">Mail.Send</span> แบบ Application และผู้ดูแลกดยินยอมแล้ว
-                      </>
-                    ) : (
-                      'เซิร์ฟเวอร์เมลที่รับเมลจาก IM2 ไปส่งต่อ'
-                    )}
-                  </p>
-                </div>
-                {f.kind === 'smtp' ? (
-                  <>
-                    <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
-                      <Field label="Host" hint={hint('host')}>
-                        <Input className="font-mono" value={f.host} aria-invalid={!!shown('host')} onChange={(e) => setFields({ host: e.target.value })} onBlur={() => touch('host')} />
-                      </Field>
-                      <Field label="Port" hint={hint('port')}>
-                        <Input
-                          className="font-mono"
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={Number.isNaN(f.port) ? '' : f.port}
-                          aria-invalid={!!shown('port')}
-                          onChange={(e) => setFields({ port: e.target.value === '' ? NaN : Number(e.target.value) })}
-                          onBlur={() => touch('port')}
-                        />
-                      </Field>
-                    </div>
-                    <Field label="การเข้ารหัส" hint="เลือกแล้ว port จะเปลี่ยนตาม แก้ port เองได้ถ้าเซิร์ฟเวอร์ใช้ค่าอื่น">
-                      <Segmented
-                        label="การเข้ารหัสการเชื่อมต่อ"
-                        value={f.security}
-                        onChange={(security) => setFields({ security, port: security === 'ssl' ? 465 : 587 })}
-                        options={[
-                          { id: 'ssl', label: 'SSL · 465' },
-                          { id: 'starttls', label: 'STARTTLS · 587' },
-                        ]}
-                      />
-                    </Field>
-                    <Field label="ชื่อผู้ใช้" hint={hint('username')}>
-                      <Input className="font-mono" autoComplete="off" value={f.username} aria-invalid={!!shown('username')} onChange={(e) => setFields({ username: e.target.value })} onBlur={() => touch('username')} />
-                    </Field>
-                  </>
-                ) : (
-                  <>
-                    <Field label="Tenant ID" hint={hint('tenantId')}>
-                      <Input className="font-mono" autoComplete="off" value={f.tenantId} aria-invalid={!!shown('tenantId')} onChange={(e) => setFields({ tenantId: e.target.value })} onBlur={() => touch('tenantId')} />
-                    </Field>
-                    <Field label="Client ID" hint={hint('clientId')}>
-                      <Input className="font-mono" autoComplete="off" value={f.clientId} aria-invalid={!!shown('clientId')} onChange={(e) => setFields({ clientId: e.target.value })} onBlur={() => touch('clientId')} />
-                    </Field>
-                  </>
-                )}
-
-                {secretOpen ? (
-                  <div className="flex flex-col gap-3">
-                    <Field
-                      label={creating || needSecret ? secretLabel : `${secretLabel} ใหม่`}
-                      hint={hint('secret', f.kind === 'o365' ? 'ใช้ค่าในช่อง Value ไม่ใช่ Secret ID · บันทึกแล้วจะไม่แสดงอีก' : 'บันทึกแล้วจะไม่แสดงอีก')}
-                    >
-                      <Input
-                        id="sender-secret"
-                        className="font-mono"
-                        type="password"
-                        autoComplete="new-password"
-                        value={draft.secret ?? ''}
-                        aria-invalid={!!shown('secret')}
-                        onChange={(e) => setDraft({ secret: e.target.value })}
-                        onBlur={() => touch('secret')}
-                      />
-                    </Field>
-                    {f.kind === 'o365' && (
-                      <Field label="หมดอายุหลังจากนี้" hint={<>วันที่ <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span> ตั้งให้ตรงกับที่เลือกใน Azure</>}>
-                        <NativeSelect wrapperClassName="w-full max-w-[14rem]" value={draft.months} onChange={(e) => setDraft({ months: Number(e.target.value) })}>
-                          {MONTHS.map((m) => (
-                            <option key={m} value={m}>
-                              {m} เดือน
-                            </option>
-                          ))}
-                        </NativeSelect>
-                      </Field>
-                    )}
-                    {!needSecret && (
-                      <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setDraft({ secret: null, touched: draft.touched.filter((k) => k !== 'secret') })}>
-                        ไม่เปลี่ยน ใช้ {secretName(f.kind)} เดิม
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <SecretRow cfg={base} now={now} label={secretLabel} onChange={changeSecret} />
-                )}
-
-                {f.kind === 'o365' && fromField}
-              </div>
-
-              <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                <div>
-                  <h3 className={H3}>ผู้ส่งที่ลูกค้าเห็น</h3>
-                  <p className={NOTE}>ลายเซ็นท้ายเมลไม่ได้ตั้งที่นี่ อยู่ในข้อความปิดท้ายของ <a className={LINK} href="#/templates">template เมล</a></p>
-                </div>
-                <div className={f.kind === 'smtp' ? 'form-2' : undefined}>
-                  <Field label="ชื่อที่แสดง" hint={f.kind === 'smtp' ? undefined : 'เว้นว่างได้ ลูกค้าจะเห็นแค่อีเมล'}>
-                    <Input value={f.fromName} onChange={(e) => setFields({ fromName: e.target.value })} />
+              {/* Read-only below manage: every value stays readable in its control. */}
+              <fieldset disabled={!canManage} className="contents">
+                <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
+                  <Field label="ชื่อผู้ส่ง" hint={hint('name', 'ชื่อที่ทีมเห็นในรายการและหน้าลูกค้า ลูกค้าไม่เห็น')}>
+                    <Input value={f.name} aria-invalid={!!shown('name')} autoFocus={creating} onChange={(e) => setFields({ name: e.target.value })} onBlur={() => touch('name')} />
                   </Field>
-                  {f.kind === 'smtp' && fromField}
+                  <Field label="ประเภท" hint={!creating && f.kind !== base.kind ? `เปลี่ยนประเภทแล้ว ต้องใส่${secretName(f.kind)}ใหม่ด้านล่าง` : undefined}>
+                    <Segmented
+                      disabled={!canManage}
+                      label="ประเภทผู้ส่ง"
+                      value={f.kind}
+                      onChange={(kind) => setFields({ kind })}
+                      options={[
+                        { id: 'smtp', label: 'SMTP' },
+                        { id: 'o365', label: 'Microsoft 365' },
+                      ]}
+                    />
+                  </Field>
                 </div>
-                <Field label="วิธีส่ง">
-                  <Segmented
-                    label="วิธีส่ง"
-                    value={f.mode}
-                    onChange={(mode) => setFields({ mode })}
-                    options={[
-                      { id: 'direct', label: 'ส่งตรง' },
-                      { id: 'behalf', label: 'ส่งในนามของ' },
-                    ]}
-                  />
-                </Field>
-                {f.mode === 'behalf' && (
-                  <Field
-                    label="ส่งในนามของ"
-                    hint={hint(
-                      'behalfOf',
-                      f.kind === 'o365' ? (
+
+                <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
+                  <div>
+                    <h3 className={H3}>การเชื่อมต่อ</h3>
+                    <p className={NOTE}>
+                      {f.kind === 'o365' ? (
                         <>
-                          แอปต้องได้สิทธิ์ <span className="font-mono">Mail.Send.Shared</span> และกล่องเมลที่ใช้ส่งต้องได้สิทธิ์ Send on behalf ของอีเมลนี้
+                          ส่งผ่าน Microsoft Graph ด้วยแอปใน Azure ที่ได้สิทธิ์ <span className="font-mono">Mail.Send</span> แบบ Application และผู้ดูแลกดยินยอมแล้ว
                         </>
                       ) : (
-                        'เซิร์ฟเวอร์เมลต้องยอมให้ผู้ใช้นี้ส่งในนามของอีเมลนี้'
-                      ),
-                    )}
-                  >
-                    <Input className="font-mono" type="email" value={f.behalfOf} aria-invalid={!!shown('behalfOf')} onChange={(e) => setFields({ behalfOf: e.target.value })} onBlur={() => touch('behalfOf')} />
-                  </Field>
-                )}
-                <div className="text-[13px] leading-5">
-                  <span className="text-muted-foreground">ลูกค้าเห็นผู้ส่งเป็น </span>
-                  <SeenAs fields={f} />
-                </div>
-              </div>
+                        'เซิร์ฟเวอร์เมลที่รับเมลจาก IM2 ไปส่งต่อ'
+                      )}
+                    </p>
+                  </div>
+                  {f.kind === 'smtp' ? (
+                    <>
+                      <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+                        <Field label="Host" hint={hint('host')}>
+                          <Input className="font-mono" value={f.host} aria-invalid={!!shown('host')} onChange={(e) => setFields({ host: e.target.value })} onBlur={() => touch('host')} />
+                        </Field>
+                        <Field label="Port" hint={hint('port')}>
+                          <Input
+                            className="font-mono"
+                            type="number"
+                            min={1}
+                            max={65535}
+                            value={Number.isNaN(f.port) ? '' : f.port}
+                            aria-invalid={!!shown('port')}
+                            onChange={(e) => setFields({ port: e.target.value === '' ? NaN : Number(e.target.value) })}
+                            onBlur={() => touch('port')}
+                          />
+                        </Field>
+                      </div>
+                      <Field label="การเข้ารหัส" hint={canManage ? 'เลือกแล้ว port จะเปลี่ยนตาม แก้ port เองได้ถ้าเซิร์ฟเวอร์ใช้ค่าอื่น' : undefined}>
+                        <Segmented
+                          disabled={!canManage}
+                          label="การเข้ารหัสการเชื่อมต่อ"
+                          value={f.security}
+                          onChange={(security) => setFields({ security, port: security === 'ssl' ? 465 : 587 })}
+                          options={[
+                            { id: 'ssl', label: 'SSL · 465' },
+                            { id: 'starttls', label: 'STARTTLS · 587' },
+                          ]}
+                        />
+                      </Field>
+                      <Field label="ชื่อผู้ใช้" hint={hint('username')}>
+                        <Input className="font-mono" autoComplete="off" value={f.username} aria-invalid={!!shown('username')} onChange={(e) => setFields({ username: e.target.value })} onBlur={() => touch('username')} />
+                      </Field>
+                    </>
+                  ) : (
+                    <>
+                      <Field label="Tenant ID" hint={hint('tenantId')}>
+                        <Input className="font-mono" autoComplete="off" value={f.tenantId} aria-invalid={!!shown('tenantId')} onChange={(e) => setFields({ tenantId: e.target.value })} onBlur={() => touch('tenantId')} />
+                      </Field>
+                      <Field label="Client ID" hint={hint('clientId')}>
+                        <Input className="font-mono" autoComplete="off" value={f.clientId} aria-invalid={!!shown('clientId')} onChange={(e) => setFields({ clientId: e.target.value })} onBlur={() => touch('clientId')} />
+                      </Field>
+                    </>
+                  )}
 
-              <div className="p-4 max-md:px-3">
-                {base.isDefault ? (
-                  <div>
-                    <h3 className={H3}>ค่าเริ่มต้น</h3>
-                    <p className={NOTE}>ลูกค้าที่ไม่ได้เลือกผู้ส่งจะส่งผ่านตัวนี้ ถ้าจะเปลี่ยนค่าเริ่มต้น ให้เปิดที่ผู้ส่งตัวอื่น</p>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-4">
-                    <div className="min-w-0 flex-1">
-                      <h3 className={H3}>ใช้เป็นค่าเริ่มต้น</h3>
-                      <p className={NOTE}>
-                        {(() => {
-                          const fallback = customers.filter((c) => c.smtpId === null).length;
-                          return `ลูกค้าที่ไม่ได้เลือกผู้ส่ง${fallback ? ` (${fallback} ราย)` : ''} จะย้ายมาส่งผ่านตัวนี้แทน ${defaultSmtp(smtps).name}`;
-                        })()}
-                      </p>
+                  {secretOpen ? (
+                    <div className="flex flex-col gap-3">
+                      <Field
+                        label={creating || needSecret ? secretLabel : `${secretLabel} ใหม่`}
+                        hint={hint('secret', f.kind === 'o365' ? 'ใช้ค่าในช่อง Value ไม่ใช่ Secret ID · บันทึกแล้วจะไม่แสดงอีก' : 'บันทึกแล้วจะไม่แสดงอีก')}
+                      >
+                        <Input
+                          id="sender-secret"
+                          className="font-mono"
+                          type="password"
+                          autoComplete="new-password"
+                          value={draft.secret ?? ''}
+                          aria-invalid={!!shown('secret')}
+                          onChange={(e) => setDraft({ secret: e.target.value })}
+                          onBlur={() => touch('secret')}
+                        />
+                      </Field>
+                      {f.kind === 'o365' && (
+                        <Field label="หมดอายุหลังจากนี้" hint={<>วันที่ <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span> ตั้งให้ตรงกับที่เลือกใน Azure</>}>
+                          <NativeSelect wrapperClassName="w-full max-w-[14rem]" value={draft.months} onChange={(e) => setDraft({ months: Number(e.target.value) })}>
+                            {MONTHS.map((m) => (
+                              <option key={m} value={m}>
+                                {m} เดือน
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </Field>
+                      )}
+                      {!needSecret && (
+                        <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setDraft({ secret: null, touched: draft.touched.filter((k) => k !== 'secret') })}>
+                          ไม่เปลี่ยน ใช้ {secretName(f.kind)} เดิม
+                        </Button>
+                      )}
                     </div>
-                    <Toggle checked={f.isDefault} label="ใช้เป็นค่าเริ่มต้น" onChange={(isDefault) => setFields({ isDefault })} />
+                  ) : (
+                    <SecretRow cfg={base} now={now} label={secretLabel} onChange={canManage ? changeSecret : undefined} />
+                  )}
+
+                  {f.kind === 'o365' && fromField}
+                </div>
+
+                <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
+                  <div>
+                    <h3 className={H3}>ผู้ส่งที่ลูกค้าเห็น</h3>
+                    <p className={NOTE}>ลายเซ็นท้ายเมลไม่ได้ตั้งที่นี่ อยู่ในข้อความปิดท้ายของ <a className={LINK} href="#/templates">template เมล</a></p>
                   </div>
-                )}
-              </div>
+                  <div className={f.kind === 'smtp' ? 'form-2' : undefined}>
+                    <Field label="ชื่อที่แสดง" hint={f.kind === 'smtp' ? undefined : 'เว้นว่างได้ ลูกค้าจะเห็นแค่อีเมล'}>
+                      <Input value={f.fromName} onChange={(e) => setFields({ fromName: e.target.value })} />
+                    </Field>
+                    {f.kind === 'smtp' && fromField}
+                  </div>
+                  <Field label="วิธีส่ง">
+                    <Segmented
+                      disabled={!canManage}
+                      label="วิธีส่ง"
+                      value={f.mode}
+                      onChange={(mode) => setFields({ mode })}
+                      options={[
+                        { id: 'direct', label: 'ส่งตรง' },
+                        { id: 'behalf', label: 'ส่งในนามของ' },
+                      ]}
+                    />
+                  </Field>
+                  {f.mode === 'behalf' && (
+                    <Field
+                      label="ส่งในนามของ"
+                      hint={hint(
+                        'behalfOf',
+                        f.kind === 'o365' ? (
+                          <>
+                            แอปต้องได้สิทธิ์ <span className="font-mono">Mail.Send.Shared</span> และกล่องเมลที่ใช้ส่งต้องได้สิทธิ์ Send on behalf ของอีเมลนี้
+                          </>
+                        ) : (
+                          'เซิร์ฟเวอร์เมลต้องยอมให้ผู้ใช้นี้ส่งในนามของอีเมลนี้'
+                        ),
+                      )}
+                    >
+                      <Input className="font-mono" type="email" value={f.behalfOf} aria-invalid={!!shown('behalfOf')} onChange={(e) => setFields({ behalfOf: e.target.value })} onBlur={() => touch('behalfOf')} />
+                    </Field>
+                  )}
+                  <div className="text-[13px] leading-5">
+                    <span className="text-muted-foreground">ลูกค้าเห็นผู้ส่งเป็น </span>
+                    <SeenAs fields={f} />
+                  </div>
+                </div>
+
+                <div className="p-4 max-md:px-3">
+                  {base.isDefault ? (
+                    <div>
+                      <h3 className={H3}>ค่าเริ่มต้น</h3>
+                      <p className={NOTE}>ลูกค้าที่ไม่ได้เลือกผู้ส่งจะส่งผ่านตัวนี้{canManage && ' ถ้าจะเปลี่ยนค่าเริ่มต้น ให้เปิดที่ผู้ส่งตัวอื่น'}</p>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-4">
+                      <div className="min-w-0 flex-1">
+                        <h3 className={H3}>ใช้เป็นค่าเริ่มต้น</h3>
+                        {canManage && (
+                          <p className={NOTE}>
+                            {(() => {
+                              const fallback = customers.filter((c) => c.smtpId === null).length;
+                              return `ลูกค้าที่ไม่ได้เลือกผู้ส่ง${fallback ? ` (${fallback} ราย)` : ''} จะย้ายมาส่งผ่านตัวนี้แทน ${defaultSmtp(smtps).name}`;
+                            })()}
+                          </p>
+                        )}
+                      </div>
+                      <Toggle checked={f.isDefault} label="ใช้เป็นค่าเริ่มต้น" onChange={(isDefault) => setFields({ isDefault })} disabled={!canManage} />
+                    </div>
+                  )}
+                </div>
+              </fieldset>
             </form>
 
             <div className="flex flex-col max-xl:border-t xl:min-h-0 xl:overflow-auto">
@@ -750,36 +770,40 @@ export function SendersPage({ senderId }: { senderId?: string }) {
 
               <section className="flex flex-col gap-3 border-b p-4 max-md:px-3" aria-label="ทดสอบ">
                 <h3 className={H3}>ทดสอบ</h3>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Button variant="outline" onClick={runTest}>
-                    <PlugZap {...ICON_SM} className="text-muted-foreground" />
-                    ทดสอบการเชื่อมต่อ
-                  </Button>
-                  <span className={NOTE}>{draft.secret ? `ใช้${secretName(f.kind)}ที่เพิ่งใส่ ซึ่งยังไม่บันทึก` : creating ? `ใส่${secretName(f.kind)}ก่อนทดสอบ` : `ใช้${secretName(f.kind)}ที่บันทึกไว้ ไม่ต้องใส่ใหม่`}</span>
-                </div>
+                {canTest && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Button variant="outline" onClick={runTest}>
+                      <PlugZap {...ICON_SM} className="text-muted-foreground" />
+                      ทดสอบการเชื่อมต่อ
+                    </Button>
+                    <span className={NOTE}>{draft.secret ? `ใช้${secretName(f.kind)}ที่เพิ่งใส่ ซึ่งยังไม่บันทึก` : creating ? `ใส่${secretName(f.kind)}ก่อนทดสอบ` : `ใช้${secretName(f.kind)}ที่บันทึกไว้ ไม่ต้องใส่ใหม่`}</span>
+                  </div>
+                )}
                 {test ? <Result ok={test.ok} text={test.text} at={test.at} note={test.unsaved ? 'ทดสอบกับค่าที่ยังไม่บันทึก' : problem && base.secretExpiresAt !== null && test.at < base.secretExpiresAt ? 'ผลนี้มาจากก่อน secret หมดอายุ · ทดสอบล่าสุด' : 'ทดสอบล่าสุด'} /> : <p className={NOTE}>ยังไม่เคยทดสอบ</p>}
 
-                <div className="mt-1 flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Field label="ส่งเมลทดสอบถึง" hint={mailToError ? <span className="text-bad">{mailToError}</span> : 'ส่งจริงหนึ่งฉบับ เพื่อดูชื่อและอีเมลผู้ส่งที่ผู้รับเห็น'}>
-                      <Input
-                        id="sender-mail-to"
-                        className="font-mono"
-                        type="email"
-                        value={mailTo}
-                        aria-invalid={!!mailToError}
-                        onChange={(e) => setMailTo(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') sendTestMail();
-                        }}
-                      />
-                    </Field>
+                {canTest && (
+                  <div className="mt-1 flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Field label="ส่งเมลทดสอบถึง" hint={mailToError ? <span className="text-bad">{mailToError}</span> : 'ส่งจริงหนึ่งฉบับ เพื่อดูชื่อและอีเมลผู้ส่งที่ผู้รับเห็น'}>
+                        <Input
+                          id="sender-mail-to"
+                          className="font-mono"
+                          type="email"
+                          value={mailTo}
+                          aria-invalid={!!mailToError}
+                          onChange={(e) => setMailTo(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') sendTestMail();
+                          }}
+                        />
+                      </Field>
+                    </div>
+                    <Button variant="outline" className="mt-6" onClick={sendTestMail}>
+                      <Send {...ICON_SM} className="text-muted-foreground" />
+                      ส่งเมลทดสอบ
+                    </Button>
                   </div>
-                  <Button variant="outline" className="mt-6" onClick={sendTestMail}>
-                    <Send {...ICON_SM} className="text-muted-foreground" />
-                    ส่งเมลทดสอบ
-                  </Button>
-                </div>
+                )}
                 {mailResult && mailResult.key === key && <Result ok={mailResult.ok} text={mailResult.text} at={mailResult.at} note="เมลทดสอบ" />}
               </section>
 
@@ -788,7 +812,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                   <h3 className={H3}>
                     ใช้กับลูกค้า <span className="font-mono text-muted-foreground">{users.length}</span>
                   </h3>
-                  <p className={NOTE}>เปลี่ยนผู้ส่งของลูกค้าแต่ละรายได้ที่หน้าลูกค้า</p>
+                  {can('customers', 'edit') && <p className={NOTE}>เปลี่ยนผู้ส่งของลูกค้าแต่ละรายได้ที่หน้าลูกค้า</p>}
                 </div>
                 {users.length ? (
                   <ul className="flex flex-col">
@@ -851,7 +875,7 @@ function SenderCard({ cfg, active, users, stuck, now, onClick }: { cfg: SmtpConf
 }
 
 /* Write-only: when it was set, by whom and, for Microsoft 365, when it runs out. Never the value. */
-function SecretRow({ cfg, now, label, onChange }: { cfg: SmtpConfig; now: number; label: string; onChange: () => void }) {
+function SecretRow({ cfg, now, label, onChange }: { cfg: SmtpConfig; now: number; label: string; onChange?: () => void }) {
   const exp = cfg.secretExpiresAt;
   const expired = exp !== null && exp < now;
   const soon = exp !== null && !expired && exp - now < SOON;
@@ -869,10 +893,12 @@ function SecretRow({ cfg, now, label, onChange }: { cfg: SmtpConfig; now: number
             </span>
           )}
         </div>
-        <Button variant="outline" size="sm" onClick={onChange}>
-          <KeyRound {...ICON_SM} className="text-muted-foreground" />
-          เปลี่ยน…
-        </Button>
+        {onChange && (
+          <Button variant="outline" size="sm" onClick={onChange}>
+            <KeyRound {...ICON_SM} className="text-muted-foreground" />
+            เปลี่ยน…
+          </Button>
+        )}
       </div>
     </div>
   );

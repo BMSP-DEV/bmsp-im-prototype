@@ -27,6 +27,9 @@ import { buildEditions, byUrgency, dueText, outlineRows, printed, useMinWidth, w
 export function ReportsPage() {
   const store = useStore();
   const { reportPlans, reportIssues, reportCtx, customers, customerOf, toast } = store;
+  /* Edit works one edition: write, skip, rebuild, send. Manage changes the plan behind every edition. */
+  const canWrite = store.can('reports', 'edit');
+  const canPlan = store.can('reports', 'manage');
   const now = useNow(30_000);
   /* The content of a report only moves with the clock by the minute, so it is built against a minute, not a second. */
   const nowMin = Math.floor(now / 60_000) * 60_000;
@@ -106,12 +109,14 @@ export function ReportsPage() {
   if (!sel)
     return (
       <>
-        <Bar waiting={0} onAdd={() => setPlanSheet({ plan: null })} />
+        <Bar waiting={0} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} />
         <EmptyState title="ยังไม่มีแผนรายงานของลูกค้าที่กำลังดู">
-          <Button variant="outline" size="sm" onClick={() => setPlanSheet({ plan: null })}>
-            <Plus {...ICON_SM} />
-            เพิ่มแผนรายงาน
-          </Button>
+          {canPlan && (
+            <Button variant="outline" size="sm" onClick={() => setPlanSheet({ plan: null })}>
+              <Plus {...ICON_SM} />
+              เพิ่มแผนรายงาน
+            </Button>
+          )}
         </EmptyState>
         {planSheet && <PlanSheet plan={planSheet.plan} onClose={() => setPlanSheet(null)} onSaved={() => undefined} />}
       </>
@@ -183,12 +188,13 @@ export function ReportsPage() {
     next: nextWaiting ? () => setSelId(nextWaiting.issue.id) : null,
   };
 
-  const outline = <Outline e={sel} rows={rows} active={active} act={act} canReorder onAdd={addSection(plan, savePlan)} />;
-  const preflight = <Preflight e={sel} now={now} act={sendAct} compact={!wide} brief={phone} />;
+  const onAdd = canPlan ? addSection(plan, savePlan) : null;
+  const outline = <Outline e={sel} rows={rows} active={active} act={act} canReorder canWrite={canWrite} canPlan={canPlan} onAdd={onAdd} />;
+  const preflight = <Preflight e={sel} now={now} act={sendAct} canWrite={canWrite} canPlan={canPlan} compact={!wide} brief={phone} />;
 
   return (
     <>
-      <Bar waiting={waiting.length} onAdd={() => setPlanSheet({ plan: null })} />
+      <Bar waiting={waiting.length} onAdd={canPlan ? () => setPlanSheet({ plan: null }) : null} />
 
       <Strip
         waiting={waiting}
@@ -261,7 +267,7 @@ export function ReportsPage() {
               >
                 {(close) => (
                   <div className="max-h-[60vh] overflow-y-auto">
-                    <Outline e={sel} rows={rows} active={active} act={{ ...act, jump: (id) => { close(); jump(id); } }} canReorder onAdd={addSection(plan, savePlan)} />
+                    <Outline e={sel} rows={rows} active={active} act={{ ...act, jump: (id) => { close(); jump(id); } }} canReorder canWrite={canWrite} canPlan={canPlan} onAdd={onAdd} />
                   </div>
                 )}
               </Popover>
@@ -276,10 +282,12 @@ export function ReportsPage() {
                     </Button>
                   )
                 ) : sel.state === 'review' || sel.issue.failed ? (
+                  canWrite && (
                   <Button size="sm" className="pointer-coarse:min-h-11" onClick={sel.issue.failed ? sendAct.retry : sendAct.send}>
                     <Send {...ICON_SM} />
                     {sel.issue.failed ? 'ส่งอีกครั้ง' : 'ส่งรายงาน'}
                   </Button>
+                  )
                 ) : (
                   <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setLeftTab('checks')}>
                     ดูสิ่งที่ต้องแก้ <span className="font-mono">{sel.checks.filter((c) => c.level === 'block').length}</span>
@@ -313,9 +321,10 @@ export function ReportsPage() {
                         onClose={() => setWriting(null)}
                       />
                     );
-                  if (sel.issue.sent) return null;
+                  if (sel.issue.sent || (!canWrite && !sel.issue.editedBy)) return null;
                   return (
                     <div className="mt-4 flex items-center gap-3 border-t border-[color:var(--line)] pt-3">
+                      {canWrite && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -327,6 +336,7 @@ export function ReportsPage() {
                       >
                         {plan.language === 'en' ? 'Write this section' : 'เขียนส่วนนี้'}
                       </Button>
+                      )}
                       {sel.issue.editedBy && (
                         <span className="text-[11px] leading-4 text-[color:var(--text-3)]">
                           {plan.language === 'en' ? 'Last written by' : 'แก้ล่าสุดโดย'} {sel.issue.editedBy}
@@ -348,7 +358,7 @@ export function ReportsPage() {
         )}
       </div>
 
-      {planSheet && <PlanSheet plan={planSheet.plan} customerId={sel.customer.id} onClose={() => setPlanSheet(null)} onSaved={() => undefined} />}
+      {planSheet && <PlanSheet plan={planSheet.plan} customerId={sel.customer.id} readOnly={!canPlan} onClose={() => setPlanSheet(null)} onSaved={() => undefined} />}
 
       {asking && (
         <Modal
@@ -389,7 +399,7 @@ export function ReportsPage() {
   );
 }
 
-function Bar({ waiting, onAdd }: { waiting: number; onAdd: () => void }) {
+function Bar({ waiting, onAdd }: { waiting: number; onAdd: (() => void) | null }) {
   return (
     <PageBar
       title="รายงาน"
@@ -399,10 +409,12 @@ function Bar({ waiting, onAdd }: { waiting: number; onAdd: () => void }) {
         </span>
       }
     >
-      <Button variant="outline" aria-label="เพิ่มแผนรายงาน" title="เพิ่มแผนรายงาน" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onAdd}>
-        <Plus {...ICON} />
-        <span className="max-sm:hidden">เพิ่มแผน</span>
-      </Button>
+      {onAdd && (
+        <Button variant="outline" aria-label="เพิ่มแผนรายงาน" title="เพิ่มแผนรายงาน" className="max-sm:w-9 max-sm:px-0 pointer-coarse:min-h-11 max-sm:pointer-coarse:w-11" onClick={onAdd}>
+          <Plus {...ICON} />
+          <span className="max-sm:hidden">เพิ่มแผน</span>
+        </Button>
+      )}
     </PageBar>
   );
 }

@@ -53,7 +53,9 @@ const draftOf = (s: LogSource, isNew: boolean): Draft => ({
 
 /* Add one source, or edit one. The same customer with the same host is the same source: the old import made twins. */
 export function SourceSheet({ source, customerId, onClose, onSaved }: { source: LogSource | null; customerId?: string | null; onClose: () => void; onSaved: (id: string) => void }) {
-  const { sources, silenceH, saveSources, toast, me, customerOf } = useStore();
+  const { sources, silenceH, saveSources, toast, me, customerOf, can } = useStore();
+  /* A source's own threshold is a manage right; someone who only edits sees it and keeps it as it was. */
+  const ownThreshold = can('sources', 'manage');
   const inView = useCustomersInView();
   const isNew = !source;
   const [base] = useState(() => source ?? { ...blankSource('', me.name, Date.now()), customerId: customerId ?? (inView.length === 1 ? inView[0].id : '') });
@@ -186,8 +188,11 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
           <Input list="src-products" value={d.product} aria-invalid={!!err('product')} autoComplete="off" onChange={(e) => set({ product: e.target.value })} />
         </Field>
         <ProductList id="src-products" />
-        <Field label="เกณฑ์หยุดส่งของ source นี้ (ชม.)" hint={err('threshold') ? <span className={ERR}>{err('threshold')}</span> : `เว้นว่างเพื่อใช้ค่าเริ่มต้น ตอนนี้ ${silenceH} ชม. · ใส่เองเมื่อส่งเป็นรอบ เช่น วันละครั้งใส่ 26`}>
-          <Input className="max-w-40 font-mono" value={d.threshold} aria-invalid={!!err('threshold')} inputMode="numeric" placeholder={`ค่าเริ่มต้น ${silenceH}`} onChange={(e) => set({ threshold: e.target.value })} />
+        <Field
+          label="เกณฑ์หยุดส่งของ source นี้ (ชม.)"
+          hint={err('threshold') ? <span className={ERR}>{err('threshold')}</span> : ownThreshold ? `เว้นว่างเพื่อใช้ค่าเริ่มต้น ตอนนี้ ${silenceH} ชม. · ใส่เองเมื่อส่งเป็นรอบ เช่น วันละครั้งใส่ 26` : d.threshold ? undefined : `ใช้ค่าเริ่มต้น ตอนนี้ ${silenceH} ชม.`}
+        >
+          <Input className="max-w-40 font-mono" value={d.threshold} disabled={!ownThreshold} aria-invalid={!!err('threshold')} inputMode="numeric" placeholder={`ค่าเริ่มต้น ${silenceH}`} onChange={(e) => set({ threshold: e.target.value })} />
         </Field>
         <div className="flex flex-col gap-2 border-t pt-5">
           <label className="inline-flex items-center gap-3 text-sm pointer-coarse:min-h-11">
