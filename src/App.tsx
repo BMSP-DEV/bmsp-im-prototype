@@ -5,9 +5,16 @@ import { CasePanel } from './case/CasePanel';
 import { hasOpenLayer, isTyping, lettersOff, navigate, replaceRoute, useRoute, useStored } from './lib';
 import { CasesPage } from './pages/Cases';
 import { CustomersPage } from './pages/Customers';
+import { DeliveriesPage } from './pages/Deliveries';
+import { FlowPage } from './pages/Flow';
 import { IocPage } from './pages/Ioc';
 import { OverviewPage } from './pages/Overview';
+import { PolicyPage } from './pages/Policy';
+import { ReportsPage } from './pages/Reports';
+import { SourcesPage } from './pages/Sources';
+import { SendersPage } from './pages/Senders';
 import { TemplatesPage } from './pages/Templates';
+import { ViolationsPage } from './pages/Violations';
 import { WorkPage } from './pages/Work';
 import { CommandPalette } from './palette';
 import { AppSidebar, PageBar } from './shell';
@@ -21,7 +28,7 @@ export function App() {
   const route = useRoute();
   const { role, setPaletteOpen, visible } = useStore();
   const page = route[0] ?? 'work';
-  const socOnly = page === 'customers' || page === 'ioc' || page === 'templates';
+  const socOnly = ['customers', 'ioc', 'templates', 'violations', 'deliveries', 'senders', 'policy', 'flow', 'sources', 'reports'].includes(page);
   /* Wide screens start with the full sidebar; narrower ones start with icons, so a case keeps its two frames. */
   const [sidebarOpen, setSidebarOpen] = useStored<boolean>('sidebar-open', window.innerWidth >= 1600);
 
@@ -41,7 +48,7 @@ export function App() {
   const caseId = page === 'case' || page === 'work' ? route[1] : undefined;
   const caseTitle = caseId ? visible.find((i) => i.id === caseId)?.title : undefined;
   useEffect(() => {
-    const names: Record<string, string> = { work: 'งาน', cases: 'เคส', case: 'เคส', sla: 'SLA และ KPI', customers: 'ลูกค้า', templates: 'Template', ioc: 'IoC' };
+    const names: Record<string, string> = { work: 'งาน', cases: 'เคส', case: 'เคส', sla: 'SLA และ KPI', violations: 'Violations', customers: 'ลูกค้า', templates: 'Template', ioc: 'IoC', deliveries: 'ประวัติการส่ง', senders: 'ผู้ส่งเมล', policy: 'Auto Incident Policy', flow: 'Flow Status', sources: 'Log Source', reports: 'รายงาน' };
     document.title = [caseId && caseTitle ? `${caseId} ${caseTitle}` : null, names[page] ?? 'งาน', 'IM2'].filter(Boolean).join(' · ');
   }, [page, caseId, caseTitle]);
 
@@ -75,6 +82,13 @@ export function App() {
           {page === 'customers' && role === 'soc' && <CustomersPage customerId={route[1]} />}
           {page === 'templates' && role === 'soc' && <TemplatesPage />}
           {page === 'ioc' && role === 'soc' && <IocPage />}
+          {page === 'violations' && role === 'soc' && <ViolationsPage />}
+          {page === 'deliveries' && role === 'soc' && <DeliveriesPage />}
+          {page === 'senders' && role === 'soc' && <SendersPage senderId={route[1]} />}
+          {page === 'policy' && role === 'soc' && <PolicyPage />}
+          {page === 'flow' && role === 'soc' && <FlowPage />}
+          {page === 'sources' && role === 'soc' && <SourcesPage />}
+          {page === 'reports' && role === 'soc' && <ReportsPage />}
         </SidebarInset>
         <CommandPalette />
         <Toast />

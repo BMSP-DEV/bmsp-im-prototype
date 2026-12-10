@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { Customer, Incident, Severity, Status } from './types';
+import type { Customer, Incident, Severity, Status, Violation, ViolationSeverity } from './types';
 
 export const SEVERITY_LABEL: Record<Severity, string> = {
   critical: 'วิกฤต',
@@ -273,6 +273,24 @@ export function useStored<T>(key: string, fallback: T): [T, (next: Updater<T>) =
   return [value, set];
 }
 
+/* A link from another page: Violations opens on the Securonix groups still waiting at one customer, for one Policy if
+   given. Rules and channels only see Securonix, so AlienVault alarms stay out of the count. It sets the page's own
+   filters, so the analyst sees them and can clear them. */
+export function showPendingViolations(e: { preventDefault: () => void }, customerId: string, policy = '') {
+  e.preventDefault();
+  const filters: Record<string, unknown> = { view: 'pending', sev: [], customers: [customerId], sources: ['Securonix'], text: policy, sel: null };
+  for (const [key, value] of Object.entries(filters)) memory.set(`violations:${key}`, value);
+  navigate('/violations');
+}
+
+/* Open Log Source on an unbound resource group, from an alert that waits on it. */
+export function showSourceGroup(e: { preventDefault: () => void }, resourceGroup: string) {
+  e.preventDefault();
+  const place: Record<string, unknown> = { tab: 'todo', text: '', sel: `grp:${resourceGroup}` };
+  for (const [key, value] of Object.entries(place)) memory.set(`sources:${key}`, value);
+  navigate('/sources');
+}
+
 const memory = new Map<string, unknown>();
 
 /* Survives leaving a page, so filters are still there after opening a case and coming back. */
@@ -381,4 +399,51 @@ export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+/* ---------- Violations ---------- */
+
+export const VIOLATION_SEVERITY_ORDER: ViolationSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+export const VIOLATION_SEVERITY_LABEL: Record<ViolationSeverity, string> = { ...SEVERITY_LABEL, info: 'ข้อมูล' };
+
+/* Where a violation stands is derived, never stored twice: a case wins over an ack. */
+export type ViolationState = 'pending' | 'acked' | 'case';
+export const VIOLATION_STATE_LABEL: Record<ViolationState, string> = { pending: 'รอคัดกรอง', acked: 'Ack แล้ว', case: 'เปิดเคสแล้ว' };
+export function violationState(v: Violation): ViolationState {
+  if (v.caseId) return 'case';
+  return v.ack ? 'acked' : 'pending';
+}
+
+/* High or Critical that nobody has acked or turned into a case for 8 hours. */
+export const UNACTIONED_MS = 8 * 3_600_000;
+export function isUnactioned(v: Violation, now: number): boolean {
+  return violationState(v) === 'pending' && (v.severity === 'critical' || v.severity === 'high') && now - v.at > UNACTIONED_MS;
+}
+
+/* Repeats of one detection collapse into one row: same customer, policy, threat, severity and state,
+   each within an hour of the previous one. Groups never split across pages because grouping runs on the whole list. */
+export interface ViolationGroup {
+  key: string;
+  head: Violation;
+  items: Violation[];
+  first: number;
+  last: number;
+}
+export function groupViolations(list: Violation[]): ViolationGroup[] {
+  const sorted = [...list].sort((a, z) => z.at - a.at);
+  const open = new Map<string, ViolationGroup>();
+  const groups: ViolationGroup[] = [];
+  for (const v of sorted) {
+    const sig = [v.customerId, v.source, v.policy, v.threat, v.severity, violationState(v), v.caseId ?? ''].join('|');
+    const g = open.get(sig);
+    if (g && g.first - v.at <= 3_600_000) {
+      g.items.push(v);
+      g.first = v.at;
+      continue;
+    }
+    const next = { key: `${sig}|${v.id}`, head: v, items: [v], first: v.at, last: v.at };
+    open.set(sig, next);
+    groups.push(next);
+  }
+  return groups;
 }

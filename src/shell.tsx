@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Building2, ChevronsUpDown, FileText, Gauge, Inbox, LayoutTemplate, Moon, Search, ShieldAlert, Sun, Table2, Terminal, Users, Workflow, Zap } from 'lucide-react';
+import { Activity, AtSign, Building2, ChevronsUpDown, FileText, Gauge, Inbox, LayoutTemplate, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, Terminal, Users, Workflow, Zap } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import {
@@ -28,12 +28,16 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  SidebarSeparator,
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { fmtTime, navigate, slaOf, useNow } from './lib';
+import { fmtTime, groupViolations, navigate, slaOf, useNow, violationState } from './lib';
 import { APP_VERSION, CUSTOMER_VIEW_ID } from './mock';
+import { flowToHandle } from './flows';
+import { ruleFor } from './policies';
+import { reportsToHandle } from './reports';
+import { sourcesToHandle } from './sources';
+import { needsAction } from './sends';
 import { useStore } from './store';
 import type { Role } from './types';
 import { RiskCells, RiskHead } from './ui';
@@ -117,33 +121,85 @@ function ScopeSwitcher() {
   );
 }
 
-const MAIN = [
-  { to: 'work', label: 'งาน', icon: Inbox, soc: false },
-  { to: 'cases', label: 'เคส', icon: Table2, soc: false },
-  { to: 'sla', label: 'SLA และ KPI', icon: Gauge, soc: false },
-  { to: 'customers', label: 'ลูกค้า', icon: Building2, soc: true },
-  { to: 'templates', label: 'Template', icon: LayoutTemplate, soc: true },
-  { to: 'ioc', label: 'IoC', icon: ShieldAlert, soc: true },
-];
-
-const LATER = [
-  { label: 'Auto Incident Policy', icon: Zap },
-  { label: 'รายงาน', icon: FileText },
-  { label: 'Flow Status', icon: Workflow },
-  { label: 'บัญชีและสิทธิ์', icon: Users },
-  { label: 'Admin Console', icon: Terminal },
+/* Four groups in the order of a shift: work the cases, watch the feeds, deliver to customers, then settings.
+   An item with no page yet stays in its group, dimmed, and says it comes in a later round. */
+type NavItem = { to: string; label: string; icon: typeof Inbox; soc: boolean; ready: boolean };
+const NAV: { label: string; items: NavItem[] }[] = [
+  {
+    label: 'ทำงาน',
+    items: [
+      { to: 'work', label: 'งาน', icon: Inbox, soc: false, ready: true },
+      { to: 'cases', label: 'เคส', icon: Table2, soc: false, ready: true },
+      { to: 'violations', label: 'Violations', icon: Siren, soc: true, ready: true },
+      { to: 'ioc', label: 'IoC', icon: ShieldAlert, soc: true, ready: true },
+    ],
+  },
+  {
+    label: 'เฝ้าระวัง',
+    items: [
+      { to: 'sla', label: 'SLA และ KPI', icon: Gauge, soc: false, ready: true },
+      { to: 'sources', label: 'Log Source', icon: Activity, soc: true, ready: true },
+      { to: 'flow', label: 'Flow Status', icon: Workflow, soc: true, ready: true },
+    ],
+  },
+  {
+    label: 'ส่งถึงลูกค้า',
+    items: [
+      /* Daily first: the send log carries the mail that waits for a check or failed. The sender configs are set once. */
+      { to: 'deliveries', label: 'ประวัติการส่ง', icon: Send, soc: true, ready: true },
+      { to: 'templates', label: 'Template', icon: LayoutTemplate, soc: true, ready: true },
+      { to: 'reports', label: 'รายงาน', icon: FileText, soc: true, ready: true },
+      { to: 'senders', label: 'ผู้ส่งเมล', icon: AtSign, soc: true, ready: true },
+    ],
+  },
+  {
+    label: 'ตั้งค่า',
+    items: [
+      { to: 'customers', label: 'ลูกค้า', icon: Building2, soc: true, ready: true },
+      { to: 'policy', label: 'Auto Incident Policy', icon: Zap, soc: true, ready: true },
+      { to: 'accounts', label: 'บัญชีและสิทธิ์', icon: Users, soc: true, ready: false },
+      { to: 'admin', label: 'Admin Console', icon: Terminal, soc: true, ready: false },
+    ],
+  },
 ];
 
 /* Active is the one filled item, as in the reference; counts sit at the right edge. */
 const ACTIVE = 'data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:hover:bg-sidebar-primary data-[active=true]:hover:text-sidebar-primary-foreground';
 
 function NavMain({ page }: { page: string }) {
-  const { role, visible, customerOf, customers, iocs, setPaletteOpen } = useStore();
+  const { role, visible, customerOf, customers, iocs, violations, sends, smtps, policies, policySeen, channels, flowItems, sources, unmappedGroups, silenceH, reportIssues, setPaletteOpen, toast } = useStore();
   const { setOpenMobile } = useSidebar();
   const now = useNow(5000);
   const open = visible.filter((i) => i.status !== 'closed');
   const breached = open.filter((i) => slaOf(i, customerOf(i.customerId), now).level === 'bad').length;
-  const counts: Record<string, number | undefined> = { cases: open.length, customers: customers.length, ioc: iocs.length };
+  /* The same unit as the Violations tabs: a group of repeats is one decision. */
+  const pendingViolations = groupViolations(violations.filter((v) => violationState(v) === 'pending')).length;
+  /* Mail that is held for a check, failed, or has an unknown outcome, and nothing newer has taken over. */
+  const mailToHandle = sends.filter(needsAction).length;
+  const flowWaiting = flowToHandle(channels, flowItems, now);
+  const sourcesWaiting = sourcesToHandle(sources, unmappedGroups, silenceH, now);
+  const reportsWaiting = reportsToHandle(reportIssues, now);
+  const unsetPolicies = policySeen.filter((x) => !ruleFor(policies, x.customerId, x.policy)).length;
+  const counts: Record<string, number | undefined> = {
+    cases: open.length,
+    violations: pendingViolations,
+    deliveries: mailToHandle,
+    customers: customers.length,
+    ioc: iocs.length,
+    senders: smtps.length,
+    flow: flowWaiting,
+    sources: sourcesWaiting,
+    reports: reportsWaiting,
+    policy: policies.length,
+  };
+  const tooltips: Record<string, string> = {
+    violations: `รอคัดกรอง ${pendingViolations} กลุ่ม`,
+    deliveries: `ต้องจัดการ ${mailToHandle} เมล`,
+    flow: `ต้องจัดการ ${flowWaiting} รายการ`,
+    sources: `ต้องจัดการ ${sourcesWaiting} รายการ`,
+    reports: `ต้องจัดการ ${reportsWaiting} ฉบับ`,
+    policy: `${policies.length} กฎ · ยังไม่ได้ตั้ง ${unsetPolicies} ชื่อ`,
+  };
 
   return (
     <>
@@ -158,57 +214,53 @@ function NavMain({ page }: { page: string }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup className="pt-0">
-        <SidebarGroupContent>
-          <SidebarMenu>
-            {MAIN.filter((item) => role === 'soc' || !item.soc).map((item) => {
-              const active = page === item.to;
-              const count = counts[item.to];
-              return (
-                <SidebarMenuItem key={item.to}>
-                  <SidebarMenuButton asChild isActive={active} tooltip={item.to === 'work' && breached ? `${item.label} · เกิน SLA ${breached}` : item.label} className={ACTIVE}>
-                    <a href={`#/${item.to}`} aria-current={active ? 'page' : undefined} onClick={() => setOpenMobile(false)}>
-                      <item.icon />
-                      <span>{item.label}</span>
-                    </a>
-                  </SidebarMenuButton>
-                  {item.to === 'work' && breached > 0 && (
-                    <>
-                      <SidebarMenuBadge className="rounded-full bg-[var(--sev-critical-fill)] px-1.5 font-mono text-white peer-data-[active=true]/menu-button:text-white peer-hover/menu-button:text-white" title={`เกิน SLA ${breached} เคส`}>
-                        {breached}
-                      </SidebarMenuBadge>
-                      <span className="pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full bg-[var(--sev-critical-fill)] ring-2 ring-sidebar group-data-[collapsible=icon]:block" aria-hidden="true" />
-                    </>
-                  )}
-                  {count !== undefined && <SidebarMenuBadge className="font-mono font-normal text-muted-foreground peer-data-[active=true]/menu-button:text-sidebar-primary-foreground">{count}</SidebarMenuBadge>}
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
+      {NAV.map((group) => {
+        const items = group.items.filter((item) => role === 'soc' || !item.soc);
+        if (!items.length) return null;
+        return (
+          <SidebarGroup key={group.label} className="pt-0">
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {items.map((item) => {
+                  const active = page === item.to;
+                  const count = counts[item.to];
+                  if (!item.ready) {
+                    return (
+                      <SidebarMenuItem key={item.to}>
+                        <SidebarMenuButton tooltip={`${item.label} · รอบถัดไป`} className="text-sidebar-foreground/70" onClick={() => toast(`${item.label} อยู่ในรอบถัดไป`)}>
+                          <item.icon />
+                          <span>{item.label}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  }
+                  return (
+                    <SidebarMenuItem key={item.to}>
+                      <SidebarMenuButton asChild isActive={active} tooltip={item.to === 'work' && breached ? `${item.label} · เกิน SLA ${breached}` : tooltips[item.to] ? `${item.label} · ${tooltips[item.to]}` : item.label} className={ACTIVE}>
+                        <a href={`#/${item.to}`} aria-current={active ? 'page' : undefined} onClick={() => setOpenMobile(false)}>
+                          <item.icon />
+                          <span>{item.label}</span>
+                        </a>
+                      </SidebarMenuButton>
+                      {item.to === 'work' && breached > 0 && (
+                        <>
+                          <SidebarMenuBadge className="rounded-full bg-[var(--sev-critical-fill)] px-1.5 font-mono text-white peer-data-[active=true]/menu-button:text-white peer-hover/menu-button:text-white" title={`เกิน SLA ${breached} เคส`}>
+                            {breached}
+                          </SidebarMenuBadge>
+                          <span className="pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full bg-[var(--sev-critical-fill)] ring-2 ring-sidebar group-data-[collapsible=icon]:block" aria-hidden="true" />
+                        </>
+                      )}
+                      {count !== undefined && <SidebarMenuBadge className="font-mono font-normal text-muted-foreground peer-data-[active=true]/menu-button:text-sidebar-primary-foreground">{count}</SidebarMenuBadge>}
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        );
+      })}
     </>
-  );
-}
-
-function NavLater() {
-  const { toast } = useStore();
-  return (
-    <SidebarGroup>
-      <SidebarGroupLabel>รอบถัดไป</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {LATER.map((item) => (
-            <SidebarMenuItem key={item.label}>
-              <SidebarMenuButton tooltip={`${item.label} · รอบถัดไป`} className="text-sidebar-foreground/70" onClick={() => toast(`${item.label} อยู่ในรอบถัดไป`)}>
-                <item.icon />
-                <span>{item.label}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
   );
 }
 
@@ -259,7 +311,6 @@ function NavUser() {
 }
 
 export function AppSidebar({ page }: { page: string }) {
-  const { role } = useStore();
   return (
     <Sidebar collapsible="icon" aria-label="เมนูหลัก">
       {/* Same height as every page's top bar, so the two hairlines meet. */}
@@ -268,12 +319,6 @@ export function AppSidebar({ page }: { page: string }) {
       </SidebarHeader>
       <SidebarContent>
         <NavMain page={page} />
-        {role === 'soc' && (
-          <>
-            <SidebarSeparator className="mx-0" />
-            <NavLater />
-          </>
-        )}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
         <NavUser />

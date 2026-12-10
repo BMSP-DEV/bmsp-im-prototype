@@ -7,7 +7,10 @@ import {
   Download,
   FileLock2,
   FileText,
+  Hourglass,
   Loader2,
+  MailQuestion,
+  MailX,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -42,14 +45,16 @@ import {
   useWidth,
   withStatus,
 } from '../lib';
-import { CUSTOMER_VIEW_ID, ENCRYPTION_RULES, SOC_MAILBOX, SOPS } from '../mock';
+import { CUSTOMER_VIEW_ID, ENCRYPTION_RULES, SOPS } from '../mock';
+import { MailPreview } from '../mail';
+import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
 import { fill, ReportTable, resolveTemplate, type Resolved } from '../templates';
 import { useStore } from '../store';
 import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Words, type Tone } from '../ui';
 import { EventWave, HeroAmbient, SlaDial } from '../viz';
-import type { Attachment, Customer, FieldItem, Incident, IocType, Status } from '../types';
+import type { Attachment, Customer, FieldItem, Incident, IocType, SendAttempt, SendCause, SendState, Status } from '../types';
 import { cn } from '@/components/lib/utils';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -74,7 +79,7 @@ const TAB_STRIP =
   'overflow-x-auto overflow-y-hidden border-b-0 bg-[linear-gradient(var(--line),var(--line))] bg-[length:100%_1px] bg-bottom bg-no-repeat px-4 pb-px [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-[43px]';
 
 type Tab = 'overview' | 'data' | 'timeline' | 'chat' | 'people' | 'log';
-type SheetState = null | { kind: 'send' } | { kind: 'close' } | { kind: 'isolate'; preset: string[] };
+type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] };
 
 export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
   const { incidents, role, customerOf } = useStore();
@@ -93,7 +98,7 @@ export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
 }
 
 function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; mode: 'pane' | 'page' }) {
-  const { role, me, updateIncident, addIocs, iocs, toast, flash } = useStore();
+  const { role, me, updateIncident, addIocs, iocs, toast, flash, sendsOf } = useStore();
   const now = useNow(1000);
   const [storedTab, setTab] = useMemory<Tab>('case:tab-v3', 'overview');
   const [storedSide, setSideTab] = useMemory<Tab>('case:side-tab', 'timeline');
@@ -106,6 +111,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const isSoc = role === 'soc';
+  /* The mail to this customer that still asks someone to act. SOC only: the customer never sees the send log. */
+  const mail = isSoc ? sendsOf(inc.id).find(needsAction) : undefined;
   const closed = inc.status === 'closed';
   const preSend = inc.status === 'new' || inc.status === 'investigating';
   const department = customer.departments.find((d) => d.id === inc.departmentId);
@@ -164,10 +171,10 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
     }, 900);
   };
 
-  const generatePdf = () => {
+  const generatePdf = (log = 'สร้าง PDF และเข้ารหัสด้วยมือ') => {
     setPdfBusy(true);
     window.setTimeout(() => {
-      updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), 'สร้าง PDF และเข้ารหัสด้วยมือ');
+      updateIncident(inc.id, (x) => ({ ...x, pdf: 'ready' }), log);
       setPdfBusy(false);
       toast('สร้าง PDF และเข้ารหัสแล้ว');
     }, 700);
@@ -214,12 +221,14 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
     notify(closed ? `Re-Open แล้ว สถานะ ${label}` : pausing ? 'หยุดนับ SLA ระหว่างรอลูกค้าตอบ' : resuming ? `สถานะ ${label} นับ SLA ต่อ` : `สถานะ ${label}`);
   };
 
+  /* A mail the system already prepared is the send: checking it replaces writing a new one. */
+  const openSend = () => setSheet(mail?.state === 'held' ? { kind: 'review', id: mail.id } : { kind: 'send' });
   const primary = closed
     ? { label: 'Re-Open', icon: RotateCcw, run: () => goTo('investigating') }
     : !inc.assignee
       ? { label: 'รับงาน', icon: UserCheck, run: assignMe }
       : preSend
-        ? { label: 'ส่งให้ลูกค้า', icon: Send, run: () => setSheet({ kind: 'send' }) }
+        ? { label: mail?.state === 'held' ? 'ตรวจและส่ง' : 'ส่งให้ลูกค้า', icon: Send, run: openSend }
         : { label: 'ปิดเคส', icon: Check, run: () => setSheet({ kind: 'close' }) };
 
   const panel = (t: Tab) => {
@@ -251,8 +260,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
     toast(`ส่งออก ${inc.id} ครบ ${count} field`);
   };
 
-  const shortcuts = useRef({ assign: assignMe, send: () => setSheet({ kind: 'send' }), canAssign: false, canSend: false });
-  shortcuts.current = { assign: assignMe, send: () => setSheet({ kind: 'send' }), canAssign: isSoc && !inc.assignee && !closed, canSend: isSoc && !!inc.assignee && preSend };
+  const shortcuts = useRef({ assign: assignMe, send: openSend, canAssign: false, canSend: false });
+  shortcuts.current = { assign: assignMe, send: openSend, canAssign: isSoc && !inc.assignee && !closed, canSend: isSoc && !!inc.assignee && preSend };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -273,8 +282,9 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             <SevTag severity={inc.severity} />
             <StatusTag status={inc.status} extra={closed ? undefined : fmtAge(now - inc.detectedAt)} />
             {/* The PDF flow failing blocks sending, so it shows where the analyst already looks, with its fix. */}
-            {isSoc && inc.pdf !== 'ready' && (
-              <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={generatePdf} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
+            {/* When a mail already failed on the PDF, the mail banner below says it once, with the same fix. */}
+            {isSoc && inc.pdf !== 'ready' && mail?.cause !== 'pdf-failed' && (
+              <Button variant="secondary" size="xs" className="h-6 gap-1.5 bg-bad-wash px-2 text-bad hover:bg-bad-wash hover:underline" onClick={() => generatePdf()} disabled={pdfBusy} aria-busy={pdfBusy} title={`Flow สร้าง PDF ไม่สำเร็จ ยังไม่ได้ผูก Template ของ ${inc.logSource}`}>
                 {pdfBusy ? <Loader2 size={12} strokeWidth={2} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
                 {pdfBusy ? 'กำลังสร้าง PDF' : 'PDF ล้มเหลว · สร้างใหม่'}
               </Button>
@@ -302,7 +312,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               {isSoc && (
-                <DropdownMenuItem onSelect={generatePdf}>
+                <DropdownMenuItem onSelect={() => generatePdf()}>
                   <FileLock2 className="text-muted-foreground" />
                   สร้าง PDF และเข้ารหัส
                 </DropdownMenuItem>
@@ -346,11 +356,12 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       </div>
 
       <StatusFlow status={inc.status} onPick={goTo} readOnly={!isSoc} />
+      {mail && <MailBanner attempt={mail} inc={inc} customer={customer} now={now} pdfBusy={pdfBusy} onMakePdf={() => generatePdf('สร้าง PDF ใหม่')} onReview={() => setSheet({ kind: 'review', id: mail.id })} />}
 
       {mode === 'page' && <h2 className="visually-hidden">รายละเอียดเคส</h2>}
       <div className="case-grid">
         <SummaryCard inc={inc} customer={customer} now={now} onApplySop={applySop} />
-        <SlaCard inc={inc} customer={customer} now={now} canAct={isSoc} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
+        <SlaCard inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={isSoc} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
 
 
         <Card variant="pane" role="region" aria-label="รายละเอียดเคส" className="case-tabs gap-0 py-0">
@@ -371,6 +382,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       </div>
 
       {sheet?.kind === 'send' && <SendSheet inc={inc} customer={customer} onClose={closeSheet} />}
+      {sheet?.kind === 'review' && <HeldMailSheet id={sheet.id} inc={inc} customer={customer} now={now} onClose={closeSheet} />}
       {sheet?.kind === 'close' && (
         <ResolveModal
           inc={inc}
@@ -554,7 +566,10 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
   );
 }
 
-function SlaCard({ inc, customer, now, canAct, onWait, onResume }: { inc: Incident; customer: Customer; now: number; canAct: boolean; onWait: () => void; onResume: () => void }) {
+/* The send stamp says why nothing has gone yet, in the same words as the send log. */
+const STAMP_TONE: Partial<Record<SendState, string>> = { held: 'text-warn', failed: 'text-bad', unknown: 'text-warn' };
+
+function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { inc: Incident; customer: Customer; now: number; mailState?: SendState; canAct: boolean; onWait: () => void; onResume: () => void }) {
   const t = customer.sla[inc.severity];
   const mttd = segmentOf(inc.detectedAt, inc.sentAt, t.mttd * 60000, now, inc.mttdPausedMs);
   const mttr = segmentOf(inc.sentAt, inc.closedAt, t.mttr * 60000, now, inc.pausedMs, inc.pausedAt);
@@ -591,7 +606,7 @@ function SlaCard({ inc, customer, now, canAct, onWait, onResume }: { inc: Incide
         </div>
         <div>
           <dt>ส่งเมล</dt>
-          <dd className="mono">{stamp(inc.sentAt, 'ยังไม่ส่ง')}</dd>
+          <dd className={cn('mono', !inc.sentAt && mailState && STAMP_TONE[mailState])}>{stamp(inc.sentAt, mailState ? SEND_STATE_LABEL[mailState] : 'ยังไม่ส่ง')}</dd>
         </div>
         <div>
           <dt>ปิดเคส</dt>
@@ -1074,8 +1089,39 @@ function Conversation({ inc }: { inc: Incident }) {
 
 /* ---------- Send: PDF, encrypted per customer, to several departments ---------- */
 
+
+/* A failed send reads on a red wash, like the PDF badge; the default destructive alert is red text on the card. */
+const BAD_ALERT = 'border-transparent bg-bad-wash text-foreground [&>svg]:text-bad *:data-[slot=alert-description]:text-ink-2';
+
+/* Why a mail did not go (or would not), the server's own words, and where to fix it. */
+function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: SendCause; detail?: string; lead: string; tone: 'bad' | 'warn'; smtpId: string; customerId: string }) {
+  const fix = cause === 'smtp-auth' ? { href: `#/senders/${smtpId}`, label: 'เปิดหน้าผู้ส่งเมล' } : cause === 'no-recipient' ? { href: `#/customers/${customerId}`, label: 'เปิดหน้าลูกค้า' } : null;
+  return (
+    <Alert variant={tone === 'warn' ? 'warning' : 'default'} className={tone === 'bad' ? BAD_ALERT : undefined}>
+      <AlertTriangle />
+      <AlertTitle>
+        {lead} {SEND_CAUSE_LABEL[cause]}
+      </AlertTitle>
+      <AlertDescription>
+        {detail && <span className="font-mono text-xs leading-[18px] [overflow-wrap:anywhere]">{detail}</span>}
+        <span>
+          {SEND_CAUSE_FIX[cause]}
+          {fix && (
+            <>
+              {' '}
+              <Button variant="link" size="inline" asChild>
+                <a href={fix.href}>{fix.label}</a>
+              </Button>
+            </>
+          )}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { me, updateIncident, toast, templates, rules, customers } = useStore();
+  const { updateIncident, toast, templates, rules, customers, smtps, sendCase } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
   const autoReport = resolveTemplate('report', customer, inc.logSource, templates, rules, customers);
   const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
@@ -1085,42 +1131,50 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
   const mail = templates.find((t) => t.id === mailId) ?? autoMail.template;
   const [pdfReady, setPdfReady] = useState(inc.pdf === 'ready');
   const [sending, setSending] = useState(false);
+  /* The last try from this sheet, when it did not go. The sheet stays open on it so nothing is lost. */
+  const [failed, setFailed] = useState<SendAttempt | null>(null);
+  const failedRef = useRef<HTMLDivElement>(null);
   const manual = useRef(false);
   const rule = ENCRYPTION_RULES.find((r) => r.id === customer.encryption.rule);
+  const smtp = smtpOf(customer, smtps);
+  const senderDown = smtpProblem(smtp);
   /* The mail's wording for this one send. Null means exactly what the template says. */
   const [custom, setCustom] = useState<{ subject: string; opening: string; closing: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const written = { subject: fill(mail.subject, inc, customer), opening: fill(mail.opening, inc, customer), closing: fill(mail.closing, inc, customer) };
   const text = custom ?? written;
   const edited = custom !== null && (custom.subject !== written.subject || custom.opening !== written.opening || custom.closing !== written.closing);
-  const to = customer.departments.filter((d) => picked.includes(d.id)).flatMap((d) => d.contacts);
+  const chosen = customer.departments.filter((d) => picked.includes(d.id));
+  const lines = LINES.map((line) => ({ line, contacts: chosen.filter((d) => d.line === line).flatMap((d) => d.contacts) }));
+  const hasTo = lines[0].contacts.length > 0;
   const write = (patch: Partial<typeof written>) => setCustom({ ...text, ...patch });
   const backToTemplate = () => {
     setCustom(null);
     setEditing(false);
   };
 
+  useEffect(() => {
+    if (failed) failedRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [failed]);
+
   const send = () => {
     setSending(true);
+    setFailed(null);
     window.setTimeout(() => {
-      const recipients = customer.departments.filter((d) => picked.includes(d.id)).map((d) => d.name);
-      const at = Date.now();
-      updateIncident(
-        inc.id,
-        (x) => ({
-          ...x,
-          pdf: 'ready',
-          status: x.status === 'new' || x.status === 'investigating' ? 'sent' : x.status,
-          sentAt: x.sentAt ?? at,
-          deliveries: [
-            ...x.deliveries,
-            { at, by: me.name, recipients, file: `${x.id}.pdf`, encrypted: customer.encryption.enabled, manual: manual.current, reportTemplateId: report.id, emailTemplateId: mail.id, mailEdit: edited ? text : undefined },
-          ],
-        }),
-        `ส่ง PDF ถึง ${recipients.join(', ')} · รายงาน ${report.name} · เมล ${mail.name}${edited ? ' แก้ข้อความเฉพาะครั้งนี้' : ''}`,
-      );
-      toast(`ส่งเคสถึง ${recipients.length} หน่วยงานแล้ว`);
-      onClose();
+      const attempt = sendCase({
+        incidentId: inc.id,
+        departmentIds: picked,
+        emailTemplateId: mail.id,
+        reportTemplateId: report.id,
+        subject: text.subject,
+        mailEdit: edited ? text : undefined,
+        pdfByHand: manual.current,
+      });
+      setSending(false);
+      if (attempt.state === 'sent') {
+        toast(`ส่งเคสถึง ${picked.length} หน่วยงานแล้ว`);
+        onClose();
+      } else setFailed(attempt);
     }, 600);
   };
 
@@ -1132,17 +1186,28 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
       dirty={edited}
       footer={
         <>
-          <Button size="lg" disabled={!picked.length || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
+          <Button size="lg" disabled={!hasTo || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
             {sending ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
             ส่งถึง {picked.length} หน่วยงาน
           </Button>
           <Button variant="outline" size="lg" onClick={onClose}>
             ยกเลิก
           </Button>
+          {/* A mail needs someone on its ถึง line; say so beside the button that will not press. */}
+          {!hasTo && <span className={cn(SUB, 'min-w-0 flex-1 self-center')}>เลือกหน่วยงานในบรรทัดถึงอย่างน้อยหนึ่งหน่วยงาน</span>}
         </>
       }
     >
       <TenantStrip customer={customer} />
+      {(failed?.cause || senderDown) && (
+        <div ref={failedRef} className="flex flex-col">
+          {failed?.cause ? (
+            <CauseAlert cause={failed.cause} detail={failed.detail} lead="ส่งไม่สำเร็จ ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
+          ) : (
+            <CauseAlert cause="smtp-auth" detail={`${smtp.name}: ${senderDown}`} lead="ส่งตอนนี้จะไม่สำเร็จ ·" tone="warn" smtpId={smtp.id} customerId={customer.id} />
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-4">
         <Field label="หน่วยงานที่รับ">
           <Choices>
@@ -1153,7 +1218,10 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
                 onToggle={() => setPicked((list) => (list.includes(d.id) ? list.filter((v) => v !== d.id) : [...list, d.id]))}
                 title={
                   <>
-                    {d.name} <span className={SUB}>{d.type}</span>
+                    {d.name}{' '}
+                    <span className={SUB}>
+                      {d.type} · {LINE_LABEL[d.line]}
+                    </span>
                   </>
                 }
                 detail={<span className="block truncate">{d.contacts.map((c) => c.email).join(', ')}</span>}
@@ -1214,7 +1282,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
           )}
         </Field>
 
-        {/* The mail as the customer will receive it: sender, recipients, subject, body, attachment.
+        {/* The mail as the customer will receive it: sender, the three recipient lines, subject, body, attachment.
             The button on its top right opens the wording for this one send; the template stays as it is. */}
         <FieldRoot aria-labelledby={`mail-${inc.id}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1237,25 +1305,29 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
               <div>
                 <dt>จาก</dt>
                 <dd>
-                  {SOC_MAILBOX.name} <span className="muted">{SOC_MAILBOX.email}</span>
+                  {smtp.fromName} <span className="muted">{smtp.mode === 'behalf' ? `${smtp.from} ในนามของ ${smtp.behalfOf}` : smtp.from}</span>
                 </dd>
               </div>
-              <div>
-                <dt>ถึง</dt>
-                <dd>
-                  {to.length ? (
-                    <span className="mailmsg-to">
-                      {to.map((c) => (
-                        <span key={c.email} className="mailmsg-addr" title={c.name}>
-                          {c.email}
+              {lines
+                .filter((l) => l.line === 'to' || l.contacts.length)
+                .map((l) => (
+                  <div key={l.line}>
+                    <dt>{LINE_LABEL[l.line]}</dt>
+                    <dd>
+                      {l.contacts.length ? (
+                        <span className="mailmsg-to">
+                          {l.contacts.map((c) => (
+                            <span key={c.email} className="mailmsg-addr" title={c.name}>
+                              {c.email}
+                            </span>
+                          ))}
                         </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-bad">ยังไม่ได้เลือกหน่วยงานที่รับ</span>
-                  )}
-                </dd>
-              </div>
+                      ) : (
+                        <span className="text-bad">ไม่มีผู้รับในบรรทัดถึง</span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
               <div>
                 <dt>เรื่อง</dt>
                 <dd>{editing ? <Input aria-label="หัวเรื่องเมล" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
@@ -1278,6 +1350,241 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
           </article>
         </FieldRoot>
       </div>
+    </Sheet>
+  );
+}
+
+/* ---------- Mail that needs action: held for review, failed, or never confirmed ---------- */
+
+const MAIL_TONE: Record<'held' | 'failed' | 'unknown', { wash: string; icon: string; Icon: typeof MailX }> = {
+  held: { wash: 'bg-warn-wash', icon: 'text-warn', Icon: Hourglass },
+  failed: { wash: 'bg-bad-wash', icon: 'text-bad', Icon: MailX },
+  unknown: { wash: 'bg-warn-wash', icon: 'text-warn', Icon: MailQuestion },
+};
+
+/* One strip under the status steps for the case's open mail. It holds the fix for its own cause, so the PDF badge
+   and the send stamp never repeat it as separate alerts. */
+function MailBanner({ attempt, inc, customer, now, pdfBusy, onMakePdf, onReview }: { attempt: SendAttempt; inc: Incident; customer: Customer; now: number; pdfBusy: boolean; onMakePdf: () => void; onReview: () => void }) {
+  const { smtps, retrySend, confirmDelivered, toast } = useStore();
+  const [ask, setAsk] = useState<null | 'confirm' | 'resend'>(null);
+  const [note, setNote] = useState('');
+  const state = attempt.state as 'held' | 'failed' | 'unknown';
+  const tone = MAIL_TONE[state];
+  const sender = smtpOf(customer, smtps);
+  const when = fmtDetected(attempt.at, now);
+  const cause = attempt.cause;
+  /* Whether what broke this mail is still broken; sending again before it is fixed fails the same way. */
+  const blocked =
+    state === 'failed' &&
+    (cause === 'smtp-auth'
+      ? smtpProblem(sender) !== null
+      : cause === 'pdf-failed'
+        ? inc.pdf !== 'ready'
+        : cause === 'no-recipient'
+          ? !recipientsFor(customer, attempt.recipients.map((r) => r.departmentId)).some((r) => r.line === 'to' && r.emails.length)
+          : false);
+  const fixed: Partial<Record<SendCause, string>> = {
+    'smtp-auth': `ผู้ส่งเมล ${sender.name} ใช้ได้แล้ว ส่งใหม่ได้`,
+    'pdf-failed': 'สร้าง PDF ใหม่แล้ว ส่งใหม่ได้',
+    'no-recipient': 'มีผู้รับในบรรทัดถึงแล้ว ส่งใหม่ได้',
+  };
+
+  const retry = () => {
+    setAsk(null);
+    const next = retrySend(attempt.id);
+    if (next.state === 'sent') toast(`ส่งเมลใหม่ถึง ${next.recipients.length} หน่วยงานแล้ว`);
+  };
+
+  const title = state === 'held' ? 'เมลแจ้งลูกค้ารอตรวจก่อนส่ง' : state === 'failed' ? `ส่งเมลไม่สำเร็จ · ${cause ? SEND_CAUSE_LABEL[cause] : ''}` : 'ไม่รู้ว่าลูกค้าได้รับหรือไม่';
+
+  return (
+    <section role="status" aria-label="เมลแจ้งลูกค้า" className={cn('mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2.5', tone.wash)}>
+      <tone.Icon {...ICON} className={cn('mt-0.5 flex-none self-start', tone.icon)} aria-hidden="true" />
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col text-[13px] leading-5">
+        <p className="text-sm font-medium">{title}</p>
+        {state === 'held' ? (
+          <p className="text-ink-2">
+            ระบบเตรียมไว้เมื่อ <span className="font-mono">{when}</span> · รอมา {fmtAge(now - attempt.at)} ระหว่างนี้ MTTD ยังนับต่อ
+          </p>
+        ) : (
+          <>
+            {attempt.detail && (
+              <p className="truncate font-mono text-xs leading-[18px] text-ink-2" title={attempt.detail}>
+                {attempt.detail}
+              </p>
+            )}
+            <p className="text-ink-2">
+              {attempt.retryOf ? 'ส่งใหม่' : 'ส่ง'}เมื่อ <span className="font-mono">{when}</span> · {state === 'failed' && cause && !blocked ? fixed[cause] : cause ? SEND_CAUSE_FIX[cause] : ''}
+            </p>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {state === 'held' && (
+          <Button variant="outline" size="sm" onClick={onReview}>
+            ดูและส่ง
+          </Button>
+        )}
+        {state === 'failed' && blocked && cause === 'smtp-auth' && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={`#/senders/${sender.id}`}>แก้ผู้ส่งเมล</a>
+          </Button>
+        )}
+        {state === 'failed' && blocked && cause === 'no-recipient' && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={`#/customers/${customer.id}`}>แก้ผู้รับ</a>
+          </Button>
+        )}
+        {state === 'failed' && blocked && cause === 'pdf-failed' && (
+          <Button variant="outline" size="sm" onClick={onMakePdf} disabled={pdfBusy} aria-busy={pdfBusy}>
+            {pdfBusy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <FileLock2 {...ICON_SM} className="text-muted-foreground" />}
+            {pdfBusy ? 'กำลังสร้าง PDF' : 'สร้าง PDF ใหม่'}
+          </Button>
+        )}
+        {state === 'unknown' && (
+          <Button variant="outline" size="sm" onClick={() => setAsk('confirm')}>
+            ยืนยันว่าได้รับ
+          </Button>
+        )}
+        {state !== 'held' && (
+          <Button variant="outline" size="sm" disabled={blocked} title={blocked ? 'แก้สาเหตุก่อน ส่งตอนนี้จะไม่สำเร็จแบบเดิม' : undefined} onClick={state === 'unknown' ? () => setAsk('resend') : retry}>
+            <RefreshCw {...ICON_SM} className="text-muted-foreground" />
+            ส่งใหม่
+          </Button>
+        )}
+        <Button variant="link" size="inline" asChild>
+          <a href="#/deliveries">ดูในประวัติการส่ง</a>
+        </Button>
+      </div>
+
+      {ask === 'confirm' && (
+        <Modal
+          title="ยืนยันว่าลูกค้าได้รับเมล"
+          subtitle={`${attempt.id} ส่งเมื่อ ${when} เคสจะเป็นส่งลูกค้าแล้ว และ MTTD หยุดที่เวลาส่ง`}
+          onClose={() => setAsk(null)}
+          dirty={Boolean(note.trim())}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAsk(null)}>
+                ยกเลิก
+              </Button>
+              <Button
+                onClick={() => {
+                  const undo = confirmDelivered(attempt.id, note.trim());
+                  setAsk(null);
+                  toast('บันทึกว่าลูกค้าได้รับเมลแล้ว', undo);
+                }}
+              >
+                ยืนยันว่าได้รับ
+              </Button>
+            </>
+          }
+        >
+          <TenantStrip customer={customer} />
+          <Field label="ยืนยันจากอะไร" hint="ไม่บังคับ เช่น โทรถามผู้รับ หรือผู้รับตอบเมลมาแล้ว">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
+          </Field>
+        </Modal>
+      )}
+      {ask === 'resend' && (
+        <Modal
+          title="ส่งเมลนี้อีกครั้ง"
+          subtitle="ยังไม่รู้ว่าลูกค้าได้รับฉบับแรกหรือไม่ ถ้าได้รับแล้ว ลูกค้าจะได้เมลเดียวกันสองฉบับ"
+          onClose={() => setAsk(null)}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAsk(null)}>
+                ยกเลิก
+              </Button>
+              <Button onClick={retry}>
+                <Send {...ICON} />
+                ส่งอีกครั้ง
+              </Button>
+            </>
+          }
+        >
+          <TenantStrip customer={customer} />
+          <p className="text-ink-2">ถามผู้รับก่อนว่าได้รับหรือไม่ ถ้าได้รับแล้วให้กดยืนยันว่าได้รับแทน</p>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/* A mail the Auto Incident Policy prepared, shown as it will go out with today's groups and sender.
+   Sending can still fail (a broken sender, say); the sheet then stays open on the cause. */
+function HeldMailSheet({ id, inc, customer, now, onClose }: { id: string; inc: Incident; customer: Customer; now: number; onClose: () => void }) {
+  const { sendsOf, smtps, approveSend, rejectSend, toast } = useStore();
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState('');
+  const [failed, setFailed] = useState<SendAttempt | null>(null);
+  const attempt = sendsOf(inc.id).find((s) => s.id === id);
+  if (!attempt) return null;
+  const sender = smtpOf(customer, smtps);
+  const live: SendAttempt = failed ?? { ...attempt, recipients: recipientsFor(customer, attempt.recipients.map((r) => r.departmentId)), smtpId: sender.id };
+  const predicted = attempt.state === 'held' ? judge(inc, live.recipients, sender, now) : null;
+
+  const approve = () => {
+    const next = approveSend(id);
+    if (next.state === 'sent') {
+      toast(`ส่งเมลถึง ${next.recipients.length} หน่วยงานแล้ว`);
+      onClose();
+    } else setFailed(next);
+  };
+  const reject = () => {
+    const undo = rejectSend(id, note.trim());
+    toast('ไม่ส่งเมลนี้แล้ว เคสยังต้องส่งให้ลูกค้าเอง', undo);
+    onClose();
+  };
+
+  return (
+    <Sheet
+      title="ตรวจเมลก่อนส่ง"
+      width={600}
+      onClose={onClose}
+      dirty={rejecting && Boolean(note.trim())}
+      footer={
+        failed || attempt.state !== 'held' ? (
+          <Button variant="outline" size="lg" onClick={onClose}>
+            ปิด
+          </Button>
+        ) : rejecting ? (
+          <>
+            <Button size="lg" onClick={reject}>
+              ไม่ส่งเมลนี้
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setRejecting(false)}>
+              กลับ
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="lg" onClick={approve}>
+              <Send {...ICON} />
+              ส่ง
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setRejecting(true)}>
+              ไม่ส่ง
+            </Button>
+          </>
+        )
+      }
+    >
+      <TenantStrip customer={customer} />
+      <p className={SUB}>
+        <span className="font-mono">{attempt.id}</span> · ระบบเตรียมไว้เมื่อ <span className="font-mono">{fmtDetected(attempt.at, now)}</span> · รอมา {fmtAge(now - attempt.at)} ระหว่างนี้ MTTD ยังนับต่อ
+      </p>
+      {failed?.cause ? (
+        <CauseAlert cause={failed.cause} detail={failed.detail} lead="ส่งไม่สำเร็จ ·" tone="bad" smtpId={failed.smtpId} customerId={customer.id} />
+      ) : (
+        predicted?.cause && <CauseAlert cause={predicted.cause} detail={predicted.detail} lead="ส่งตอนนี้จะไม่สำเร็จ ·" tone="warn" smtpId={sender.id} customerId={customer.id} />
+      )}
+      {rejecting && (
+        <Field label="เหตุผลที่ไม่ส่ง" hint="ไม่บังคับ บันทึกไว้ในประวัติการส่งและ Timeline ของเคส">
+          <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
+        </Field>
+      )}
+      <MailPreview attempt={live} />
     </Sheet>
   );
 }
