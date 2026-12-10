@@ -1,7 +1,8 @@
-import { Fragment, useEffect } from 'react';
-import { ArrowLeft, Hourglass, MailQuestion, MailX, UserCheck } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { ArrowLeft, Hourglass, MailQuestion, MailX, Plus, UserCheck } from 'lucide-react';
+import { AddIncidentSheet } from '../case/AddIncident';
 import { CasePanel } from '../case/CasePanel';
-import { fmtClock, hasOpenLayer, isTyping, lettersOff, plural, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, useMemory, useNow } from '../lib';
+import { fmtClock, hasOpenLayer, isTyping, lettersOff, navigate, plural, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, useMemory, useNow } from '../lib';
 import { needsAction } from '../sends';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
@@ -23,6 +24,9 @@ export function WorkPage({ caseId }: { caseId?: string }) {
   const isSoc = role === 'soc';
   /* Claiming and sending are SOC work that needs cases edit; the A and S shortcuts follow the same rule. */
   const canWork = isSoc && can('cases', 'edit');
+  /* IM-01 is filed under the Queue: the same Add incident sheet as the Incidents page. */
+  const canAdd = isSoc && can('cases', 'manage');
+  const [adding, setAdding] = useState(false);
 
   const levelOf = (inc: Incident) => slaOf(inc, customerOf(inc.customerId), now).level;
   const tests: Record<View, (i: Incident) => boolean> = {
@@ -108,9 +112,18 @@ export function WorkPage({ caseId }: { caseId?: string }) {
 
   const anyBreached = visible.some((i) => i.status !== 'closed' && levelOf(i) === 'bad');
 
+  const addButton = canAdd && (
+    <Button onClick={() => setAdding(true)} title="Add incident" className="max-md:px-2.5">
+      <Plus {...ICON} />
+      {/* A phone's page bar also carries the breadcrumb and bell, so the button keeps only its icon there. */}
+      <span className="max-md:sr-only">Add incident</span>
+    </Button>
+  );
+
   return (
     <>
-      {caseId ? <PageBar title={caseId} crumbs={[{ label: 'Queue', href: '#/work' }]} /> : <PageBar title="Queue" />}
+      {caseId ? <PageBar title={caseId} crumbs={[{ label: 'Queue', href: '#/work' }]}>{addButton}</PageBar> : <PageBar title="Queue">{addButton}</PageBar>}
+      {adding && <AddIncidentSheet onClose={() => setAdding(false)} onCreated={(id) => navigate(`/work/${id}`)} />}
     <div className={`work ${caseId ? 'has-case' : ''}`}>
       {/* On a phone the open case takes the whole screen, so the queue steps aside. */}
       <Card variant="pane" role="region" aria-label="Queue" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">

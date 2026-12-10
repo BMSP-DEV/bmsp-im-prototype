@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { Activity, AtSign, Building2, ChevronsUpDown, Eye, FileText, Gauge, Inbox, LayoutTemplate, LogOut, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, Terminal, UserRound, Users, Workflow, Zap } from 'lucide-react';
+import { Activity, AtSign, Building2, ChevronsUpDown, Eye, FileText, Gauge, Inbox, LayoutTemplate, LogOut, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, UserRound, Users, Zap } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import {
@@ -36,11 +36,9 @@ import {
 } from '@/components/ui/sidebar';
 import { fmtTime, groupViolations, navigate, plural, slaOf, useNow, useRoute, violationState } from './lib';
 import { accountState, accountsToHandle, LEVEL_LABEL, PAGE_RESOURCE, resourceOf, ROLE_SIDE_LABEL } from './accounts';
-import { adminAttention } from './admin';
 import { Bell } from './Bell';
 import { APP_VERSION } from './mock';
-import { flowToHandle } from './flows';
-import { ruleFor } from './policies';
+import { effectiveRule } from './policies';
 import { reportsToHandle } from './reports';
 import { sourcesToHandle } from './sources';
 import { needsAction } from './sends';
@@ -146,7 +144,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
     items: [
       { to: 'sla', label: 'SLA & KPI', icon: Gauge, ready: true },
       { to: 'sources', label: 'Log sources', icon: Activity, ready: true },
-      { to: 'flow', label: 'Flow status', icon: Workflow, ready: true },
     ],
   },
   {
@@ -165,7 +162,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { to: 'customers', label: 'Customers', icon: Building2, ready: true },
       { to: 'policy', label: 'Auto Incident Policy', icon: Zap, ready: true },
       { to: 'accounts', label: 'Users & roles', icon: Users, ready: true },
-      { to: 'admin', label: 'Admin Console', icon: Terminal, ready: true },
     ],
   },
 ];
@@ -174,7 +170,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
 const ACTIVE = 'data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:hover:bg-sidebar-primary data-[active=true]:hover:text-sidebar-primary-foreground';
 
 function NavMain({ page }: { page: string }) {
-  const { can, accounts, visible, customerOf, customers, iocs, violations, sends, smtps, policies, policySeen, channels, flowItems, sources, unmappedGroups, silenceH, reportIssues, connections, notifyChannels, notifyRoutes, apiClients, setPaletteOpen, toast } = useStore();
+  const { can, accounts, visible, customerOf, customers, iocs, violations, sends, smtps, policies, policySeen, policyDefaults, policyDefaultUse, sources, unmappedGroups, silenceH, reportIssues, setPaletteOpen, toast } = useStore();
   const { setOpenMobile } = useSidebar();
   const now = useNow(5000);
   const open = visible.filter((i) => i.status !== 'closed');
@@ -183,12 +179,10 @@ function NavMain({ page }: { page: string }) {
   const pendingViolations = groupViolations(violations.filter((v) => violationState(v) === 'pending')).length;
   /* Mail that is held for a check, failed, or has an unknown outcome, and nothing newer has taken over. */
   const mailToHandle = sends.filter(needsAction).length;
-  const flowWaiting = flowToHandle(channels, flowItems, now);
   const sourcesWaiting = sourcesToHandle(sources, unmappedGroups, silenceH, now);
   const reportsWaiting = reportsToHandle(reportIssues, now);
-  const unsetPolicies = policySeen.filter((x) => !ruleFor(policies, x.customerId, x.policy)).length;
+  const unsetPolicies = policySeen.filter((x) => !effectiveRule(policies, policyDefaults, policyDefaultUse, x.customerId, x.policy).rule).length;
   const accountsWaiting = accountsToHandle(accounts, now);
-  const adminWaiting = adminAttention({ connections, notifyChannels, notifyRoutes, apiClients }, now).length;
   const counts: Record<string, number | undefined> = {
     cases: open.length,
     violations: pendingViolations,
@@ -196,23 +190,19 @@ function NavMain({ page }: { page: string }) {
     customers: customers.length,
     ioc: iocs.length,
     senders: smtps.length,
-    flow: flowWaiting,
     sources: sourcesWaiting,
     reports: reportsWaiting,
     policy: policies.length,
     accounts: accountsWaiting,
-    admin: adminWaiting,
   };
   const needs = (n: number, one: string) => `${plural(n, one)} ${n === 1 ? 'needs' : 'need'} attention`;
   const tooltips: Record<string, string> = {
     violations: `${plural(pendingViolations, 'group')} to triage`,
     deliveries: needs(mailToHandle, 'email'),
-    flow: needs(flowWaiting, 'item'),
     sources: needs(sourcesWaiting, 'item'),
     reports: needs(reportsWaiting, 'edition'),
     policy: `${plural(policies.length, 'rule')} · ${plural(unsetPolicies, 'policy name')} not set`,
     accounts: needs(accountsWaiting, 'account'),
-    admin: needs(adminWaiting, 'item'),
   };
 
   return (
@@ -394,7 +384,7 @@ function ReadOnlyNote() {
   const resource = PAGE_RESOURCE[useRoute()[0] ?? 'work'];
   if (!resource || !can(resource, 'view')) return null;
   const def = resourceOf(resource);
-  /* The level just above seeing: Edit for most areas, Manage where an area has no Edit (Admin Console). */
+  /* The level just above seeing: Edit in every area that has more than View. */
   const next = def.levels[def.levels.indexOf('view') + 1];
   if (!next || can(resource, next)) return null;
   const adds = myRole?.side === 'customer' ? def.customerAdds?.[next] : def.adds[next];

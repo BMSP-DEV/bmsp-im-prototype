@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Link2, Undo2 } from 'lucide-react';
-import { flowOpen } from '../../flows';
+import { AlertTriangle, ArrowLeft, Link2, Undo2 } from 'lucide-react';
 import { fmtAge, fmtDateTime, plural } from '../../lib';
 import { useStore } from '../../store';
 import { ICON, ICON_SM, Pill, Popover } from '../../ui';
@@ -9,13 +8,12 @@ import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Fact, LINK, NOTE, Section, SevDot } from '../flow/parts';
+import { Fact, NOTE, Section } from '../parts';
 import { agoText, num, type Dismissed } from './model';
 
 /* Without onBind and onDismiss the role can't edit sources: the group reads, with no way out offered. */
 export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: UnmappedGroup; now: number; onBind?: () => void; onDismiss?: (note: string) => void; onBack: () => void }) {
-  const { customerOf, flowItems } = useStore();
-  const alerts = flowItems.filter((x) => x.resourceGroup === g.resourceGroup && flowOpen(x));
+  const { customerOf } = useStore();
   const suggested = g.customerId ? customerOf(g.customerId).name : null;
 
   return (
@@ -54,15 +52,6 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
             <AlertDescription>
               <p>
                 So its alerts cannot be matched to a customer and open no incident.
-                {alerts.length > 0 && (
-                  <>
-                    {' '}
-                    Waiting in{' '}
-                    <a className={LINK} href="#/flow">
-                      Flow status: <span className="font-mono">{alerts.length}</span> {alerts.length === 1 ? 'alert' : 'alerts'}
-                    </a>
-                  </>
-                )}
               </p>
               {onBind && (
                 <p className="font-medium text-foreground">
@@ -93,26 +82,6 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
               </li>
             ))}
           </ul>
-        </Section>
-
-        <Section title="Alerts waiting in Flow status" aside={alerts.length ? 'Unbound resource groups' : undefined} flush={alerts.length > 0}>
-          {alerts.length ? (
-            <ul>
-              {alerts.map((x) => (
-                <li key={x.id} className="border-t">
-                  <a href="#/flow" className="flex w-full items-center gap-3 px-4 py-2 text-[13px] leading-5 hover:bg-surface-2 pointer-coarse:min-h-11">
-                    <SevDot severity={x.severity} />
-                    <span className="min-w-0 flex-1 truncate font-medium">{x.policy}</span>
-                    <span className="w-20 flex-none text-right font-mono text-xs text-muted-foreground">{fmtAge(now - x.at)}</span>
-                    <ArrowRight {...ICON_SM} className="flex-none text-muted-foreground" />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[13px] leading-5 text-ink-2">No pending alerts from this group.</p>
-          )}
-          {alerts.length > 0 && onBind && <p className={cn(NOTE, 'border-t px-4 py-2')}>After binding, pending alerts stay in Flow status to open or dismiss there. New alerts match the customer on their own.</p>}
         </Section>
       </div>
     </div>

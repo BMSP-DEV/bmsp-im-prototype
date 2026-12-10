@@ -8,8 +8,8 @@ import { useRoute } from '../lib';
 import { PageBar } from '../shell';
 import { useStore } from '../store';
 import type { AccessLevel, NoticeKind, ResourceId } from '../types';
-import { customerNames, Fact, LINK, NOTE, sentencesFor, TOUCH } from './accounts/shared';
-import { SecuronixTokenSection } from './admin/Token';
+import { customerNames, Fact, NOTE, sentencesFor, TOUCH } from './accounts/shared';
+import { SecuronixTokenSection } from './me/Token';
 
 /* What IM2 knows about you and what it sends you. Password, 2FA and devices belong to Keycloak's own account page. */
 
@@ -74,7 +74,7 @@ export function MyAccountPage() {
           <div className="max-w-[760px]">
             <Profile />
             <Notices />
-            {/* The chosen Admin Console version draws this block, heading included. */}
+            {/* The section draws its own heading. */}
             {role === 'soc' && (
               <div id="me-securonix">
                 <SecuronixTokenSection />
@@ -181,14 +181,6 @@ function Notices() {
           </tbody>
         </table>
       )}
-      <p className={cn(NOTE, 'mt-3')}>
-        Microsoft Teams channels and team mailboxes are set for the whole team in Admin Console, not per person.{' '}
-        {can('admin', 'view') && (
-          <a className={LINK} href="#/admin">
-            Open Admin Console
-          </a>
-        )}
-      </p>
     </Block>
   );
 }

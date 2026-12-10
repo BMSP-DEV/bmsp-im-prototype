@@ -36,7 +36,7 @@ export function CommandPalette() {
       .filter((inc) => {
         if (!q) return inc.status !== 'closed';
         const c = customerOf(inc.customerId);
-        const hay = [inc.id, inc.title, c.code, c.name, ...inc.groups.flatMap((g) => g.items.map((f) => f.value ?? ''))].join(' ').toLowerCase();
+        const hay = [inc.id, inc.securonixNo ?? '', inc.title, c.code, c.name, ...inc.groups.flatMap((g) => g.items.map((f) => f.value ?? ''))].join(' ').toLowerCase();
         return hay.includes(q);
       })
       .sort((a, b) => {
@@ -55,6 +55,8 @@ export function CommandPalette() {
           <>
             <SevTag severity={inc.severity} />
             <span className="text-xs text-muted-foreground">{customerOf(inc.customerId).name}</span>
+            {/* IM-03: a search by Securonix No says which number matched. */}
+            {q && inc.securonixNo?.includes(q) && <span className="font-mono text-xs text-muted-foreground">Securonix {inc.securonixNo}</span>}
           </>
         ),
         run: open(`/work/${inc.id}`),
@@ -63,9 +65,9 @@ export function CommandPalette() {
     const iocItems =
       can('ioc') && can('cases') && q
         ? iocs
-            .filter((i) => seesCustomer(i.customerId) && i.value.toLowerCase().includes(q))
+            .filter((i) => (!i.customerId || seesCustomer(i.customerId)) && i.value.toLowerCase().includes(q))
             .slice(0, 4)
-            .map<Item>((i) => ({ id: i.id, group: 'IoC', label: <span className="mono">{i.value}</span>, meta: <span className="text-xs text-muted-foreground">{customerOf(i.customerId).name}</span>, run: open(`/work/${i.incidentId}`) }))
+            .map<Item>((i) => ({ id: i.id, group: 'IoC', label: <span className="mono">{i.value}</span>, meta: <span className="text-xs text-muted-foreground">{i.customerId ? customerOf(i.customerId).name : 'Every Site'}</span>, run: open(`/ioc/${i.id}`) }))
         : [];
 
     const customerItems =

@@ -2228,6 +2228,180 @@ html[data-shortcuts='off'] .queue-foot {
   white-space: pre-line;
 }
 
+/* The letter: a template's look and the customer's frame, as the customer gets it (templates.tsx Letter).
+   Colours come from the template (--letter-accent) and the frame (--frame-color); the paper stays light. */
+.letter {
+  --letter-gap: 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.letter[data-density='compact'] {
+  --letter-gap: 6px;
+}
+.letter-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--letter-gap);
+  min-width: 0;
+}
+.letter-body > .mail-text,
+.letter-body .mail-report-head {
+  margin-top: 0;
+}
+.letter-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  color: var(--letter-accent);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.letter[data-header='band'] .letter-head {
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--letter-accent);
+  color: #ffffff;
+}
+.letter[data-header='line'] .letter-head {
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--letter-accent);
+}
+.letter[data-header='plain'] .letter-head {
+  color: var(--text);
+}
+.letter[data-align='center'] .letter-head,
+.letter[data-align='center'] .letter-sign,
+.letter[data-align='center'] .letter-note,
+.letter[data-align='center'] .letter-intro {
+  justify-content: center;
+  text-align: center;
+}
+.letter-head-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.letter-soc {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.letter-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: #ffffff;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+}
+.letter-logo-img {
+  flex: none;
+  max-width: 120px;
+  max-height: 32px;
+  object-fit: contain;
+}
+.letter-intro {
+  color: var(--text-2);
+}
+.letter-sign {
+  font-weight: 500;
+}
+.letter-note {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.letter-table .mail-report-head {
+  margin-bottom: 4px;
+  color: var(--letter-accent);
+}
+.letter[data-table='striped'] .tbl td {
+  border-bottom: 0;
+}
+.letter[data-table='striped'] .tbl tr:nth-child(odd) td {
+  background: color-mix(in srgb, var(--letter-accent) 7%, #ffffff);
+}
+.letter[data-table='boxed'] .tbl {
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.letter[data-table='boxed'] .tbl td + td {
+  border-left: 1px solid var(--line);
+}
+.letter[data-table='boxed'] .tbl td:first-child {
+  background: var(--surface-2);
+}
+.letter[data-table='striped'] .tbl td,
+.letter[data-table='boxed'] .tbl td {
+  padding-left: 10px;
+}
+.letter[data-density='compact'] .tbl td {
+  height: 34px;
+}
+/* The customer's frame: their letterhead on top, address and notice below, an optional border round it all. */
+.letter[data-frame] {
+  gap: 14px;
+}
+.letter[data-frame='line'] {
+  padding: 14px;
+  border: 1px solid var(--frame-color);
+  border-radius: 8px;
+}
+.letter[data-frame='double'] {
+  padding: 14px;
+  border: 4px double var(--frame-color);
+  border-radius: 8px;
+}
+.letter-frame-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid var(--frame-color);
+}
+.letter-frame-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.letter-frame-name b {
+  color: var(--frame-color);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.letter-frame-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--frame-color);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+.letter-frame-notice {
+  font-style: italic;
+}
+
 /* ---------- Overview ---------- */
 
 /* Divided-Pane Rule: the KPI strip, the heatmap and the two panes below sit flush, parted by 1px lines. */
@@ -2690,7 +2864,7 @@ html[data-shortcuts='off'] .queue-foot {
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
     }
-    /* Sync and Isolate become icon buttons, so the title keeps one line. */
+    /* Sync, Add to IoC and Contain become icon buttons, so the title keeps one line. */
     /* Utilities outrank this layer, so the padding needs !important to win over the button's own. */
     .case-tools [data-slot='button']:has(.tool-label) {
       width: 36px;
@@ -2908,6 +3082,19 @@ html[data-shortcuts='off'] .queue-foot {
   }
   .case-tools > [data-variant='default'] {
     flex: 1 1 100%;
+  }
+  /* With Add to IoC and Contain beside it, Sync becomes an icon button so More actions stays on the same row. */
+  .case-tools [data-compact] {
+    width: 36px;
+    padding: 0 !important;
+  }
+  .case-tools [data-compact] .tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .tbl th,
   .tbl td {

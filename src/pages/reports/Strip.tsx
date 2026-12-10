@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { ArrowRight, History, Search } from 'lucide-react';
 import { fmtDateTime, fmtTime } from '../../lib';
-import { nextIssueAt, REPORT_CADENCE_LABEL, REPORT_STATE_LABEL, reportNo } from '../../reports';
+import { issueReportNo, nextIssueAt, REPORT_CADENCE_LABEL, REPORT_STATE_LABEL } from '../../reports';
 import { ICON_SM, Keycap, Pill, Popover } from '../../ui';
 import type { ReportPlan } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
-import { NOTE } from '../flow/parts';
+import { NOTE } from '../parts';
 import { STATE_TONE, type Edition } from './model';
 
 /* The strip is the pile of editions waiting on the desk, most urgent first, and its count is the sidebar's. Next
@@ -106,7 +106,10 @@ function Chip({ e, on, onPick }: { e: Edition; on: boolean; onPick: () => void }
         </Pill>
         {e.overdue && <span className="flex-none text-[11px] leading-[18px] font-medium text-warn">Overdue</span>}
       </span>
-      <span className="truncate text-[11px] leading-[18px] text-ink-2">{e.periodText}</span>
+      <span className="truncate text-[11px] leading-[18px] text-ink-2">
+        {e.issue.onDemand && 'On demand · '}
+        {e.periodText}
+      </span>
     </button>
   );
 }
@@ -123,7 +126,7 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
       const mine = all.filter((e) => e.plan.id === plan.id).sort((a, z) => z.issue.periodStart - a.issue.periodStart);
       /* A plan the words already match keeps all its issues; otherwise only the issues that match themselves. */
       const whole = !q || has(name, plan.name, REPORT_CADENCE_LABEL[plan.cadence]);
-      const rows = whole ? mine : mine.filter((e) => has(e.periodText, e.issue.id, reportNo(e.plan.cadence, e.issue.periodStart), REPORT_STATE_LABEL[e.state]));
+      const rows = whole ? mine : mine.filter((e) => has(e.periodText, e.issue.id, issueReportNo(e.plan, e.issue), REPORT_STATE_LABEL[e.state]));
       return { plan, name, rows, show: whole || rows.length > 0 };
     })
     .filter((g) => g.show);
@@ -177,13 +180,15 @@ function Archive({ all, plans, nameOf, now, selId, onPick }: { all: Edition[]; p
                           e.issue.id === selId && 'picked bg-picked text-foreground hover:bg-picked',
                         )}
                       >
-                        <span className="w-[116px] flex-none truncate text-[13px] leading-5">{e.periodText}</span>
+                        <span className="w-[116px] flex-none truncate text-[13px] leading-5" title={e.issue.onDemand ? `On demand · ${e.periodText}` : undefined}>
+                          {e.periodText}
+                        </span>
                         <Pill tone={STATE_TONE[e.state]} className="w-[92px] flex-none text-[11px] font-normal">
                           {REPORT_STATE_LABEL[e.state]}
                         </Pill>
                         {e.overdue && <span className="flex-none text-[11px] font-medium text-warn">Overdue</span>}
                         <span className="ml-auto flex-none font-mono text-[11px] text-muted-foreground">
-                          {e.issue.sent ? fmtTime(e.issue.sent.at) : reportNo(e.plan.cadence, e.issue.periodStart)}
+                          {e.issue.sent ? fmtTime(e.issue.sent.at) : issueReportNo(e.plan, e.issue)}
                         </span>
                       </button>
                     </li>

@@ -1,10 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Columns3, Download, FileUp, ListFilter, Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Columns3, Download, ListFilter, Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
 import {
-  downloadCsv,
-  flattenIncident,
   fmtDayMonth,
-  fmtDetected,
   fmtMinutes,
   hasOpenLayer,
   isTyping,
@@ -22,10 +19,13 @@ import {
   useNow,
   useStored,
 } from '../lib';
-import { ANALYSTS, CUSTOMERS, INCIDENTS, LOG_SOURCES, trendFor, weeklyCounts, type WeekPoint } from '../mock';
+import { ANALYSTS, INCIDENTS, LOG_SOURCES, trendFor, weeklyCounts, type WeekPoint } from '../mock';
 import { useStore } from '../store';
+import { caseValue, fieldLabel, sharedLabel } from '../caseView';
+import { DetectedCell, ExportModal, ictDateTime, rangeName, RangeButton, spanOf, spanText, within, type DateRange } from './CasesTools';
 import { PageBar } from '../shell';
-import { EmptyState, Field, ICON, ICON_SM, IconTile, MultiMenu, ON, Person, SEV_TONE, SevTag, Sheet, SlaCell, StatusTag, Tabs, TenantCell } from '../ui';
+import { AddIncidentSheet } from '../case/AddIncident';
+import { EmptyState, ICON, ICON_SM, IconTile, MultiMenu, ON, Person, SEV_TONE, SevTag, SlaCell, StatusTag, Tabs, TenantCell } from '../ui';
 import { CountUp, SlaBands } from '../viz';
 import type { Customer, Incident, Severity } from '../types';
 import { cn } from '@/components/lib/utils';
@@ -34,7 +34,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardHeader } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -65,6 +64,9 @@ interface Column {
   /* Shown on the second line of another cell instead of as its own column. */
   sub?: boolean;
   className?: string;
+  /* The stored field this column shows, so its head can take the customer's own name for it (caseView.ts). */
+  field?: string;
+  title?: string;
   /* claim is missing when this person cannot claim cases. */
   render: (inc: Incident, customer: Customer, now: number, claim: ((id: string) => void) | undefined, columns: string[]) => ReactNode;
 }
@@ -75,6 +77,32 @@ const BAR = 'flex flex-none flex-wrap items-center gap-1.5 border-b px-4 py-2';
 /* Without the checkbox column the sticky title column starts at the edge (styles.css leaves room for the box). */
 
 const fieldValue = (inc: Incident, key: string) => inc.groups.flatMap((g) => g.items).find((i) => i.key === key)?.value ?? '';
+
+/* The title's second line: log source and the Securonix No under the customer's own name for it. */
+function TitleSub({ inc, customer, columns }: { inc: Incident; customer: Customer; columns: string[] }) {
+  const parts: ReactNode[] = [];
+  if (columns.includes('source')) parts.push(inc.logSource);
+  if (columns.includes('securonix') && inc.securonixNo)
+    parts.push(
+      <span key="snx">
+        {fieldLabel(customer, 'securonix_no', 'Securonix No')} <span className="font-mono">{inc.securonixNo}</span>
+      </span>,
+    );
+  /* A phone has room for one quiet line, and the time column is gone there, so the line becomes the detected time. */
+  return (
+    <>
+      <span className="truncate text-xs leading-[18px] text-muted-foreground max-md:hidden">
+        {parts.map((p, i) => (
+          <Fragment key={i}>
+            {i > 0 && ' · '}
+            {p}
+          </Fragment>
+        ))}
+      </span>
+      <span className="truncate font-mono text-xs leading-[18px] text-muted-foreground md:hidden">{ictDateTime(inc.detectedAt)} ICT</span>
+    </>
+  );
+}
 
 const COLUMNS: Column[] = [
   {
@@ -102,13 +130,14 @@ const COLUMNS: Column[] = [
             </a>
             {columns.includes('id') && <span className="flex-none font-mono text-xs leading-[18px] text-muted-foreground max-md:hidden">{inc.id}</span>}
           </span>
-          {columns.includes('source') && <span className="truncate text-xs leading-[18px] text-muted-foreground">{inc.logSource}</span>}
+          <TitleSub inc={inc} customer={_c} columns={columns} />
         </span>
       </span>
     ),
   },
   { key: 'id', label: 'Incident', sub: true, render: () => null },
   { key: 'source', label: 'Log source', sub: true, render: () => null },
+  { key: 'securonix', label: 'Securonix No', field: 'securonix_no', sub: true, render: () => null },
   {
     key: 'customer',
     label: 'Customer',
@@ -142,20 +171,27 @@ const COLUMNS: Column[] = [
       ),
   },
   { key: 'partner', label: 'Partner', optional: true, render: (_inc, c) => <span className="text-ink-2">{c.partner}</span> },
-  { key: 'src_ip', label: 'Source IP', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'src_ip')}</span> },
-  { key: 'hostname', label: 'Hostname', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'hostname')}</span> },
-  { key: 'username', label: 'Username', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'username')}</span> },
+  { key: 'src_ip', label: 'Source IP', field: 'src_ip', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'src_ip')}</span> },
+  { key: 'hostname', label: 'Hostname', field: 'hostname', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'hostname')}</span> },
+  { key: 'username', label: 'Username', field: 'username', optional: true, render: (inc) => <span className="font-mono">{fieldValue(inc, 'username')}</span> },
   { key: 'sla', label: 'SLA left', sort: 'sla', render: (inc, c, now) => <SlaCell inc={inc} customer={c} now={now} /> },
-  { key: 'detected', label: 'Detect', sort: 'detected', className: 'col-detected', render: (inc, _c, now) => <span className="font-mono text-muted-foreground">{fmtDetected(inc.detectedAt, now)}</span> },
+  {
+    key: 'detected',
+    label: 'Detected (ICT)',
+    title: 'When the SIEM detected the incident, in ICT (UTC+7)',
+    sort: 'detected',
+    className: 'max-md:hidden',
+    render: (inc) => <DetectedCell ts={inc.detectedAt} />,
+  },
 ];
 
 const DEFAULT_COLUMNS = COLUMNS.filter((c) => !c.optional).map((c) => c.key);
 
 /* Every stored field can be filtered on, not just the ones shown in the table. */
-const FIELD_CATALOG = [...INCIDENTS[0].groups.flatMap((g) => g.items.map((i) => ({ key: i.key, label: i.label }))), { key: 'parsed_by', label: 'Parsed by' }];
+const FIELD_CATALOG = [{ key: 'securonix_no', label: 'Securonix No' }, ...INCIDENTS[0].groups.flatMap((g) => g.items.map((i) => ({ key: i.key, label: i.label }))), { key: 'parsed_by', label: 'Parsed by' }];
 
 function matches(inc: Incident, c: Condition) {
-  const raw = c.field === 'parsed_by' ? inc.parsedBy : fieldValue(inc, c.field);
+  const raw = c.field === 'parsed_by' ? inc.parsedBy : (caseValue(inc, c.field) ?? '');
   const value = raw.toLowerCase();
   const target = c.value.toLowerCase();
   if (c.op === 'equals') return value === target;
@@ -219,8 +255,10 @@ export function CasesPage() {
   const [sources, setSources] = useMemory<string[]>('cases:source', []);
   const [assignees, setAssignees] = useMemory<string[]>('cases:assignee', []);
   const [conditions, setConditions] = useMemory<Condition[]>('cases:conditions', []);
+  const [range, setRange] = useMemory<DateRange | null>('cases:range', null);
+  const [exporting, setExporting] = useState<null | { list: Incident[]; selected: boolean }>(null);
   const [sort, setSort] = useMemory<{ key: SortKey; dir: 1 | -1 }>('cases:sort', { key: 'sla', dir: 1 });
-  const [columns, setColumns] = useStored<string[]>(`case-columns-v3:${role}`, DEFAULT_COLUMNS);
+  const [columns, setColumns] = useStored<string[]>(`case-columns-v4:${role}`, DEFAULT_COLUMNS);
   const [compact, setCompact] = useStored('cases-hero-compact', false);
   const [picked, setPicked] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -249,12 +287,15 @@ export function CasesPage() {
     closed: (i) => i.status === 'closed',
   };
 
-  const open = visible.filter(viewTest.open);
+  /* The detected-time range narrows everything below it: the overview, the tab counts and the list. */
+  const span = range ? spanOf(range, now) : null;
+  const ranged = span ? visible.filter((i) => within(i.detectedAt, span)) : visible;
+  const open = ranged.filter(viewTest.open);
   const levels = open.map((i) => slaOf(i, customerOf(i.customerId), now).level);
   const breached = levels.filter((l) => l === 'bad').length;
   const near = levels.filter((l) => l === 'warn').length;
 
-  const rows = visible
+  const rows = ranged
     .filter(viewTest[view])
     .filter((i) => !customerIds.length || customerIds.includes(i.customerId))
     .filter((i) => !sev.length || sev.includes(i.severity))
@@ -265,7 +306,7 @@ export function CasesPage() {
     .filter((i) => {
       if (!q) return true;
       const c = customerOf(i.customerId);
-      return [i.id, i.title, c.code, c.name, ...i.groups.flatMap((g) => g.items.map((f) => f.value ?? ''))].join(' ').toLowerCase().includes(q);
+      return [i.id, i.securonixNo ?? '', i.title, c.code, c.name, ...i.groups.flatMap((g) => g.items.map((f) => f.value ?? ''))].join(' ').toLowerCase().includes(q);
     })
     .sort((a, b) => {
       const rank = (inc: Incident) => {
@@ -304,6 +345,8 @@ export function CasesPage() {
     document.querySelector('tr.is-cursor')?.scrollIntoView({ block: 'nearest' });
   }, [cursor]);
 
+  /* Column heads take a customer's own field name when every customer in view shares it, e.g. WB for a customer account. */
+  const scoped = customers.filter((c) => ids.includes(c.id));
   const shownColumns = COLUMNS.filter((c) => !c.sub && columns.includes(c.key) && (isSoc || !c.soc));
   const rowBands = rows.map((inc) => (inc.closedAt ? -1 : slaBand(slaOf(inc, customerOf(inc.customerId), now))));
   const showBands = sort.key === 'sla' && sort.dir === 1 && new Set(rowBands).size > 1;
@@ -314,10 +357,17 @@ export function CasesPage() {
     toast('Assigned to you', before ? () => updateIncident(id, () => before) : undefined);
   };
 
-  const exportRows = (list: Incident[]) => {
-    const fields = downloadCsv(`im2-incidents-${list.length}.csv`, list.map((i) => flattenIncident(i, customerOf(i.customerId))));
-    toast(`Exported ${plural(list.length, 'incident')} with ${plural(fields, 'field')}`);
-  };
+  /* The other filters in words, for the export dialog. */
+  const filterWords = [
+    view !== 'all' ? `${{ open: 'Open', waiting: 'Waiting', closed: 'Closed', all: 'All' }[view]} tab` : '',
+    customerIds.length ? `Customer: ${customerIds.map((id) => customerOf(id).code).join(', ')}` : '',
+    sev.length ? `Severity: ${sev.map((x) => SEVERITY_LABEL[x as Severity]).join(', ')}` : '',
+    statuses.length ? `Status: ${statuses.map((x) => STATUS_LABEL[x as keyof typeof STATUS_LABEL]).join(', ')}` : '',
+    sources.length ? `Log source: ${sources.join(', ')}` : '',
+    assignees.length ? `Owner: ${assignees.map((a) => (a === 'none' ? 'Unassigned' : a)).join(', ')}` : '',
+    conditions.length ? plural(conditions.length, 'advanced condition') : '',
+    q ? `Search “${text.trim()}”` : '',
+  ].filter(Boolean);
 
   const clearFilters = () => {
     setCustomerIds([]);
@@ -326,10 +376,11 @@ export function CasesPage() {
     setSources([]);
     setAssignees([]);
     setConditions([]);
+    setRange(null);
     setText('');
   };
   const filterCount = customerIds.length + sev.length + statuses.length + sources.length + assignees.length + conditions.length;
-  const filtered = filterCount > 0 || q !== '';
+  const filtered = filterCount > 0 || q !== '' || range !== null;
   const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
   const countBy = (s: Severity) => open.filter((i) => i.severity === s).length;
@@ -388,7 +439,7 @@ export function CasesPage() {
                 </div>
               </dl>
             </div>
-            {!compact && <SlaBands incidents={visible} customers={customers.filter((c) => ids.includes(c.id))} now={now} />}
+            {!compact && <SlaBands incidents={ranged} customers={customers.filter((c) => ids.includes(c.id))} now={now} />}
           </div>
           {!compact && <WeekTrend points={weeks} />}
         </section>
@@ -402,9 +453,9 @@ export function CasesPage() {
             panelId="cases-table"
             tabs={[
               { id: 'open', label: 'Open', count: open.length },
-              { id: 'waiting', label: isSoc || !can('cases', 'edit') ? 'Waiting for customer' : 'Waiting for you', count: visible.filter(viewTest.waiting).length },
-              { id: 'closed', label: 'Closed', count: visible.filter(viewTest.closed).length },
-              { id: 'all', label: 'All', count: visible.length },
+              { id: 'waiting', label: isSoc || !can('cases', 'edit') ? 'Waiting for customer' : 'Waiting for you', count: ranged.filter(viewTest.waiting).length },
+              { id: 'closed', label: 'Closed', count: ranged.filter(viewTest.closed).length },
+              { id: 'all', label: 'All', count: ranged.length },
             ]}
             value={view}
             onChange={(v) => {
@@ -423,13 +474,14 @@ export function CasesPage() {
               </InputGroupAddon>
               <InputGroupInput id="case-text" placeholder="Search incidents, IP, hash" value={text} onChange={(e) => setText(e.target.value)} />
             </InputGroup>
+            <RangeButton range={range} onChange={setRange} now={now} />
             <Button variant="outline" className={cn((filtersOpen || filterCount > 0) && ON)} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
               <ListFilter {...ICON_SM} className="text-muted-foreground" />
               Filters
               {filterCount > 0 && <span className="font-mono text-xs">{filterCount}</span>}
             </Button>
             <ColumnMenu columns={columns} setColumns={setColumns} />
-            <Button variant="outline" onClick={() => exportRows(rows)}>
+            <Button variant="outline" onClick={() => setExporting({ list: rows, selected: false })}>
               <Download {...ICON_SM} className="text-muted-foreground" />
               Export
             </Button>
@@ -452,7 +504,7 @@ export function CasesPage() {
                 Assign all to me
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => exportRows(rows.filter((r) => picked.includes(r.id)))}>
+            <Button variant="outline" size="sm" onClick={() => setExporting({ list: rows.filter((r) => picked.includes(r.id)), selected: true })}>
               Export selected
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setPicked([])}>
@@ -490,6 +542,20 @@ export function CasesPage() {
           />
         )}
 
+        {range && (
+          <div className={cn(BAR, 'z-[11] gap-2')} aria-label="Detected time range" role="group">
+            <Badge variant="secondary" className="h-auto min-h-7 gap-1.5 rounded-md py-0.5 pr-0.5 pl-2 text-[13px] font-normal whitespace-normal" title="Both ends are included, to the minute">
+              <span className="text-muted-foreground">Detected</span>
+              {span ? <span className="font-mono">{spanText(span)}</span> : <span className="text-bad">Range is not valid</span>}
+              {range.preset !== 'custom' && <span className="text-muted-foreground">· {rangeName(range)}</span>}
+              <Button variant="ghost" size="icon-xs" className="flex-none text-muted-foreground hover:bg-line" aria-label="Remove the date range" onClick={() => setRange(null)}>
+                <X />
+              </Button>
+            </Badge>
+            <span className="text-xs text-muted-foreground">Both ends included</span>
+          </div>
+        )}
+
         {conditions.length > 0 && !deepOpen && (
           <div className={cn(BAR, 'z-[11] gap-2')} aria-label="Advanced conditions" role="group">
             {conditions.map((c, i) => (
@@ -518,12 +584,15 @@ export function CasesPage() {
                     key={col.key}
                     className={cn(col.className, col.key === 'title' && 'max-md:pl-4 md:z-[11]')}
                     aria-sort={sort.key === col.sort ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
+                    title={col.title}
                   >
                     {col.sort ? (
                       <Button variant="ghost" size="xs" className="-ml-2 gap-1 font-medium text-muted-foreground hover:text-foreground" onClick={() => toggleSort(col.sort as SortKey)}>
                         {col.label}
                         {sort.key === col.sort && (sort.dir === 1 ? <ChevronUp /> : <ChevronDown />)}
                       </Button>
+                    ) : col.field ? (
+                      sharedLabel(scoped, col.field)
                     ) : (
                       col.label
                     )}
@@ -590,6 +659,7 @@ export function CasesPage() {
           )}
         </div>
       </Card>
+      {exporting && <ExportModal list={exporting.list} selected={exporting.selected} range={range} now={now} filters={filterWords} onClose={() => setExporting(null)} />}
       {canManage && adding && <AddIncidentSheet onClose={() => setAdding(false)} />}
     </div>
     </>
@@ -597,7 +667,7 @@ export function CasesPage() {
 }
 
 function ColumnMenu({ columns, setColumns }: { columns: string[]; setColumns: (c: string[]) => void }) {
-  const { role } = useStore();
+  const { role, myCustomers } = useStore();
   const toggleable = COLUMNS.filter((c) => (role === 'soc' || !c.soc) && c.key !== 'sla' && c.key !== 'title');
   return (
     <DropdownMenu>
@@ -616,7 +686,7 @@ function ColumnMenu({ columns, setColumns }: { columns: string[]; setColumns: (c
             onCheckedChange={() => setColumns(columns.includes(c.key) ? columns.filter((k) => k !== c.key) : [...columns, c.key])}
             onSelect={(e) => e.preventDefault()}
           >
-            {c.label}
+            {c.field ? sharedLabel(myCustomers, c.field) : c.label}
           </DropdownMenuCheckboxItem>
         ))}
         <DropdownMenuSeparator />
@@ -664,208 +734,5 @@ function DeepFilter({ conditions, onApply }: { conditions: Condition[]; onApply:
         </Button>
       </div>
     </section>
-  );
-}
-
-/* Two fields side by side; one under the other on a phone. */
-const PAIR = 'grid grid-cols-2 gap-3 max-md:grid-cols-1';
-
-function AddIncidentSheet({ onClose }: { onClose: () => void }) {
-  const { myCustomers: customers, addIncidents, me, toast } = useStore();
-  const [mode, setMode] = useState<'manual' | 'import'>('manual');
-  const [customerId, setCustomerId] = useState(customers[0].id);
-  const [title, setTitle] = useState('');
-  const [severity, setSeverity] = useState<Severity>('high');
-  const [source, setSource] = useState(LOG_SOURCES[0]);
-  const [srcIp, setSrcIp] = useState('');
-  const [hostname, setHostname] = useState('');
-  const [file, setFile] = useState<string | null>(null);
-  const customer = customers.find((c) => c.id === customerId) as Customer;
-  const [departmentId, setDepartmentId] = useState(customer.departments[0].id);
-
-  const makeIncident = (name: string, sev: Severity, offset: number, cust: Customer, dept: string): Incident => {
-    const template = INCIDENTS[0];
-    const at = Date.now() - offset;
-    const id = `INC-26-${String(4900 + Math.floor(Math.random() * 90)).padStart(5, '0')}`;
-    return {
-      ...template,
-      id,
-      customerId: cust.id,
-      departmentId: dept,
-      title: name,
-      severity: sev,
-      status: 'new',
-      assignee: null,
-      logSource: source,
-      detectedAt: at,
-      sentAt: null,
-      closedAt: null,
-      reopened: 0,
-      pdf: 'ready',
-      groups: template.groups.map((g) => ({
-        ...g,
-        items: g.items.map((f) => {
-          if (f.key === 'rule_name') return { ...f, value: name };
-          if (f.key === 'log_source') return { ...f, value: source };
-          if (f.key === 'src_ip') return { ...f, value: srcIp || null };
-          if (f.key === 'hostname') return { ...f, value: hostname || null };
-          return { ...f, value: null };
-        }),
-      })),
-      syncable: {},
-      comments: [],
-      deliveries: [],
-      activity: [{ id: `${id}-a0`, at, actor: me.name, text: mode === 'manual' ? 'Added incident by hand' : `Imported from file ${file}` }],
-    };
-  };
-
-  const submitManual = () => {
-    const inc = makeIncident(title.trim(), severity, 0, customer, departmentId);
-    addIncidents([inc]);
-    toast(`Added ${inc.id}`);
-    onClose();
-    navigate(`/case/${inc.id}`);
-  };
-
-  const submitImport = () => {
-    addIncidents([
-      makeIncident('Imported: Suspicious login from partner network', 'medium', 240000, customers[0], customers[0].departments[0].id),
-      makeIncident('Imported: Blocked malware download', 'low', 480000, customers[3], customers[3].departments[0].id),
-    ]);
-    toast('Imported 2 incidents');
-    onClose();
-  };
-
-  return (
-    <Sheet
-      title="Add incident"
-      onClose={onClose}
-      dirty={mode === 'manual' ? Boolean(title.trim() || srcIp.trim() || hostname.trim()) : file !== null}
-      footer={
-        mode === 'manual' ? (
-          <Button size="lg" disabled={!title.trim()} onClick={submitManual}>
-            Create incident
-          </Button>
-        ) : (
-          <Button size="lg" disabled={!file} onClick={submitImport}>
-            Import 2 incidents
-          </Button>
-        )
-      }
-    >
-      <Tabs
-        tabs={[
-          { id: 'manual', label: 'Enter manually' },
-          { id: 'import', label: 'Import file' },
-        ]}
-        value={mode}
-        onChange={setMode}
-      />
-      {mode === 'manual' ? (
-        <FieldGroup>
-          <div className={PAIR}>
-            <Field label="Customer">
-              <NativeSelect wrapperClassName="w-full"
-                value={customerId}
-                onChange={(e) => {
-                  setCustomerId(e.target.value);
-                  setDepartmentId((customers.find((c) => c.id === e.target.value) as Customer).departments[0].id);
-                }}
-              >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} {c.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Department">
-              <NativeSelect wrapperClassName="w-full" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                {customer.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
-          <Field label="Title">
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-          </Field>
-          <div className={PAIR}>
-            <Field label="Severity">
-              <NativeSelect wrapperClassName="w-full" value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
-                {SEVERITY_ORDER.map((s) => (
-                  <option key={s} value={s}>
-                    {SEVERITY_LABEL[s]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Log source">
-              <NativeSelect wrapperClassName="w-full" value={source} onChange={(e) => setSource(e.target.value)}>
-                {LOG_SOURCES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
-          <div className={PAIR}>
-            <Field label="Source IP">
-              <Input className="font-mono" value={srcIp} onChange={(e) => setSrcIp(e.target.value)} />
-            </Field>
-            <Field label="Hostname">
-              <Input className="font-mono" value={hostname} onChange={(e) => setHostname(e.target.value)} />
-            </Field>
-          </div>
-        </FieldGroup>
-      ) : (
-        <FieldGroup>
-          {/* The file input stays focusable (sr-only, not hidden), so the drop area works from the keyboard. */}
-          <label className="flex h-24 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line-2 bg-card text-[13px] text-ink-2 transition-colors duration-200 hover:bg-surface-2 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50">
-            <FileUp {...ICON} className="text-muted-foreground" />
-            {file ?? 'Choose a CSV or Excel file'}
-            <input type="file" accept=".csv,.xls,.xlsx" className="sr-only" onChange={(e) => setFile(e.target.files?.[0]?.name ?? null)} />
-          </label>
-          {file && (
-            <div className="flex flex-col gap-2">
-              <p className="text-[13px] leading-5">
-                File checked. <span className="font-mono">2</span> of <span className="font-mono">3</span> rows can be imported.
-              </p>
-              <Table containerClassName="rounded-lg border bg-card">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="static">Row</TableHead>
-                    <TableHead className="static">Customer</TableHead>
-                    <TableHead className="static">Title</TableHead>
-                    <TableHead className="static">Result</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <TableRow>
-                    <TableCell className="font-mono">2</TableCell>
-                    <TableCell className="font-mono">{CUSTOMERS[0].code}</TableCell>
-                    <TableCell className="py-2 whitespace-normal">Suspicious login from partner network</TableCell>
-                    <TableCell className="py-2 whitespace-normal">Ready to import</TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell className="font-mono">3</TableCell>
-                    <TableCell className="font-mono">{CUSTOMERS[3].code}</TableCell>
-                    <TableCell className="py-2 whitespace-normal">Blocked malware download</TableCell>
-                    <TableCell className="py-2 whitespace-normal">Ready to import</TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell className="font-mono">4</TableCell>
-                    <TableCell className="font-mono text-bad">Not found</TableCell>
-                    <TableCell className="py-2 whitespace-normal">Unknown source alert</TableCell>
-                    <TableCell className="py-2 whitespace-normal text-bad">Customer code not found. Fix the code in the file and import again.</TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </FieldGroup>
-      )}
-    </Sheet>
   );
 }

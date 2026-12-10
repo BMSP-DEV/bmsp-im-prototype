@@ -1,11 +1,11 @@
-import { ArrowRight, Download, PencilLine, RefreshCw, Send, SkipForward, Users } from 'lucide-react';
+import { ArrowRight, CalendarRange, Download, PencilLine, RefreshCw, Send, SkipForward, Users } from 'lucide-react';
 import { fmtAge, fmtDateTime, showPendingViolations } from '../../lib';
-import { planEmails, REPORT_SEND_MODE_LABEL, REPORT_STATE_LABEL, reportFileName, type ReportCheck } from '../../reports';
+import { planEmails, RANGE_FIELD_TEXT, rangeText, REPORT_SEND_MODE_LABEL, REPORT_STATE_LABEL, reportFileName, type ReportCheck } from '../../reports';
 import { ICON, ICON_SM, Pill } from '../../ui';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { LINK, NOTE } from '../flow/parts';
+import { LINK, NOTE } from '../parts';
 import { CHECK_GROUPS, STATE_TONE, STATE_WHY, type Edition } from './model';
 
 /* The pre-send check: everything that stands between this edition and the customer's inbox, in the order it matters —
@@ -99,6 +99,8 @@ export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { 
           );
         })}
 
+        {e.issue.onDemand && <PeriodData e={e} />}
+
         <section className="flex flex-col gap-1.5 border-t pt-3" aria-label="Recipients and file">
           <h3 className="flex items-baseline gap-2 text-xs leading-[18px] font-medium text-ink-2">
             <Users {...ICON_SM} className="muted" />
@@ -169,6 +171,47 @@ export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { 
   );
 }
 
+/* An on-demand edition shows its window and what went into it next to what the data pull counted when it was made. */
+function PeriodData({ e }: { e: Edition }) {
+  const od = e.issue.onDemand;
+  if (!od) return null;
+  const now = e.content?.records ?? null;
+  const same = now && now.incidents === od.pulled.incidents && now.alerts === od.pulled.alerts;
+  const n = (v: number) => v.toLocaleString('en-US');
+  return (
+    <section className="flex flex-col gap-1.5 border-t pt-3" aria-label="Period and data">
+      <h3 className="flex items-baseline gap-2 text-xs leading-[18px] font-medium text-ink-2">
+        <CalendarRange {...ICON_SM} className="muted" />
+        Period and data
+      </h3>
+      <dl className="flex flex-col gap-1.5">
+        <Row label="Range">
+          <span className="font-mono text-xs [overflow-wrap:anywhere]">{rangeText(e.issue.periodStart, e.issue.periodEnd)}</span>
+        </Row>
+        <Row label="In document">
+          {now ? (
+            <span>
+              <span className="font-mono">{n(now.incidents)}</span> {now.incidents === 1 ? 'incident' : 'incidents'} · <span className="font-mono">{n(now.alerts)}</span> {now.alerts === 1 ? 'alert' : 'alerts'}
+            </span>
+          ) : (
+            '—'
+          )}
+        </Row>
+        <Row label="Data pull">
+          <span className={cn(!same && 'text-warn')}>
+            <span className="font-mono">{n(od.pulled.incidents)}</span> · <span className="font-mono">{n(od.pulled.alerts)}</span>
+            <span className="text-muted-foreground"> · {same ? 'Matches' : 'Changed since the pull. Refresh data to take a new pull.'}</span>
+          </span>
+        </Row>
+        <Row label="Made by">
+          {od.by} · <span className="font-mono text-xs">{fmtDateTime(od.at)}</span>
+        </Row>
+      </dl>
+      <p className={NOTE}>{RANGE_FIELD_TEXT}</p>
+    </section>
+  );
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline gap-2 text-[13px] leading-5">
@@ -189,10 +232,10 @@ function Fix({ check, e, act, canWrite, canPlan }: { check: ReportCheck; e: Edit
     );
   if (check.id === 'waf-error' || check.id === 'waf-missing')
     return !canWrite ? (
-      <p className={NOTE}>Connections are fixed in Admin Console, which is not in this round yet.</p>
+      <p className={NOTE}>The WAF connection is fixed outside IM2.</p>
     ) : (
       <>
-        <p className={NOTE}>Connections are fixed in Admin Console, which is not in this round yet. To send on time, skip this section.</p>
+        <p className={NOTE}>The WAF connection is fixed outside IM2. To send on time, skip this section.</p>
         <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={() => act.skipWaf('waf')}>
           <SkipForward {...ICON_SM} />
           Skip WAF in this edition

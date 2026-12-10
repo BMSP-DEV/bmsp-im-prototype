@@ -5,7 +5,7 @@ import { ICON, ICON_SM, Pill, Popover } from '../../ui';
 import type { ReportSectionId } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
-import { NOTE } from '../flow/parts';
+import { NOTE } from '../parts';
 import type { Edition, OutlineRow } from './model';
 
 /* The outline is the plan's table of contents for this one edition: every slot in order with what became of it, and
@@ -76,7 +76,7 @@ export function Outline({
           </Button>
         </div>
         <p className={cn(NOTE, 'truncate')} title={plural(to.length, 'recipient address', 'recipient addresses')}>
-          {REPORT_CADENCE_LABEL[e.plan.cadence]} · {REPORT_FORMAT_LABEL[e.plan.format]} · {REPORT_LANGUAGE_LABEL[e.plan.language]} · Recipients <span className="font-mono">{to.length}</span>
+          {e.issue.onDemand ? 'On demand' : REPORT_CADENCE_LABEL[e.plan.cadence]} · {REPORT_FORMAT_LABEL[e.plan.format]} · {REPORT_LANGUAGE_LABEL[e.plan.language]} · Recipients <span className="font-mono">{to.length}</span>
         </p>
       </header>
 

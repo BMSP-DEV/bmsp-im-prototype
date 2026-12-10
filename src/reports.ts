@@ -1,13 +1,13 @@
 import { fmtDateTime, fmtTime, plural, slaOf, violationState } from './lib';
 import { CUSTOMERS } from './mock';
-import { aggregateWindow, ruleFor, samePolicy } from './policies';
+import { aggregateWindow, effectiveRule, samePolicy } from './policies';
 import { DAY, HOUR, MIN, dayStartOf, daySummary, eventsAt, sourceStatus, thresholdOf, type SourceStatus } from './sources';
 import type {
   Customer,
   Incident,
-  IngestChannel,
   LogSource,
   PolicyAction,
+  PolicyDefaultUse,
   PolicyRule,
   PolicySeen,
   ReportAdviceItem,
@@ -17,6 +17,7 @@ import type {
   ReportIntelItem,
   ReportIssue,
   ReportLanguage,
+  ReportPeriodPick,
   ReportPlan,
   ReportSectionId,
   ReportSectionSlot,
@@ -130,9 +131,124 @@ export function reportNo(cadence: ReportCadence, periodStart: number) {
   return cadence === 'daily' ? `${pad(d.getDate())}${tail}` : tail;
 }
 
-/* รายงานประจำวัน-วารี ประกันภัย-09122569.pdf */
-export const reportFileName = (plan: ReportPlan, issue: ReportIssue, customer: Customer) =>
-  `${plan.name}-${customer.name}-${reportNo(plan.cadence, issue.periodStart)}.${plan.format}`.replace(/[\\/:*?"<>|]/g, '-');
+/* รายงานประจำวัน-วารี ประกันภัย-09122569.pdf; an on-demand edition carries its range: …-2026-10-01_2026-12-31.pdf */
+export const reportFileName = (plan: ReportPlan, issue: ReportIssue, customer: Customer) => {
+  const od = issue.onDemand;
+  const p = planFor(plan, issue);
+  const tail = od ? `${od.from}_${od.to}` : reportNo(p.cadence, issue.periodStart);
+  return `${p.name}-${customer.name}-${tail}.${p.format}`.replace(/[\\/:*?"<>|]/g, '-');
+};
+
+/* ---------- Periods picked by a person (IM-29, IM-30) ---------- */
+
+/* A picked period is whole calendar days in Thai time (ICT, UTC+7), whatever zone the browser is in, filtered by when
+   an incident was detected. Quarters are calendar quarters: Q1 is January to March. A plan's own editions keep the
+   Securonix day (07:00 to 07:00) they always had. */
+export const ICT_OFFSET = 7 * HOUR;
+export const RANGE_KIND_LABEL: Record<ReportPeriodPick['kind'], string> = { day: 'Day', month: 'Month', quarter: 'Quarter', year: 'Year', custom: 'Custom range' };
+export const RANGE_FIELD_TEXT = 'Filtered by incident detect time, Thai time (ICT, UTC+7). The first and last day are both included.';
+
+const isoParts = (iso: string) => iso.split('-').map(Number) as [number, number, number];
+const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
+/* Midnight that starts a calendar day in Thai time. */
+export const ictDayStart = (iso: string) => {
+  const [y, m, d] = isoParts(iso);
+  return Date.UTC(y, m - 1, d) - ICT_OFFSET;
+};
+export const ictIso = (t: number) => new Date(t + ICT_OFFSET).toISOString().slice(0, 10);
+const lastDayOf = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+/* [start, end): from midnight of the first day to midnight after the last, so both days are in. */
+export const rangeBounds = (pick: Pick<ReportPeriodPick, 'from' | 'to'>) => ({ start: ictDayStart(pick.from), end: ictDayStart(pick.to) + DAY });
+
+export const pickDay = (iso: string): ReportPeriodPick => ({ kind: 'day', from: iso, to: iso });
+export const pickMonth = (y: number, m: number): ReportPeriodPick => ({ kind: 'month', from: isoOf(y, m, 1), to: isoOf(y, m, lastDayOf(y, m)) });
+export const pickQuarter = (y: number, q: number): ReportPeriodPick => ({ kind: 'quarter', from: isoOf(y, q * 3, 1), to: isoOf(y, q * 3 + 2, lastDayOf(y, q * 3 + 2)) });
+export const pickYear = (y: number): ReportPeriodPick => ({ kind: 'year', from: isoOf(y, 0, 1), to: isoOf(y, 11, 31) });
+
+const MON = EN_MONTH.map((m) => m.slice(0, 3));
+export const fmtIsoDate = (iso: string) => {
+  const [y, m, d] = isoParts(iso);
+  return `${d} ${MON[m - 1]} ${y}`;
+};
+const fmtIsoDateTh = (iso: string) => {
+  const [y, m, d] = isoParts(iso);
+  return `${d} ${TH_MONTH[m - 1]} ${y + 543}`;
+};
+/* "1 Oct 2026 00:00", read in Thai time. */
+export const fmtIct = (t: number) => {
+  const d = new Date(t + ICT_OFFSET);
+  return `${fmtIsoDate(ictIso(t))} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+};
+/* "1 Oct 2026 00:00 – 31 Dec 2026 23:59 ICT": the last minute is the last one included. */
+export const rangeText = (start: number, end: number) => `${fmtIct(start)} – ${fmtIct(end - MIN)} ICT`;
+export const rangeDays = (pick: Pick<ReportPeriodPick, 'from' | 'to'>) => Math.round((ictDayStart(pick.to) - ictDayStart(pick.from)) / DAY) + 1;
+
+/* "Q4 2026", "November 2026", "10 Dec 2026", "1 Nov 2026 – 15 Dec 2026"; Thai plans get Thai months and the Buddhist year. */
+export function rangeLabel(pick: ReportPeriodPick, language: ReportLanguage = 'en') {
+  const [y, m] = isoParts(pick.from);
+  const th = language === 'th';
+  if (pick.kind === 'year') return th ? `ปี ${y + 543}` : String(y);
+  if (pick.kind === 'quarter') return th ? `ไตรมาส ${Math.floor((m - 1) / 3) + 1}/${y + 543}` : `Q${Math.floor((m - 1) / 3) + 1} ${y}`;
+  if (pick.kind === 'month') return th ? `${TH_MONTH[m - 1]} ${y + 543}` : `${EN_MONTH[m - 1]} ${y}`;
+  const one = th ? fmtIsoDateTh : fmtIsoDate;
+  return pick.from === pick.to ? one(pick.from) : `${one(pick.from)} – ${one(pick.to)}`;
+}
+
+/* An on-demand edition reads like a daily one for a single day and like a monthly one, day by day, for anything
+   longer. Its file format is the one picked for it. The plan itself is not changed. */
+export function planFor(plan: ReportPlan, issue: ReportIssue): ReportPlan {
+  const od = issue.onDemand;
+  return od ? { ...plan, cadence: od.from === od.to ? 'daily' : 'monthly', format: od.format } : plan;
+}
+
+export const issuePeriodText = (plan: ReportPlan, issue: ReportIssue, language: ReportLanguage = 'en') =>
+  issue.onDemand ? rangeLabel(issue.onDemand, language) : periodLabel(plan.cadence, issue.periodStart, language);
+
+/* 01102569-31122569 for a picked range, as the old numbers wrote a day. */
+export const issueReportNo = (plan: ReportPlan, issue: ReportIssue) => {
+  const od = issue.onDemand;
+  if (!od) return reportNo(plan.cadence, issue.periodStart);
+  const no = (iso: string) => {
+    const [y, m, d] = isoParts(iso);
+    return `${pad(d)}${pad(m)}${y + 543}`;
+  };
+  return `${no(od.from)}-${no(od.to)}`;
+};
+
+export interface ReportPull {
+  /* Every incident detected inside the range, oldest first. */
+  incidents: ReportCaseRow[];
+  alerts: number;
+  /* The nearest incidents just outside the range, which must not be in it. */
+  before: ReportCaseRow | null;
+  after: ReportCaseRow | null;
+}
+
+/* The data pull the document is built from, shown before it is made so the two can be compared. */
+export function pullRange(customerId: string, start: number, end: number, ctx: ReportCtx, now = Date.now()): ReportPull {
+  const customer = ctx.customers.find((c) => c.id === customerId) as Customer;
+  const near = (from: number, to: number) => (from >= now ? [] : casesIn(customer, from, to, ctx, now).rows);
+  return {
+    incidents: casesIn(customer, start, end, ctx, now).rows,
+    alerts: alertsIn(customerId, start, end, ctx).total.fromSiem,
+    before: near(start - DAY, start).at(-1) ?? null,
+    after: near(end, end + DAY)[0] ?? null,
+  };
+}
+
+/* The pull as a CSV the reviewer can open next to the document. Times are Thai time. */
+export function pullCsv(pull: ReportPull, customer: Customer, start: number, end: number) {
+  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const lines = [
+    `# ${customer.name} (${customer.code}) · ${rangeText(start, end)}`,
+    `# ${RANGE_FIELD_TEXT}`,
+    `# ${plural(pull.incidents.length, 'incident')} · ${plural(pull.alerts, 'alert')}`,
+    ['incident', 'detected_ict', 'severity', 'status', 'title', 'owner'].join(','),
+    ...pull.incidents.map((r) => [r.id, fmtIct(r.detectedAt), r.severity, r.status, q(r.title), q(r.assignee ?? '')].join(',')),
+  ];
+  return `﻿${lines.join('\r\n')}\r\n`;
+}
 
 /* Every address on the plan's departments, once. */
 export const planEmails = (plan: ReportPlan, customer: Customer) => [
@@ -151,7 +267,7 @@ export const REPORT_STATE_LABEL: Record<ReportIssueState, string> = {
 };
 
 export type ReportCheckLevel = 'block' | 'warn' | 'info';
-export type ReportCheckId = 'manual-empty' | 'waf-error' | 'waf-missing' | 'no-recipient' | 'pending-alerts' | 'flow-error' | 'sources-stopped' | 'optional-empty';
+export type ReportCheckId = 'manual-empty' | 'waf-error' | 'waf-missing' | 'no-recipient' | 'pending-alerts' | 'sources-stopped' | 'optional-empty' | 'period-open';
 
 /* Each kind of check has one level, and the block ones say which state they hold the issue in. */
 export const REPORT_CHECK_KIND: Record<ReportCheckId, { level: ReportCheckLevel; holds: 'blocked' | 'input' | null }> = {
@@ -160,9 +276,9 @@ export const REPORT_CHECK_KIND: Record<ReportCheckId, { level: ReportCheckLevel;
   'waf-missing': { level: 'block', holds: 'blocked' },
   'no-recipient': { level: 'block', holds: 'blocked' },
   'pending-alerts': { level: 'warn', holds: null },
-  'flow-error': { level: 'warn', holds: null },
   'sources-stopped': { level: 'info', holds: null },
   'optional-empty': { level: 'info', holds: null },
+  'period-open': { level: 'warn', holds: null },
 };
 
 export interface ReportCheck {
@@ -184,12 +300,15 @@ export function issueState(issue: ReportIssue, checks: ReportCheck[]): ReportIss
   return 'review';
 }
 
-export const issueDueAt = (plan: ReportPlan, issue: ReportIssue) => issue.periodEnd + plan.dueHours * HOUR;
+/* An on-demand edition is due its plan's hours after it was made, not after its period ended. */
+export const issueDueAt = (plan: ReportPlan, issue: ReportIssue) => (issue.onDemand ? issue.onDemand.at : issue.periodEnd) + plan.dueHours * HOUR;
 /* Separate from the state: an issue in any state but sent can be late. */
 export const issueOverdue = (plan: ReportPlan, issue: ReportIssue, now = Date.now()) => !issue.sent && now > issueDueAt(plan, issue);
 
 /* The sidebar's number: every issue whose period has ended and that has not gone out. */
-export const reportsToHandle = (issues: ReportIssue[], now = Date.now()) => issues.filter((i) => !i.sent && i.periodEnd <= now).length;
+export const reportsToHandle = (issues: ReportIssue[], now = Date.now()) => issues.filter((i) => isWaiting(i, now)).length;
+/* An on-demand edition was asked for, so it waits from the moment it is made, even for a period still running. */
+export const isWaiting = (issue: ReportIssue, now = Date.now()) => !issue.sent && (Boolean(issue.onDemand) || issue.periodEnd <= now);
 
 /* The previous edition's recommendations, copied as a starting draft. Empty when there is none. */
 export function adviceDraft(issue: ReportIssue, issues: ReportIssue[]): ReportAdviceItem[] {
@@ -210,9 +329,14 @@ export interface ReportCtx {
   violations: Violation[];
   policies: PolicyRule[];
   policySeen: PolicySeen[];
-  channels: IngestChannel[];
   wafLinks: WafLink[];
+  /* Default (master) policies and each Site's use of them, so a report counts the rule actually in effect. */
+  policyDefaults?: PolicyRule[];
+  policyDefaultUse?: PolicyDefaultUse[];
 }
+
+/* The rule in effect for a Site: its own first, then the default. */
+const ruleIn = (ctx: ReportCtx, customerId: string, policy: string) => effectiveRule(ctx.policies, ctx.policyDefaults ?? [], ctx.policyDefaultUse ?? [], customerId, policy).rule;
 
 export interface ReportCover {
   reportNo: string;
@@ -222,6 +346,10 @@ export interface ReportCover {
   periodStart: number;
   periodEnd: number;
   periodText: string;
+  /* The exact window as printed under the period. */
+  rangeText: string;
+  onDemand: boolean;
+  records: { incidents: number; alerts: number } | null;
   language: ReportLanguage;
   format: ReportFormat;
   /* An Excel file gets its cover as a header sheet. */
@@ -387,11 +515,15 @@ export interface ReportContent {
   /* Data of the sections that are in (and of empty manual ones), by id. */
   data: Partial<ReportSectionData>;
   checks: ReportCheck[];
+  /* On-demand editions only: what went into the document, to compare with the data pull. */
+  records: { incidents: number; alerts: number } | null;
 }
 
 const ALERT_SECTIONS: ReportSectionId[] = ['alerts', 'logins', 'top', 'raw'];
 
-export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportCtx, now = Date.now()): ReportContent {
+export function reportContent(basePlan: ReportPlan, issue: ReportIssue, ctx: ReportCtx, now = Date.now()): ReportContent {
+  const plan = planFor(basePlan, issue);
+  const od = issue.onDemand;
   const customer = ctx.customers.find((c) => c.id === plan.customerId) as Customer;
   const p = { start: issue.periodStart, end: issue.periodEnd };
   const mine = ctx.sources.filter((s) => s.customerId === customer.id);
@@ -401,6 +533,9 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
   const check = (id: ReportCheckId, text: string, more: Partial<ReportCheck> = {}) => checks.push({ id, level: REPORT_CHECK_KIND[id].level, text, ...more });
   let alertsMemo: ReportAlerts | undefined;
   const alerts = () => (alertsMemo ??= alertsIn(customer.id, p.start, p.end, ctx));
+  let casesMemo: ReportCases | undefined;
+  const cases = () => (casesMemo ??= casesIn(customer, p.start, p.end, ctx, now));
+  const records = () => ({ incidents: cases().rows.length, alerts: alerts().total.fromSiem });
 
   for (const slot of normalizeSections(plan.sections)) {
     const id = slot.id;
@@ -433,14 +568,16 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
       }
     } else {
       put('in');
-      if (id === 'cover') data.cover = coverOf(plan, issue, customer);
+      if (id === 'cover') data.cover = coverOf(plan, issue, customer, od ? records() : null);
       if (id === 'sources') data.sources = plan.cadence === 'daily' ? sourcesInDay(mine, p.start, p.end, ctx.silenceH, now) : sourcesInMonth(mine, p.start, p.end, ctx.silenceH, now);
       if (id === 'volume') data.volume = plan.cadence === 'daily' ? volumeInDay(mine, p.start, now) : volumeInMonth(mine, p.start, p.end, now);
       if (id === 'alerts') data.alerts = alerts();
       if (id === 'logins') data.logins = withTotal(alerts().rows.filter((r) => r.login));
-      if (id === 'cases') data.cases = casesIn(customer, p.start, p.end, ctx, now);
-      if (id === 'open-cases') data['open-cases'] = { rows: ctx.incidents.filter((i) => i.customerId === customer.id && i.status !== 'closed').sort(byTime).map(caseRow) };
-      if (id === 'sla') data.sla = plan.cadence === 'monthly' ? { basis: 'kpi', ...customer.kpi } : slaInDay(ctx.incidents, customer, p.start, p.end, now);
+      if (id === 'cases') data.cases = cases();
+      /* A picked range lists only the open incidents detected inside it. */
+      if (id === 'open-cases') data['open-cases'] = { rows: ctx.incidents.filter((i) => i.customerId === customer.id && i.status !== 'closed' && (!od || (i.detectedAt >= p.start && i.detectedAt < p.end))).sort(byTime).map(caseRow) };
+      /* The monthly KPI is the customer's running figure, so a picked range is timed from its own incidents instead. */
+      if (id === 'sla') data.sla = plan.cadence === 'monthly' && !od ? { basis: 'kpi', ...customer.kpi } : slaInDay(ctx.incidents, customer, p.start, p.end, now);
       if (id === 'top') data.top = topOf(alerts(), customer.id, mine);
       if (id === 'raw') data.raw = rawOf(alerts(), customer.id, p.start, p.end, ctx);
     }
@@ -450,9 +587,6 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
   if (ALERT_SECTIONS.some(used)) {
     const pending = alerts().total.pending;
     if (pending) check('pending-alerts', `${plural(pending, 'alert')} in this period ${pending === 1 ? 'is' : 'are'} still waiting for triage in Violations. Figures may change.`, { sectionId: 'alerts', link: { href: '#/violations', label: 'Go to Violations', customerId: customer.id } });
-    for (const ch of ctx.channels.filter((c) => c.customerId === customer.id && c.error && c.error.since < p.end)) {
-      check('flow-error', `Pipeline ${ch.name} has failed since ${fmtDateTime(ch.error!.since)}. Alerts may be missing.`, { sectionId: 'alerts', link: { href: '#/flow', label: 'View flow status', customerId: customer.id } });
-    }
   }
   if (used('sources')) {
     /* A month's rows show today's status, so what happened in the month is read from the sources themselves. */
@@ -463,19 +597,23 @@ export function reportContent(plan: ReportPlan, issue: ReportIssue, ctx: ReportC
     if (parts.length) check('sources-stopped', `Log sources: ${parts.join(' · ')}. The report states this.`, { sectionId: 'sources' });
   }
   if (!planEmails(plan, customer).length) check('no-recipient', 'No recipients selected.');
+  if (od && p.end > now) check('period-open', `This period runs to ${fmtIct(p.end - MIN)}. Figures cover data up to ${fmtIct(now)} and will change.`);
 
-  return { sections, data, checks };
+  return { sections, data, checks, records: od ? records() : null };
 }
 
-function coverOf(plan: ReportPlan, issue: ReportIssue, customer: Customer): ReportCover {
+function coverOf(plan: ReportPlan, issue: ReportIssue, customer: Customer, records: ReportCover['records']): ReportCover {
   return {
-    reportNo: reportNo(plan.cadence, issue.periodStart),
+    reportNo: issueReportNo(plan, issue),
     title: plan.name,
     customerName: customer.name,
     customerCode: customer.code,
     periodStart: issue.periodStart,
     periodEnd: issue.periodEnd,
-    periodText: periodLabel(plan.cadence, issue.periodStart, plan.language),
+    periodText: issuePeriodText(plan, issue, plan.language),
+    rangeText: issue.onDemand ? rangeText(issue.periodStart, issue.periodEnd) : periodRange(issue.periodStart, issue.periodEnd),
+    onDemand: Boolean(issue.onDemand),
+    records,
     language: plan.language,
     format: plan.format,
     sheet: plan.format === 'xlsx',
@@ -617,7 +755,7 @@ function alertsIn(customerId: string, start: number, end: number, ctx: ReportCtx
   for (const v of waiting) if (!names.some((n) => samePolicy(n.policy, v.policy))) names.push({ policy: v.policy, perDay: 0, lastAt: v.at });
 
   const rows = names.map(({ policy, perDay, lastAt }): ReportAlertRow => {
-    const rule = ruleFor(ctx.policies, customerId, policy);
+    const rule = ruleIn(ctx, customerId, policy);
     const live = rule?.active ? rule : undefined;
     const row: ReportAlertRow = { policy, rule: rule ? (rule.active ? rule.action : 'off') : null, login: LOGIN_POLICY.test(policy), ...ZERO };
     for (let day = start; day < end; day += DAY) {
@@ -700,7 +838,7 @@ function rawOf(alerts: ReportAlerts, customerId: string, start: number, end: num
   const rows: ReportRawRow[] = [];
   for (const r of alerts.rows) {
     const seen = ctx.violations.find((v) => v.customerId === customerId && samePolicy(v.policy, r.policy));
-    const rule = ruleFor(ctx.policies, customerId, r.policy);
+    const rule = ruleIn(ctx, customerId, r.policy);
     const threat = seen?.threat ?? THREAT_BY_WORD.find(([re]) => re.test(r.policy))?.[1] ?? 'Suspicious activity';
     const severity: ViolationSeverity = seen?.severity ?? rule?.severity ?? (['low', 'medium', 'high'] as const)[hashOf(`${customerId}|${r.policy}|sev`) % 3];
     const entityKind = r.login || /account|admin|privileged|mailbox|user/i.test(r.policy) ? 'account' : 'ip';
@@ -741,11 +879,12 @@ function pastCases(customer: Customer, start: number, end: number, ctx: ReportCt
   const order = Math.max(0, CUSTOMERS.findIndex((c) => c.id === customer.id));
   const seen = ctx.policySeen.filter((x) => x.customerId === customer.id);
   const rows: ReportCaseRow[] = [];
-  for (let day = start; day < end && day < firstDay; day += DAY) {
+  /* Whole days only, so a day that starts at midnight Thai time never overlaps the seed's own cases. */
+  for (let day = start; day < end && day + DAY <= firstDay; day += DAY) {
     const base = first - Math.round((firstDay - day) / DAY) * CUSTOMERS.length * CASE_SLOTS + order * CASE_SLOTS;
     const today: ReportCaseRow[] = [];
     for (const x of seen) {
-      const rule = ruleFor(ctx.policies, customer.id, x.policy);
+      const rule = ruleIn(ctx, customer.id, x.policy);
       if (!rule?.active || rule.action === 'ignore') continue;
       const { ruled } = dayAlerts(customer.id, x.policy, x.events / 30, x.lastAt, rule, day);
       if (!ruled) continue;
@@ -765,13 +904,54 @@ function pastCases(customer: Customer, start: number, end: number, ctx: ReportCt
         });
       }
     }
-    today.sort((a, z) => a.detectedAt - z.detectedAt).forEach((r, j) => rows.push({ ...r, id: `INC-26-${String(base + j).padStart(5, '0')}` }));
+    today.sort((a, z) => a.detectedAt - z.detectedAt).forEach((r, j) => rows.push({ ...r, id: pastId(base + j, r.detectedAt) }));
   }
   return rows;
 }
 
+/* Far enough back the running number goes below zero; those older cases wrap into their own year's numbers. */
+const pastId = (n: number, at: number) => (n > 0 ? `INC-26-${String(n).padStart(5, '0')}` : `INC-${String(new Date(at + ICT_OFFSET).getUTCFullYear() % 100).padStart(2, '0')}-${String(((n % 100_000) + 100_000) % 100_000).padStart(5, '0')}`);
+
+/* Archived incidents placed on the edges of the periods a reviewer is most likely to pick: the first and last minute
+   of yesterday, last month, last quarter and last year in Thai time, and the minute just outside each. They make the
+   boundaries of a picked range checkable: the edge ones must be in, the outside ones must not. */
+const BOUNDARY_TITLES = ['Suspicious VPN login from new country', 'Multiple failed logins followed by success', 'Malware detected on endpoint', 'Privileged account used outside business hours'];
+const BOUNDARY_OWNERS = ['นิดา ส.', 'ธนวัฒน์ ร.', 'อรทัย ม.'];
+export function boundaryInstants(now = NOW) {
+  const today = ictIso(now);
+  const [y, m] = isoParts(today);
+  const yesterday = ictIso(ictDayStart(today) - DAY);
+  const lastMonth = m === 1 ? pickMonth(y - 1, 11) : pickMonth(y, m - 2);
+  const q = Math.floor((m - 1) / 3);
+  const lastQuarter = q === 0 ? pickQuarter(y - 1, 3) : pickQuarter(y, q - 1);
+  const ranges = [pickDay(yesterday), lastMonth, lastQuarter, pickYear(y - 1)].map(rangeBounds);
+  const at = new Set<number>();
+  for (const r of ranges) for (const t of [r.start - MIN, r.start, r.end - MIN, r.end]) if (t < now) at.add(t);
+  return [...at].sort((a, z) => a - z);
+}
+const BOUNDARY_AT = boundaryInstants();
+
+function boundaryCases(customer: Customer, start: number, end: number): ReportCaseRow[] {
+  const order = Math.max(0, CUSTOMERS.findIndex((c) => c.id === customer.id));
+  return BOUNDARY_AT.flatMap((at, k) =>
+    at >= start && at < end
+      ? [
+          {
+            id: `INC-${String(new Date(at + ICT_OFFSET).getUTCFullYear() % 100).padStart(2, '0')}-${String(90_000 + order * 100 + k).padStart(5, '0')}`,
+            title: BOUNDARY_TITLES[(k + order) % BOUNDARY_TITLES.length],
+            severity: (['high', 'medium', 'low', 'critical'] as const)[(k + order) % 4],
+            status: 'closed' as const,
+            detectedAt: at,
+            assignee: BOUNDARY_OWNERS[(k + order) % BOUNDARY_OWNERS.length],
+            inList: false,
+          },
+        ]
+      : [],
+  );
+}
+
 function casesIn(customer: Customer, start: number, end: number, ctx: ReportCtx, now: number): ReportCases {
-  const rows = [...pastCases(customer, start, end, ctx, now), ...inPeriod(ctx.incidents, customer.id, start, end).map(caseRow)].sort((a, z) => a.detectedAt - z.detectedAt);
+  const rows = [...pastCases(customer, start, end, ctx, now), ...boundaryCases(customer, start, end), ...inPeriod(ctx.incidents, customer.id, start, end).map(caseRow)].sort((a, z) => a.detectedAt - z.detectedAt);
   const bySeverity: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
   const policies = new Map<string, { policy: string; severity: Severity; cases: number }>();
   for (const r of rows) {

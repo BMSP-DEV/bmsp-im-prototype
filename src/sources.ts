@@ -252,10 +252,11 @@ const ROWS: Row[] = [
   ['mnr', 'MNR-EDR', 'mnr-defender', null, 'Microsoft Defender for Endpoint', 'edr', 'Microsoft Defender', 210],
   ['mnr', 'MNR-WinSec', 'mnr-dc-01', '10.90.1.10', 'Windows Server 2016', 'identity', 'Windows Security', 150],
 
-  /* คลังข้าว ฟู้ดส์: a branch firewall went quiet this afternoon and nobody has called the customer yet. */
+  /* คลังข้าว ฟู้ดส์: a branch firewall went quiet this afternoon and nobody has called the customer yet; another dropped out
+     for two and a half hours and came back an hour ago. */
   ['kkf', 'KKF-FortiGate', 'kkf-fgt-hq-01', '10.100.0.1', 'FortiOS 7.2', 'firewall', 'FortiGate', 320],
   ['kkf', 'KKF-FortiGate', 'kkf-fgt-br-03', '10.103.0.1', 'FortiOS 7.0', 'firewall', 'FortiGate', 95, { stoppedAt: ago(5 * 60 + 20) }],
-  ['kkf', 'KKF-FortiGate', 'kkf-fgt-br-04', '10.104.0.1', 'FortiOS 7.0', 'firewall', 'FortiGate', 90],
+  ['kkf', 'KKF-FortiGate', 'kkf-fgt-br-04', '10.104.0.1', 'FortiOS 7.0', 'firewall', 'FortiGate', 90, { holes: [[ago(3 * 60 + 40), ago(60 + 10)]] }],
   ['kkf', 'KKF-EDR', 'kkf-defender', null, 'Microsoft Defender for Endpoint', 'edr', 'Microsoft Defender', 180],
 ];
 
@@ -291,7 +292,7 @@ export const SOURCES: LogSource[] = ROWS.map(([customerId, resourceGroup, host, 
   };
 });
 
-/* Groups the SIEM sends that nobody has bound. The solar farm is new at ภูผา; its alerts wait on Flow Status. */
+/* Groups the SIEM sends that nobody has bound. The solar farm is new at ภูผา. */
 export const UNMAPPED_GROUPS: UnmappedGroup[] = [
   { resourceGroup: 'PPE-OT-SOLARFARM', tenant: 'PHUPHA ENERGY', customerId: 'ppe', firstSeenAt: ago(131), events24h: 18_420, hosts: ['sf-scada-gw-01', 'sf-historian-01'] },
   { resourceGroup: 'LAB-SYSLOG-TEST', tenant: 'SOC SHARED', customerId: null, firstSeenAt: daysAgo(3) - 95 * MIN, events24h: 2_140, hosts: ['lab-syslog-01'] },

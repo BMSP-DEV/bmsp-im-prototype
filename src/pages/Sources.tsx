@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ClipboardPaste, Plus, Search, Timer } from 'lucide-react';
-import { flowOpen } from '../flows';
+import { ArrowLeft, BellRing, ClipboardPaste, Plus, Search, Timer } from 'lucide-react';
 import { hasOpenLayer, isTyping, lettersOff, plural, useMemory, useNow } from '../lib';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { sourcesToHandle, sourceStatus } from '../sources';
-import { EmptyState, ICON, Keycap, Popover } from '../ui';
-import type { LogSource, UnmappedGroup } from '../types';
+import { ALERT_KIND_LABEL, SIMULATE_LABEL, OUTCOME_LABEL, type Simulate } from '../sourceChecks';
+import { EmptyState, ICON, ICON_SM, Keycap, Popover } from '../ui';
+import type { LogAlert, LogSource, SourceGroup, SourceQuery, UnmappedGroup } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -21,22 +21,43 @@ import { PasteSheet } from './sources/PasteSheet';
 import { GroupCard, SourceCard } from './sources/Queue';
 import { SourceDetail, type SourceActions } from './sources/SourceDetail';
 import { SourceSheet } from './sources/SourceSheet';
+import { ChannelSheet, GroupSheet, QuerySheet } from './sources/CheckSheets';
+import { WatchBoard, watchesOf, watchHealth, WatchLine, type Watch, type WatchActions } from './sources/Groups';
 
 /* Log sources: are the customers' devices still sending to Securonix. Two tabs over one list pane. Needs attention is a work
-   queue for the shift, cleared one decision at a time like Flow Status, and its number is the sidebar's. Customers is one
+   queue for the shift, cleared one decision at a time, and its number is the sidebar's. Customers is one
    customer's logging at a time: the day's volume, 30 days, and every source by hour on navy. A source opens the same
    detail in both, and its customer's name crosses from one tab to the other. */
 
 const TABS: { id: Tab; label: string; short: string }[] = [
   { id: 'todo', label: 'Needs attention: offline or never received and customer not told, plus unbound resource groups', short: 'Needs attention' },
   { id: 'customers', label: 'Customers: log volume and hourly source map per customer', short: 'Customers' },
+  { id: 'groups', label: 'Groups: device groups, the log checks on them and the alerts they sent', short: 'Groups' },
 ];
 
-type SheetState = { kind: 'add'; customerId: string | null } | { kind: 'edit'; s: LogSource } | { kind: 'paste'; customerId: string | null } | { kind: 'bind'; g: UnmappedGroup } | null;
+type SheetState =
+  | { kind: 'add'; customerId: string | null }
+  | { kind: 'edit'; s: LogSource }
+  | { kind: 'paste'; customerId: string | null }
+  | { kind: 'bind'; g: UnmappedGroup }
+  | { kind: 'group'; group: SourceGroup | null; customerId: string | null }
+  | { kind: 'query'; query: SourceQuery | null; customerId: string; scope: SourceQuery['scope'] | null }
+  | { kind: 'channels' }
+  | null;
+
+/* What a set of sent alerts says, in one toast line. */
+function firedText(fired: LogAlert[], host: (id: string | null) => string) {
+  const sent = fired.filter((a) => a.kind !== 'failed');
+  if (!sent.length) return null;
+  const a = sent[0];
+  const where = a.deliveries.length ? `to ${a.deliveries.length} ${a.deliveries.length === 1 ? 'destination' : 'destinations'}` : 'with no destination set';
+  const what = a.kind === 'reminder' ? `Reminder ${a.reminder}` : ALERT_KIND_LABEL[a.kind as keyof typeof ALERT_KIND_LABEL];
+  return sent.length === 1 ? `${what} sent for ${host(a.sourceId)} ${where}.` : `${plural(sent.length, 'alert')} sent: ${sent.map((x) => host(x.sourceId)).join(', ')}.`;
+}
 
 export function SourcesPage() {
   const store = useStore();
-  const { sources, unmappedGroups, dismissedGroups, silenceH, customers, scope, customerOf, flowItems, toast, can } = store;
+  const { sources, unmappedGroups, dismissedGroups, silenceH, customers, scope, customerOf, toast, can, sourceMonitor } = store;
   const canEdit = can('sources', 'edit');
   const canManage = can('sources', 'manage');
   const now = useNow(30_000);
@@ -49,6 +70,7 @@ export function SourcesPage() {
   const [srcId, setSrcId] = useMemory<string | null>('sources:src', null);
   const [day, setDay] = useMemory<number | null>('sources:day', null);
   const [win, setWin] = useMemory<Win>('sources:win', 'live');
+  const [watchKey, setWatchKey] = useMemory<string | null>('sources:watch', null);
   const [phoneDetail, setPhoneDetail] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   /* Where the picked card sat. When an action takes it out of its place, the card that slides in is picked. */
@@ -79,6 +101,68 @@ export function SourcesPage() {
   const custRows = custAll.filter((r) => !query || r.customer.name.toLowerCase().includes(query) || r.sources.some((s) => matchSource(s, query)));
   const custRow = custRows.find((r) => r.customer.id === cust) ?? custRows[0];
 
+  /* ---------- Groups ---------- */
+  const watches = useMemo(() => watchesOf(sourceMonitor, sources, (id) => !scope || scope.includes(id)), [sourceMonitor, sources, scope]);
+  const watchRows = watches.filter((w) => {
+    if (!query) return true;
+    const ids = w.kind === 'group' ? w.group.sourceIds : [w.source.id];
+    const name = w.kind === 'group' ? w.group.name : w.source.host;
+    return [name, customerOf(w.kind === 'group' ? w.group.customerId : w.source.customerId).name].some((v) => v.toLowerCase().includes(query)) || sources.some((s) => ids.includes(s.id) && matchSource(s, query));
+  });
+  const watch: Watch | undefined = watchRows.find((w) => w.key === watchKey) ?? watchRows[0];
+  const watchBad = watches.filter((w) => watchHealth(sourceMonitor, w, sources).missing.length > 0).length;
+  const hostOf = (id: string | null) => sources.find((s) => s.id === id)?.host ?? 'a device';
+
+  const watchActs = (w: Watch): WatchActions => {
+    const customerId = w.kind === 'group' ? w.group.customerId : w.source.customerId;
+    return {
+      editGroup: canManage && w.kind === 'group' ? () => setSheet({ kind: 'group', group: w.group, customerId }) : undefined,
+      removeGroup:
+        canManage && w.kind === 'group'
+          ? () => {
+              const undo = store.changeMonitor((m) => {
+                const gone = m.queries.filter((q) => q.scope.kind === 'group' && q.scope.id === w.group.id).map((q) => q.id);
+                return { ...m, groups: m.groups.filter((g) => g.id !== w.group.id), queries: m.queries.filter((q) => !gone.includes(q.id)), open: m.open.filter((o) => !gone.includes(o.queryId)) };
+              });
+              setWatchKey(null);
+              toast(`Deleted group ${w.group.name} and its check. The devices and alert history stay.`, undo);
+            }
+          : undefined,
+      addCheck: canManage ? () => setSheet({ kind: 'query', query: null, customerId, scope: w.kind === 'group' ? { kind: 'group', id: w.group.id } : null }) : undefined,
+      editCheck: canManage ? (q) => setSheet({ kind: 'query', query: q, customerId, scope: null }) : undefined,
+      run: canEdit
+        ? (q) => {
+            const r = store.runQueryNow(q.id);
+            if (!r.run) return;
+            toast(firedText(r.fired, hostOf) ?? `${q.name}: ${OUTCOME_LABEL[r.run.outcome].toLowerCase()}.${r.run.outcome === 'error' ? ' No alert sent.' : r.run.outcome === 'none' ? ' The missing-log alert was already sent.' : ''}`);
+          }
+        : undefined,
+      simulate: canEdit ? (s, what) => simulate(s, what) : undefined,
+      stopReminders: canEdit
+        ? (s, q) => {
+            const undo = store.stopReminders(s.id, q.id);
+            toast(`Stopped reminders for ${s.host}. A logs-back message still goes out when logs return.`, undo);
+          }
+        : undefined,
+      openSource: (s) => showInCustomers(s),
+    };
+  };
+
+  const simulate = (s: LogSource, what: Simulate) => {
+    const r = store.simulateSource(s.id, what);
+    const said = firedText(r.fired, hostOf);
+    toast(
+      said ??
+        (r.checks === 0
+          ? `Simulated: ${SIMULATE_LABEL[what].toLowerCase()}. No check covers ${s.host}, so nothing was sent.`
+          : what === 'stop-now'
+            ? `Simulated: ${s.host} stopped sending. Its last log is fresh, so no alert until it passes the threshold.`
+            : what === 'remind'
+              ? `No reminder sent for ${s.host}: reminders are stopped or used up.`
+              : `Simulated: ${SIMULATE_LABEL[what].toLowerCase()} for ${s.host}. Nothing to send.`),
+    );
+  };
+
   const pickCustomer = (id: string) => {
     setCust(id);
     setSrcId(null);
@@ -93,6 +177,12 @@ export function SourcesPage() {
       if (tab === 'todo') {
         const next = rows[Math.max(0, Math.min(rows.length - 1, (current ? rows.indexOf(current) : -1) + step))];
         if (next) setSel(next.key);
+      } else if (tab === 'groups') {
+        const next = watchRows[Math.max(0, Math.min(watchRows.length - 1, (watch ? watchRows.indexOf(watch) : -1) + step))];
+        if (next) {
+          setWatchKey(next.key);
+          document.getElementById(`watch-${next.key}`)?.scrollIntoView({ block: 'nearest' });
+        }
       } else {
         const next = custRows[Math.max(0, Math.min(custRows.length - 1, (custRow ? custRows.indexOf(custRow) : -1) + step))];
         if (next) {
@@ -146,6 +236,7 @@ export function SourcesPage() {
     } : undefined,
     showCustomer: inQueue ? () => showInCustomers(s) : undefined,
     showQueue: !inQueue && queue.some((r) => r.key === srcKey(s.id)) ? () => showInQueue(s) : undefined,
+    simulate: canEdit ? (what) => simulate(s, what) : undefined,
   });
 
   const onSaved = (id: string) => {
@@ -162,6 +253,16 @@ export function SourcesPage() {
     <>
       <PageBar title="Log sources" meta={<span className="ml-1 font-mono text-sm text-muted-foreground max-sm:hidden" title="Sources in the list">{sources.length}</span>}>
         <ThresholdButton />
+        <Button
+          variant="outline"
+          aria-label="Alert channels"
+          title="Where log checks send missing, reminder and logs-back messages"
+          className="pointer-coarse:min-h-11 max-sm:hidden"
+          onClick={() => setSheet({ kind: 'channels' })}
+        >
+          <BellRing {...ICON} className="muted" />
+          <span className="max-sm:hidden">Alert channels</span>
+        </Button>
         {canEdit && (
           <>
             <Button
@@ -189,11 +290,7 @@ export function SourcesPage() {
       </PageBar>
 
       <p className="flex-none border-b px-4 py-1.5 text-[13px] leading-5 text-ink-2">
-        Log sources are customer devices that send logs to Securonix.{' '}
-        <a href="#/flow" className="text-brand underline-offset-4 hover:underline">
-          Flow status
-        </a>{' '}
-        is IM2 reading detections from Securonix. A device that stops sending leaves no alert to read, and nobody notices.
+        Log sources are customer devices that send logs to Securonix. A device that stops sending leaves no alert to read, and nobody notices.
       </p>
 
       <div className={cn('work', phoneDetail && 'has-case')}>
@@ -209,8 +306,8 @@ export function SourcesPage() {
           >
             <TabsList variant="line" aria-label="View" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto">
               {TABS.map((t) => {
-                const count = t.id === 'todo' ? handle : custAll.length;
-                const tone = t.id === 'todo' && count > 0 ? (queue.some((r) => r.band === 'silent') ? 'text-bad' : 'text-warn') : 'text-foreground';
+                const count = t.id === 'todo' ? handle : t.id === 'groups' ? watches.length : custAll.length;
+                const tone = t.id === 'todo' && count > 0 ? (queue.some((r) => r.band === 'silent') ? 'text-bad' : 'text-warn') : t.id === 'groups' && watchBad > 0 ? 'text-bad' : 'text-foreground';
                 return (
                   <TabsTrigger
                     key={t.id}
@@ -278,7 +375,6 @@ export function SourcesPage() {
                               id={`card-${r.key}`}
                               g={r.g}
                               dismissed={r.kind === 'dismissed'}
-                              alerts={flowItems.filter((x) => x.resourceGroup === r.g.resourceGroup && flowOpen(x)).length}
                               now={now}
                               customer={r.g.customerId ? customerOf(r.g.customerId).name : null}
                               selected={r === current}
@@ -305,6 +401,71 @@ export function SourcesPage() {
                   </EmptyState>
                 )}
               </>
+            ) : tab === 'groups' ? (
+              <div className="min-h-0 flex-1 overflow-auto">
+                <ul className="flex flex-col">
+                  {watchRows.map((w, i) => (
+                    <Fragment key={w.key}>
+                      {(i === 0 || watchRows[i - 1].kind !== w.kind) && (
+                        <li className="band">
+                          <span className="min-w-0 truncate">{w.kind === 'group' ? 'Device groups' : 'Single-device checks'}</span>
+                          <span className="num">{watchRows.filter((x) => x.kind === w.kind).length}</span>
+                        </li>
+                      )}
+                      <li>
+                        <WatchLine
+                          w={w}
+                          m={sourceMonitor}
+                          sources={sources}
+                          now={now}
+                          customer={customerOf(w.kind === 'group' ? w.group.customerId : w.source.customerId).name}
+                          on={w === watch}
+                          onOpen={() => {
+                            setWatchKey(w.key);
+                            setPhoneDetail(true);
+                          }}
+                        />
+                      </li>
+                    </Fragment>
+                  ))}
+                </ul>
+                {watchRows.length === 0 && (
+                  <EmptyState title={query ? `Nothing matches “${text.trim()}”` : 'No device groups yet'}>
+                    {query ? (
+                      <Button variant="link" size="inline" onClick={() => setText('')}>
+                        Clear search
+                      </Button>
+                    ) : (
+                      <span className="text-[13px] text-muted-foreground">Group devices to check that each one still sends logs.</span>
+                    )}
+                  </EmptyState>
+                )}
+                <div className="flex flex-wrap gap-2 p-3">
+                  <Button variant="outline" size="sm" className="sm:hidden pointer-coarse:min-h-11" onClick={() => setSheet({ kind: 'channels' })}>
+                    <BellRing {...ICON_SM} />
+                    Alert channels
+                  </Button>
+                {canManage && (
+                  <>
+                    <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => setSheet({ kind: 'group', group: null, customerId: watch ? (watch.kind === 'group' ? watch.group.customerId : watch.source.customerId) : null })}>
+                      <Plus {...ICON_SM} />
+                      Add device group
+                    </Button>
+                    {watch && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="pointer-coarse:min-h-11"
+                        onClick={() => setSheet({ kind: 'query', query: null, customerId: watch.kind === 'group' ? watch.group.customerId : watch.source.customerId, scope: null })}
+                      >
+                        <Plus {...ICON_SM} />
+                        Add single-device check
+                      </Button>
+                    )}
+                  </>
+                )}
+                </div>
+              </div>
             ) : (
               <div className="min-h-0 flex-1 overflow-auto">
                 <ul className="flex flex-col">
@@ -359,6 +520,12 @@ export function SourcesPage() {
             ) : (
               <EmptyState title={query ? 'Select an item from the list' : 'Nothing needs attention'} />
             )
+          ) : tab === 'groups' ? (
+            watch ? (
+              <WatchBoard key={watch.key} w={watch} now={now} act={watchActs(watch)} onBack={() => setPhoneDetail(false)} />
+            ) : (
+              <EmptyState title="Select a group from the list" />
+            )
           ) : custRow ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <Button variant="ghost" size="sm" className="mt-3 ml-2 hidden self-start text-ink-2 max-md:inline-flex pointer-coarse:min-h-11" onClick={() => setPhoneDetail(false)}>
@@ -390,6 +557,9 @@ export function SourcesPage() {
       {sheet?.kind === 'edit' && <SourceSheet source={sheet.s} onClose={() => setSheet(null)} onSaved={onSaved} />}
       {sheet?.kind === 'paste' && <PasteSheet customerId={sheet.customerId} onClose={() => setSheet(null)} onSaved={(ids) => ids[0] && onSaved(ids[0])} />}
       {sheet?.kind === 'bind' && <BindSheet g={sheet.g} onClose={() => setSheet(null)} onSaved={() => undefined} />}
+      {sheet?.kind === 'group' && <GroupSheet group={sheet.group} customerId={sheet.customerId} onClose={() => setSheet(null)} onSaved={(k) => setWatchKey(k)} />}
+      {sheet?.kind === 'query' && <QuerySheet query={sheet.query} customerId={sheet.customerId} scope={sheet.scope} onClose={() => setSheet(null)} onSaved={(k) => setWatchKey(k)} />}
+      {sheet?.kind === 'channels' && <ChannelSheet onClose={() => setSheet(null)} />}
     </>
   );
 }
