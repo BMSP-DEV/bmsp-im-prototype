@@ -1,6 +1,7 @@
 import { plural } from './lib';
 import type {
-  CustomerFrame,
+  Letterhead,
+  ReportFrame,
   Template,
   TemplateRule,
   Activity,
@@ -42,18 +43,120 @@ export const ENCRYPTION_RULES = [
 
 const T0 = Date.UTC(2026, 9, 2, 3, 0);
 
-/* One library of templates for every customer. Rules below decide who gets which. */
+/* Report frames: the layouts report templates are built on. Slot ids are what templates place fields into. */
+export const REPORT_FRAMES: ReportFrame[] = [
+  {
+    id: 'frm-standard',
+    name: 'Standard incident report',
+    builtIn: true,
+    note: 'Summary, details, analysis and evidence. Fits most incidents.',
+    sections: [
+      {
+        id: 'sec-summary',
+        title: 'Summary',
+        slots: [
+          { id: 'std-intro', kind: 'fixed', name: 'Intro line', text: 'รายงานเหตุการณ์ {{incident_id}} ของ {{customer_name}} ตรวจพบเมื่อ {{detected_at}}' },
+          { id: 'std-facts', kind: 'text', name: 'Key facts', columns: 2 },
+        ],
+      },
+      {
+        id: 'sec-details',
+        title: 'Details',
+        slots: [
+          { id: 'std-network', kind: 'text', name: 'Network', columns: 2 },
+          { id: 'std-host', kind: 'text', name: 'Host and user', columns: 2 },
+        ],
+      },
+      {
+        id: 'sec-analysis',
+        title: 'Analysis and next steps',
+        slots: [
+          { id: 'std-analysis', kind: 'longtext', name: 'Analysis' },
+          { id: 'std-evidence', kind: 'table', name: 'Evidence' },
+        ],
+      },
+      {
+        id: 'sec-end',
+        title: 'Note',
+        slots: [{ id: 'std-note', kind: 'fixed', name: 'End note', text: 'เอกสารนี้จัดทำโดยศูนย์ปฏิบัติการความปลอดภัย (SOC) สำหรับผู้รับที่ระบุเท่านั้น' }],
+      },
+    ],
+    updatedAt: T0,
+    updatedBy: 'อรทัย ม.',
+  },
+  {
+    id: 'frm-brief',
+    name: 'One-page brief',
+    builtIn: false,
+    note: 'Short, for management. One list of facts and what to do.',
+    sections: [
+      {
+        id: 'sec-brief',
+        title: 'What happened',
+        slots: [
+          { id: 'brf-lead', kind: 'fixed', name: 'Lead', text: '{{title}}' },
+          { id: 'brf-facts', kind: 'text', name: 'Facts', columns: 1 },
+        ],
+      },
+      {
+        id: 'sec-todo',
+        title: 'What to do',
+        slots: [
+          { id: 'brf-todo', kind: 'longtext', name: 'Recommendation' },
+          { id: 'brf-note', kind: 'fixed', name: 'Note', text: 'ฉบับย่อสำหรับผู้บริหาร รายละเอียดทางเทคนิคอยู่ในไฟล์แนบ' },
+        ],
+      },
+    ],
+    updatedAt: T0 + 86_400_000,
+    updatedBy: 'นิดา ส.',
+  },
+  {
+    id: 'frm-technical',
+    name: 'Technical detail',
+    builtIn: false,
+    note: 'For the customer\'s IT team: indicators, timeline and the raw log.',
+    sections: [
+      {
+        id: 'sec-tech-what',
+        title: 'Detection',
+        slots: [{ id: 'tec-detect', kind: 'text', name: 'Detection', columns: 2 }],
+      },
+      {
+        id: 'sec-tech-ioc',
+        title: 'Indicators and timeline',
+        slots: [
+          { id: 'tec-ioc', kind: 'table', name: 'Indicators' },
+          { id: 'tec-time', kind: 'table', name: 'Timeline' },
+        ],
+      },
+      {
+        id: 'sec-tech-log',
+        title: 'Raw data',
+        slots: [{ id: 'tec-log', kind: 'longtext', name: 'Log' }],
+      },
+    ],
+    updatedAt: T0 + 2 * 86_400_000,
+    updatedBy: 'กร ว.',
+  },
+];
+
+/* One library of templates for every customer. Which customer gets which is chosen in Auto Incident. */
 export const TEMPLATES: Template[] = [
   {
     id: 'rpt-default',
     kind: 'report',
     name: 'Default',
     builtIn: true,
-    note: 'ใช้เมื่อไม่มีกติกาไหนตรง',
+    note: 'ใช้เมื่อไม่ได้เลือก template อื่น',
     heading: 'Incident Report',
-    intro: 'รายงานเหตุการณ์ {{incident_id}} ของ {{customer_name}} ตรวจพบเมื่อ {{detected_at}}',
-    fields: ['rule_name', 'category', 'risk_score', 'log_source', 'src_ip', 'dst_ip', 'hostname', 'username', 'sha256'],
-    footnote: 'เอกสารนี้จัดทำโดยศูนย์ปฏิบัติการความปลอดภัย (SOC) สำหรับผู้รับที่ระบุเท่านั้น',
+    frameId: 'frm-standard',
+    placements: {
+      'std-facts': ['incident_id', 'severity', 'rule_name', 'category', 'risk_score', 'log_source'],
+      'std-network': ['src_ip', 'dst_ip'],
+      'std-host': ['hostname', 'username', 'sha256'],
+      'std-analysis': ['sop_analysis', 'sop_recommendation'],
+      'std-evidence': ['iocs'],
+    },
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
@@ -64,11 +167,15 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'รูปแบบตามสัญญาของ Partner Sinority',
     heading: 'Sinority Security Incident Report',
-    intro: 'Severity {{severity}} · detected {{detected_at}}',
-    fields: ['violation_id', 'rule_name', 'risk_score', 'event_count', 'src_ip', 'dst_ip', 'hostname', 'username', 'user_dept'],
+    frameId: 'frm-standard',
+    placements: {
+      'std-facts': ['violation_id', 'incident_id', 'severity', 'rule_name', 'risk_score', 'event_count'],
+      'std-network': ['src_ip', 'dst_ip'],
+      'std-host': ['hostname', 'username', 'user_dept'],
+      'std-analysis': ['sop_recommendation'],
+    },
     fieldLabels: { violation_id: 'Sinority ref.' },
-    footnote: 'Prepared under the Sinority managed SOC agreement.',
-    look: { accent: '#0f766e', logo: 'soc', header: 'line', align: 'left', table: 'striped', density: 'compact', blocks: [{ id: 'intro', on: true }, { id: 'table', on: true }, { id: 'footnote', on: true }] },
+    look: { accent: '#0f766e', logo: 'soc', header: 'line', align: 'left', table: 'striped', density: 'compact', blocks: [] },
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
   },
@@ -79,7 +186,13 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'เหตุการณ์จาก Firewall และอุปกรณ์เครือข่าย',
     heading: 'Network Incident Report',
-    fields: ['rule_name', 'src_ip', 'dst_ip', 'dst_port', 'protocol', 'geo'],
+    frameId: 'frm-technical',
+    placements: {
+      'tec-detect': ['incident_id', 'rule_name', 'src_ip', 'dst_ip', 'dst_port', 'protocol', 'geo'],
+      'tec-ioc': ['iocs'],
+      'tec-time': ['timeline'],
+      'tec-log': ['raw_log'],
+    },
     updatedAt: T0 + 2 * 86_400_000,
     updatedBy: 'กร ว.',
   },
@@ -90,11 +203,13 @@ export const TEMPLATES: Template[] = [
     builtIn: false,
     note: 'สรุปสั้นสำหรับผู้บริหาร',
     heading: 'สรุปเหตุการณ์ความปลอดภัย',
-    intro: '{{title}}',
-    fields: ['rule_name', 'category', 'risk_score', 'hostname'],
+    frameId: 'frm-brief',
+    placements: {
+      'brf-facts': ['rule_name', 'category', 'risk_score', 'hostname'],
+      'brf-todo': ['sop_recommendation'],
+    },
     fieldLabels: { rule_name: 'สิ่งที่ตรวจพบ', category: 'ประเภท', risk_score: 'ระดับความเสี่ยง', hostname: 'เครื่องที่เกี่ยวข้อง' },
-    footnote: 'ฉบับย่อสำหรับผู้บริหาร รายละเอียดทางเทคนิคอยู่ในไฟล์แนบ',
-    look: { accent: '#7c2d12', logo: 'customer', header: 'band', align: 'center', table: 'boxed', density: 'comfortable', blocks: [{ id: 'intro', on: true }, { id: 'table', on: true }, { id: 'footnote', on: true }] },
+    look: { accent: '#7c2d12', logo: 'customer', header: 'band', align: 'center', table: 'boxed', density: 'comfortable', blocks: [] },
     updatedAt: T0 + 3 * 86_400_000,
     updatedBy: 'อรทัย ม.',
   },
@@ -136,8 +251,8 @@ export const TEMPLATES: Template[] = [
   },
 ];
 
-/* Frames: a customer's letterhead around whatever template they get. KKF and PPE have one, MNR has one switched off, the rest have none. */
-export const FRAMES: CustomerFrame[] = [
+/* Letterheads: a customer's letterhead around whatever template they get. KKF and PPE have one, MNR has one switched off, the rest have none. */
+export const LETTERHEADS: Letterhead[] = [
   {
     customerId: 'kkf',
     on: true,

@@ -2274,8 +2274,7 @@ html[data-shortcuts='off'] .queue-foot {
 }
 .letter[data-align='center'] .letter-head,
 .letter[data-align='center'] .letter-sign,
-.letter[data-align='center'] .letter-note,
-.letter[data-align='center'] .letter-intro {
+.letter[data-align='center'] .letter-note {
   justify-content: center;
   text-align: center;
 }
@@ -2312,9 +2311,6 @@ html[data-shortcuts='off'] .queue-foot {
   max-height: 32px;
   object-fit: contain;
 }
-.letter-intro {
-  color: var(--text-2);
-}
 .letter-sign {
   font-weight: 500;
 }
@@ -2342,6 +2338,80 @@ html[data-shortcuts='off'] .queue-foot {
 }
 .letter[data-table='boxed'] .tbl td + td {
   border-left: 1px solid var(--line);
+}
+
+/* A report body: the frame's sections, each slot filled with the template's fields (templates.tsx ReportSections). */
+.rpt {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--letter-gap) + 6px);
+  min-width: 0;
+}
+.rpt-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--letter-gap);
+  min-width: 0;
+}
+.rpt-sec-title {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--letter-accent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.rpt-sec .mail-text {
+  margin-top: 0;
+}
+.rpt-fixed {
+  color: var(--text-2);
+}
+.rpt-long {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rpt-label {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.rpt-code {
+  max-height: 160px;
+  overflow: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+/* Two columns of label and value: each pair takes half the row. */
+.rpt-pairs[data-cols='2'] td:nth-child(odd) {
+  width: 20%;
+}
+.rpt-pairs[data-cols='2'] td:nth-child(even) {
+  width: 30%;
+}
+.rpt-pairs td.mono,
+.rpt-rows td {
+  overflow-wrap: anywhere;
+}
+.rpt-rows th {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+/* Where a template has put nothing yet; only drawn while editing. */
+.rpt-empty {
+  padding: 8px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
 }
 .letter[data-table='boxed'] .tbl td:first-child {
   background: var(--surface-2);

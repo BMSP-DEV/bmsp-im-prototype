@@ -124,24 +124,25 @@ export interface Template {
   /* The system default for its kind: always exists, can be edited, cannot be deleted. */
   builtIn: boolean;
   note: string;
-  /* Report: heading and the case fields shown in the report table, in order. */
+  /* Report: its heading, the frame it is laid out on, and which case fields go into which of the frame's slots,
+     in order (slot id to field keys). A field may sit in more than one slot. */
   heading?: string;
-  fields?: string[];
+  frameId?: string;
+  placements?: Record<string, string[]>;
   /* Email: text with {{placeholders}}, and whether the report table goes into the body. */
   subject?: string;
   opening?: string;
   includeReport?: boolean;
   closing?: string;
-  /* Text blocks set on the Templates page; every one takes {{placeholders}}. Email: the line in the header,
-     the greeting, the title over the table, the signature and a small note at the end. Report: an intro
-     line under the heading, and the same end note. */
+  /* Email text blocks set on the Templates page; every one takes {{placeholders}}: the line in the header,
+     the greeting, the title over the table, the signature and a small note at the end. A report's fixed
+     text lives in its frame instead. */
   banner?: string;
   greeting?: string;
   tableTitle?: string;
   signature?: string;
-  intro?: string;
   footnote?: string;
-  /* Report: the names the table shows for fields, by field key, where they differ from the system's. */
+  /* Report: the names the report shows for fields, by field key, where they differ from the dictionary's. */
   fieldLabels?: Record<string, string>;
   /* How it looks; missing means the default look (see templates.tsx lookOf). */
   look?: TemplateLook;
@@ -149,7 +150,7 @@ export interface Template {
   updatedBy: string;
 }
 
-export type TemplateBlock = 'greeting' | 'opening' | 'table' | 'closing' | 'signature' | 'intro' | 'footnote';
+export type TemplateBlock = 'greeting' | 'opening' | 'table' | 'closing' | 'signature' | 'footnote';
 
 /* A template's look, set with plain controls (no drag and drop). Blocks are listed in the order they render. */
 export interface TemplateLook {
@@ -164,9 +165,44 @@ export interface TemplateLook {
   blocks: { id: TemplateBlock; on: boolean }[];
 }
 
-/* A customer's frame: the letterhead drawn around every email and report that customer gets,
-   whatever template is used. A customer with no frame gets the template as is. */
-export interface CustomerFrame {
+/* ---------- Report frames ---------- */
+
+/* What a field from the dictionary is: a short value, a paragraph, or rows. Set in code, never by a template. */
+export type DictType = 'text' | 'longtext' | 'table';
+
+/* A place in a frame section. text, longtext and table take case fields of that type, which the template picks;
+   fixed is text typed into the frame itself, with {{placeholders}}. A text slot lays its fields out in 1 or 2 columns. */
+export type SlotKind = DictType | 'fixed';
+export interface FrameSlot {
+  id: string;
+  kind: SlotKind;
+  name: string;
+  text?: string;
+  columns?: 1 | 2;
+}
+
+export interface FrameSection {
+  id: string;
+  title: string;
+  slots: FrameSlot[];
+}
+
+/* A report frame: the page layout and sections a report template is built on. Templates on one frame
+   look alike and differ in the fields they put into its slots. Editing a frame changes every template on it. */
+export interface ReportFrame {
+  id: string;
+  name: string;
+  note: string;
+  /* The system's own frame: can be edited, cannot be deleted. */
+  builtIn: boolean;
+  sections: FrameSection[];
+  updatedAt: number;
+  updatedBy: string;
+}
+
+/* A customer's letterhead: the header and footer drawn around every email and report that customer gets,
+   whatever template is used. A customer with no letterhead gets the template as is. */
+export interface Letterhead {
   customerId: string;
   on: boolean;
   color: string;

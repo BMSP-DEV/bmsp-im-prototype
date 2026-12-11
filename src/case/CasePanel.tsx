@@ -53,7 +53,7 @@ import { SecuronixMeta } from './SecuronixLink';
 import { ENCRYPTION_RULES, SOPS } from '../mock';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
-import { fill, frameFor, Letter, resolveTemplate, type Resolved } from '../templates';
+import { fill, letterheadFor, Letter, resolveTemplate, type Resolved } from '../templates';
 import { useStore } from '../store';
 import { DeviceSheet } from '../pages/customers/DeviceSheet';
 import { deviceStatus } from '../devices';
@@ -1197,7 +1197,7 @@ function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: 
 }
 
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, frames } = useStore();
+  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, letterheads } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
   const autoReport = resolveTemplate('report', customer, inc.logSource, templates, rules, customers);
   const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
@@ -1418,7 +1418,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
                 report={report}
                 inc={inc}
                 customer={customer}
-                frame={frameFor(customer, frames)}
+                letterhead={letterheadFor(customer, letterheads)}
                 text={text}
                 slots={
                   editing
