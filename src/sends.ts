@@ -2,7 +2,8 @@
    whether an attempt goes out. Pages read from here; the store holds the live copies. */
 import { fmtDateTime } from './lib';
 import { CUSTOMERS, INCIDENTS, TEMPLATE_RULES, TEMPLATES } from './mock';
-import { fill, resolveTemplate } from './templates';
+import { DEFAULT_POLICIES, DEFAULT_USE, POLICY_RULES } from './policies';
+import { fill, reportTemplateFor, resolveTemplate } from './templates';
 import type { Customer, Incident, RecipientLine, SendAttempt, SendCause, SendRecipient, SendState, SmtpConfig } from './types';
 
 const MIN = 60_000;
@@ -166,10 +167,11 @@ export function judge(inc: Incident, recipients: SendRecipient[], smtp: SmtpConf
 let serial = 1260;
 export const nextSendId = () => `ML-26-${String(++serial).padStart(5, '0')}`;
 
-/* Builds an attempt from what the case would get today: templates by rule, default recipients, the customer's sender. */
+/* Builds an attempt from what the case would get today: the email template by rule, the report template from the
+   incident's Auto Incident Policy, default recipients, the customer's sender. */
 export function draftAttempt(inc: Incident, customer: Customer, smtps: SmtpConfig[], at: number, extra: Partial<SendAttempt> = {}): SendAttempt {
   const mail = resolveTemplate('email', customer, null, TEMPLATES, TEMPLATE_RULES, CUSTOMERS).template;
-  const report = resolveTemplate('report', customer, inc.logSource, TEMPLATES, TEMPLATE_RULES, CUSTOMERS).template;
+  const report = reportTemplateFor(inc, TEMPLATES, POLICY_RULES, DEFAULT_POLICIES, DEFAULT_USE).template;
   return {
     id: nextSendId(),
     incidentId: inc.id,

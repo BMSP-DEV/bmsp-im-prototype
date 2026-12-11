@@ -3,7 +3,9 @@ import { AlertTriangle, Inbox, Pencil, Plus, Trash2 } from 'lucide-react';
 import { fmtMinutes, navigate, plural, SEVERITY_LABEL, SEVERITY_ORDER, useRoute } from '../lib';
 import { ENCRYPTION_RULES } from '../mock';
 import { defaultSmtp, LINE_LABEL, LINES, needsAction, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
+import { siteRules } from '../policies';
 import { resolveTemplate } from '../templates';
+import { templateOf } from './policy/shared';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { Field, ICON, Modal, Segmented, SevTag, Sheet, Tabs, TenantStrip, Toggle, Words } from '../ui';
@@ -514,9 +516,21 @@ function DeliverySettings({ customer }: { customer: Customer }) {
   const save = useSaveCustomer(customer);
   const [confirmOff, setConfirmOff] = useState(false);
   const setEncryption = (enabled: boolean) => save(enabled ? 'Turned on PDF encryption' : 'Turned off PDF encryption', (c) => ({ ...c, encryption: { ...c.encryption, enabled } }));
-  const { templates, rules, customers, smtps, sends, can } = useStore();
+  const { templates, rules, customers, smtps, sends, can, policies, policyDefaults, policyDefaultUse } = useStore();
   const canEdit = can('customers', 'edit');
   const mailTpl = resolveTemplate('email', customer, null, templates, rules, customers);
+  /* Report templates by how many of this Site's policies pick each one; the Default also covers incidents opened by hand. */
+  const reportUse = [
+    ...siteRules(policies, policyDefaults, policyDefaultUse, customer.id)
+      .filter((r) => r.action !== 'ignore')
+      .reduce((by, r) => {
+        const t = templateOf(r.templateId, templates);
+        by.set(t.id, { template: t, count: (by.get(t.id)?.count ?? 0) + 1 });
+        return by;
+      }, new Map<string, { template: ReturnType<typeof templateOf>; count: number }>())
+      .values(),
+  ].sort((a, b) => b.count - a.count);
+  if (!reportUse.some((u) => u.template.builtIn)) reportUse.push({ template: templateOf(null, templates), count: 0 });
   const fallback = defaultSmtp(smtps);
   const sender = smtpOf(customer, smtps);
   const problem = smtpProblem(sender);
@@ -644,7 +658,18 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <SettingRow title="Templates this customer gets" note="Set only in Templates. The system picks them by rule when an incident is sent.">
+          <SettingRow
+            title="Templates this customer gets"
+            note={
+              <>
+                The email template is picked by rule. Each policy in{' '}
+                <Button variant="link" size="inline" asChild>
+                  <a href="#/policy">Auto Incident Policy</a>
+                </Button>{' '}
+                picks the report template for the incidents it opens.
+              </>
+            }
+          >
             <Button variant="outline" size="sm" asChild>
               <a href="#/templates">{can('templates', 'edit') ? 'Manage templates' : 'View templates'}</a>
             </Button>
@@ -652,10 +677,14 @@ function DeliverySettings({ customer }: { customer: Customer }) {
           <Table>
             <TableBody>
               <EffectiveRow label="Email" name={mailTpl.template.name} reason={mailTpl.reason} />
-              {customer.logSources.map((source) => {
-                const r = resolveTemplate('report', customer, source, templates, rules, customers);
-                return <EffectiveRow key={source} label={`Report · ${source}`} name={r.template.name} reason={r.reason} />;
-              })}
+              {reportUse.map(({ template, count }) => (
+                <EffectiveRow
+                  key={template.id}
+                  label="Report"
+                  name={template.name}
+                  reason={template.builtIn ? (count ? `${plural(count, 'policy', 'policies')} with no template of their own, and incidents opened by hand` : 'Incidents opened by hand') : `Picked by ${plural(count, 'policy', 'policies')}`}
+                />
+              ))}
             </TableBody>
           </Table>
         </div>

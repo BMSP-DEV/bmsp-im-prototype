@@ -2086,15 +2086,22 @@ html[data-shortcuts='off'] .queue-foot {
   }
 }
 
-/* Right: find a template. Search and filters on top, every template in full below.
+/* Right: find a template. Search, use, frame and sort on top, then one flush row per template.
    The card, the search and the list items are shadcn parts (Templates.tsx). */
 @media (max-width: 900px) {
   .tpl-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* On a narrow screen the list comes first: find the template, then read it. */
+  /* On a narrow screen the list comes first: find the template, then read it. With a few hundred templates
+     the two cannot stack, so one shows at a time: the list until a template is opened, then the template with
+     a way back (data-split, the template list only; Frames and Letterheads stay stacked). Both panes are flex
+     boxes by utility class, and utilities outrank this layer, hence !important. */
   .tl {
     order: -1;
+  }
+  .tpl-grid[data-split][data-open] > .tl,
+  .tpl-grid[data-split]:not([data-open]) > .tw {
+    display: none !important;
   }
   /* The bands need the width more than the trend does. */
   .ops-trend {
@@ -2378,6 +2385,22 @@ html[data-shortcuts='off'] .queue-foot {
   font-size: 12px;
   line-height: 18px;
 }
+/* A field shown by its key on the Templates page: the name it has in the incident, filled in when sent. Tinted
+   in the template's accent so keys stand out from the template's own words. */
+:is(.mail, .letter, .inbox) .fld {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--letter-accent, #1d5fd1) 9%, transparent);
+  color: var(--letter-accent, #1d5fd1);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92em;
+  /* A key moves to its own line before it breaks; the tables size their columns around it. */
+  overflow-wrap: break-word;
+}
+.letter[data-header='band'] .letter-head .fld {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+}
 .rpt-code {
   max-height: 160px;
   overflow: auto;
@@ -2397,6 +2420,19 @@ html[data-shortcuts='off'] .queue-foot {
 .rpt-pairs td.mono,
 .rpt-rows td {
   overflow-wrap: anywhere;
+}
+/* A narrow page (a phone, the editor's side preview) has no room for two pairs a row, so each pair gets its own line. */
+.letter {
+  container: letter / inline-size;
+}
+@container letter (max-width: 520px) {
+  .rpt-pairs[data-cols='2'] tr {
+    display: grid;
+    grid-template-columns: minmax(88px, 34%) minmax(0, 1fr);
+  }
+  .rpt-pairs[data-cols='2'] td:nth-child(n) {
+    width: auto;
+  }
 }
 .rpt-rows th {
   color: var(--text-3);
@@ -2470,6 +2506,296 @@ html[data-shortcuts='off'] .queue-foot {
 }
 .letter-frame-notice {
   font-style: italic;
+}
+
+/* ---------- Inbox (InboxMail): an email as the customer's mail app shows it ---------- */
+/* Its line in the inbox, then the message opened: subject, sender, recipients, the PDF, the body. Light in either
+   theme, like the paper: it is the customer's screen, not ours. */
+.paper.inbox {
+  container: inbox / inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+}
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.inbox-folder {
+  padding: 8px 16px 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.inbox-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 16px 12px 12px;
+  border-left: 3px solid #2563eb;
+  background: #e8effd;
+}
+.inbox-unread {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #2563eb;
+}
+.inbox-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.inbox-row-top,
+.inbox-row-subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.inbox-row-top b {
+  font-weight: 600;
+}
+.inbox-row-time {
+  margin-left: auto;
+  flex: none;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+.inbox-row-subject {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.inbox-row-subject svg {
+  margin-left: auto;
+  color: var(--text-3);
+}
+.inbox-row-first {
+  display: block;
+  color: var(--text-2);
+}
+.inbox-open {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-subject {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 27px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.inbox-sender {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+.inbox-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  color: #ffffff;
+}
+.inbox-sender-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.inbox-from {
+  overflow-wrap: anywhere;
+}
+.inbox-from b {
+  font-weight: 600;
+}
+.inbox-line {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.inbox-line-label {
+  flex: none;
+  min-width: 18px;
+  color: var(--text-3);
+}
+.inbox-who {
+  font-style: italic;
+}
+.inbox-time {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.inbox-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inbox-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.inbox-file-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  border-radius: 3px;
+  background: #c62828;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.inbox-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.inbox-file-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.inbox-file-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+.inbox-body {
+  padding: 22px 24px 28px;
+}
+/* Mail apps draw an HTML email at its own width, about 600px, not stretched across a wide window. */
+.inbox-body > .letter {
+  max-width: 680px;
+}
+@container inbox (max-width: 520px) {
+  .inbox-open,
+  .inbox-body {
+    padding-inline: 16px;
+  }
+  .inbox-sender {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .inbox-avatar {
+    width: 36px;
+    height: 36px;
+  }
+  .inbox-time {
+    grid-column: 2;
+  }
+}
+
+/* ---------- A4 pages (ReportPages): a report as the PDF the customer gets ---------- */
+/* Laid out at A4 size (794 × 1123 px, 210 × 297 mm) and shrunk with zoom to fit, so pages break as the PDF's do. */
+.a4 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.a4-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.a4-scroll {
+  min-width: 0;
+  padding-bottom: 2px;
+}
+.a4-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  width: max-content;
+  min-width: 100%;
+}
+.paper.a4-page {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 794px;
+  height: 1123px;
+  padding: 60px 68px 28px;
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px rgba(17, 24, 39, 0.1),
+    0 2px 4px rgba(17, 24, 39, 0.08),
+    0 12px 32px rgba(17, 24, 39, 0.12);
+}
+.a4-frame {
+  flex: 1;
+  min-height: 0;
+  gap: 14px;
+}
+.a4-view {
+  flex: 1;
+  min-height: 0;
+}
+.a4-clip {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.a4-content {
+  position: absolute;
+  inset-inline: 0;
+}
+.a4-foot {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 12px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.a4-measure {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* ---------- Overview ---------- */

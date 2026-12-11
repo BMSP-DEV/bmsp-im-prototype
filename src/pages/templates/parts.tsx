@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, FileText, ImageUp, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Eye, ImageUp, RotateCcw, Trash2, X } from 'lucide-react';
 import { fmtDate, plural } from '../../lib';
-import { LINE_LABEL, smtpOf } from '../../sends';
+import { smtpOf } from '../../sends';
 import { useStore } from '../../store';
-import { ACCENTS, BLOCK_LABEL, contrastOnWhite, fill, letterheadFor, HEX, Letter, lookOf, resolveTemplate } from '../../templates';
+import { ACCENTS, BLOCK_LABEL, contrastOnWhite, fill, InboxMail, letterheadFor, HEX, Letter, lookOf, ReportPages, reportTemplateFor, resolveTemplate } from '../../templates';
 import { EmptyState, Field, ICON_SM, Pill, Segmented, Toggle } from '../../ui';
 import type { Customer, Letterhead, Incident, Template, TemplateKind, TemplateLook } from '../../types';
 import { cn } from '@/components/lib/utils';
@@ -300,13 +300,13 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
 
 /* One customer's copy: the mail as it arrives (sender, To, subject, body, attachment), or the report page. */
 function PreviewCopy({ kind, draft, letterheadDraft, customer }: { kind: TemplateKind; draft: Template | null; letterheadDraft: Letterhead | null; customer: Customer }) {
-  const { incidents, templates, rules, customers, letterheads, smtps } = useStore();
+  const { incidents, templates, rules, customers, letterheads, smtps, policies, policyDefaults, policyDefaultUse } = useStore();
   const inc = sampleCase(incidents, customer, null);
-  const report = kind === 'report' && draft ? draft : resolveTemplate('report', customer, inc.logSource, templates, rules, customers).template;
+  const report = kind === 'report' && draft ? draft : reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse).template;
   const mail = kind === 'email' ? (draft ?? resolveTemplate('email', customer, null, templates, rules, customers).template) : null;
   const letterhead = letterheadDraft && letterheadDraft.customerId === customer.id ? (letterheadDraft.on ? letterheadDraft : null) : letterheadFor(customer, letterheads);
   const smtp = smtpOf(customer, smtps);
-  const to = customer.departments.filter((d) => d.autoSend && d.line === 'to').flatMap((d) => d.contacts);
+  const line = (l: 'to' | 'cc') => customer.departments.filter((d) => d.autoSend && d.line === l).flatMap((d) => d.contacts.map((c) => c.email));
   const head = (
     <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
       <b className="font-medium">{customer.name}</b>
@@ -320,49 +320,9 @@ function PreviewCopy({ kind, draft, letterheadDraft, customer }: { kind: Templat
     <section className="flex min-w-0 flex-col gap-2" aria-label={`Preview for ${customer.name}`}>
       {head}
       {mail ? (
-        <article className="paper mailmsg">
-          <dl className="mailmsg-head">
-            <div>
-              <dt>From</dt>
-              <dd>
-                {smtp.fromName} <span className="muted">{smtp.from}</span>
-              </dd>
-            </div>
-            <div>
-              <dt>{LINE_LABEL.to}</dt>
-              <dd>
-                <span className="mailmsg-to">
-                  {to.slice(0, 3).map((c) => (
-                    <span key={c.email} className="mailmsg-addr">
-                      {c.email}
-                    </span>
-                  ))}
-                  {to.length > 3 && <span className="muted text-xs">+{to.length - 3}</span>}
-                </span>
-              </dd>
-            </div>
-            <div>
-              <dt>Subject</dt>
-              <dd>
-                <b className="mailmsg-subject">{fill(mail.subject, inc, customer)}</b>
-              </dd>
-            </div>
-          </dl>
-          <div className="mailmsg-body">
-            <Letter tpl={mail} report={report} inc={inc} customer={customer} letterhead={letterhead} />
-          </div>
-          <div className="mailmsg-attach">
-            <span className="mailmsg-file">
-              <FileText {...ICON_SM} />
-              <span className="mono">{inc.id}.pdf</span>
-              <span className="muted">{customer.encryption.enabled ? 'Encrypted PDF' : 'PDF'}</span>
-            </span>
-          </div>
-        </article>
+        <InboxMail mail={mail} report={report} inc={inc} customer={customer} letterhead={letterhead} smtp={smtp} to={line('to')} cc={line('cc')} encrypted={customer.encryption.enabled} />
       ) : (
-        <div className="paper">
-          <Letter tpl={report} report={report} inc={inc} customer={customer} letterhead={letterhead} />
-        </div>
+        <ReportPages report={report} inc={inc} customer={customer} letterhead={letterhead} />
       )}
     </section>
   );
@@ -484,7 +444,7 @@ const blankLetterhead = (c: Customer, by: string): Letterhead => ({
 });
 
 export function LetterheadsView() {
-  const { customers, letterheads, saveLetterhead, removeLetterhead, toast, me, can, incidents, templates, rules } = useStore();
+  const { customers, letterheads, saveLetterhead, removeLetterhead, toast, me, can, incidents, templates, rules, policies, policyDefaults, policyDefaultUse } = useStore();
   const canManage = can('templates', 'manage');
   const [picked, setPicked] = useState(customers[0].id);
   const customer = customers.find((c) => c.id === picked) ?? customers[0];
@@ -516,7 +476,7 @@ export function LetterheadsView() {
   };
   const inc = sampleCase(incidents, customer, null);
   const mail = resolveTemplate('email', customer, null, templates, rules, customers).template;
-  const report = resolveTemplate('report', customer, inc.logSource, templates, rules, customers).template;
+  const report = reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse).template;
   const statusOf = (c: Customer) => {
     const f = letterheads.find((x) => x.customerId === c.id);
     return !f ? 'none' : f.on ? 'on' : 'off';

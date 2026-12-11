@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 import { BulkSheet } from './policy/BulkSheet';
 import { RuleSheet, seenAcross, sitesText, type RuleSheetOpen } from './policy/RuleSheet';
-import { ACTION_ICON, actionText, customerMail, entitiesText, seenOf, seenText, UNSET_ICON, valuesOf } from './policy/shared';
+import { ACTION_ICON, actionText, customerMail, entitiesText, seenOf, seenText, templateOf, UNSET_ICON, valuesOf } from './policy/shared';
 
 type View = 'all' | 'single' | 'aggregate' | 'ignore' | 'off' | 'unset';
 
@@ -289,9 +289,9 @@ export function PolicyPage() {
           <Table containerClassName="contents" className="md:min-w-[920px]">
             <TableHeader className="max-md:hidden">
               <TableRow>
-                <TableHead className="w-[32%]">Policy</TableHead>
-                <TableHead className="w-[26%]">What the system does</TableHead>
-                <TableHead className="w-[13%]">Email to customer</TableHead>
+                <TableHead className="w-[30%]">Policy</TableHead>
+                <TableHead className="w-[25%]">What the system does</TableHead>
+                <TableHead className="w-[17%]">Sent to customer</TableHead>
                 <TableHead>Note</TableHead>
                 <TableHead className="w-[136px]">{view === 'unset' ? '' : 'Active'}</TableHead>
               </TableRow>
@@ -562,6 +562,7 @@ function RuleRow({
   onEdit: (() => void) | null;
   onDelete: (() => void) | null;
 }) {
+  const { templates } = useStore();
   const Icon = rule.active ? ACTION_ICON[rule.action] : CirclePause;
   const opens = rule.action !== 'ignore';
   const flash = fresh && '[&>td]:animate-[row-flash_2.4s_var(--ease)]';
@@ -609,9 +610,12 @@ function RuleRow({
           <>
             <span className={cn('text-[13px] leading-5', !rule.active && 'text-ink-2')}>{customer ? (reviewsMail(rule, customer) ? 'Review before sending' : 'Send immediately') : rule.email === 'default' ? 'Each Site’s default' : POLICY_EMAIL_LABEL[rule.email]}</span>
             {rule.email === 'default' && customer && <p className={cn(SUB, 'max-md:inline max-md:pl-1.5')}>Customer default</p>}
+            <p className={SUB}>
+              Report <span className="text-ink-2">{templateOf(rule.templateId, templates).name}</span>
+            </p>
           </>
         ) : (
-          <span className="text-[13px] leading-5 text-muted-foreground">No email</span>
+          <span className="text-[13px] leading-5 text-muted-foreground">Nothing sent</span>
         )}
       </TableCell>
 
@@ -673,7 +677,7 @@ function UnsetRow({ seen, state, now, waiting, onSet }: { seen: PolicySeen; stat
           </div>
         </div>
       </TableCell>
-      <TableCell className={cn(CELL, 'text-[13px] text-muted-foreground max-md:hidden')}>No email</TableCell>
+      <TableCell className={cn(CELL, 'text-[13px] text-muted-foreground max-md:hidden')}>Nothing sent</TableCell>
       <TableCell className={cn(CELL, 'max-md:hidden')} />
       <TableCell className={cn(CELL, 'py-2 max-md:col-start-2 max-md:row-span-2 max-md:row-start-1')}>
         {onSet && (

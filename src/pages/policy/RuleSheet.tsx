@@ -11,7 +11,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { NativeSelect } from '@/components/ui/native-select';
-import { actionText, BLANK, mailText, nearest, RuleFields, sameValues, seenOf, seenText, tidy, valuesOf, valuesProblem, type RuleValues } from './shared';
+import { actionText, BLANK, mailText, nearest, RuleFields, sameValues, seenOf, seenText, templateOf, tidy, valuesOf, valuesProblem, type RuleValues } from './shared';
 
 /* customerId DEFAULT_SITE adds or edits a default policy. values starts an override from the default's settings. */
 export type RuleSheetOpen = { mode: 'add'; customerId: string | null; names?: string[]; values?: RuleValues } | { mode: 'edit'; rule: PolicyRule };
@@ -33,7 +33,7 @@ export function seenAcross(seen: PolicySeen[]): PolicySeen[] {
 /* Add several names at once, or edit one rule. Names are picked from what the customer's SIEM has raised;
    one that is typed is allowed but flagged, because Securonix matches the exact name. */
 export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetOpen; onClose: () => void; onSaved: (ids: string[]) => void; onEdit: (rule: PolicyRule) => void }) {
-  const { customers, scope, policies, policySeen, policyDefaults, policyDefaultUse, savePolicies, saveDefaultPolicies, toast, me, can } = useStore();
+  const { customers, scope, policies, policySeen, policyDefaults, policyDefaultUse, savePolicies, saveDefaultPolicies, templates, toast, me, can } = useStore();
   const canDefaults = can('policy', 'manage');
   const now = useNow(60_000);
   const inView = scope ? customers.filter((c) => scope.includes(c.id)) : customers;
@@ -115,6 +115,7 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
                 ) : (
                   <>
                     {list.length > 1 ? `${list.length} names` : 'This name'} at {customer?.name}: {actionText(values.action, values.severity, customer!)} · {mailText(values, customer!)}
+                    {values.action !== 'ignore' && ` · ${templateOf(values.templateId, templates).name} report`}
                     {!values.active && ' · off'}
                   </>
                 ))}
