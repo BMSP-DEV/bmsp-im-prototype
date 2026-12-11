@@ -3,9 +3,9 @@ import { ArrowDown, ArrowUp, Check, Eye, FileText, ImageUp, RotateCcw, Trash2, X
 import { fmtDate, plural } from '../../lib';
 import { LINE_LABEL, smtpOf } from '../../sends';
 import { useStore } from '../../store';
-import { ACCENTS, BLOCK_LABEL, contrastOnWhite, fill, frameFor, HEX, Letter, lookOf, resolveTemplate } from '../../templates';
+import { ACCENTS, BLOCK_LABEL, contrastOnWhite, fill, letterheadFor, HEX, Letter, lookOf, resolveTemplate } from '../../templates';
 import { EmptyState, Field, ICON_SM, Pill, Segmented, Toggle } from '../../ui';
-import type { Customer, CustomerFrame, Incident, Template, TemplateKind, TemplateLook } from '../../types';
+import type { Customer, Letterhead, Incident, Template, TemplateKind, TemplateLook } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -207,7 +207,7 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
               { id: 'none', label: 'No logo' },
             ]}
           />
-          {look.logo === 'customer' && <span className={NOTE}>The logo from the customer's frame, or their code when they have no logo.</span>}
+          {look.logo === 'customer' && <span className={NOTE}>The logo from the customer's letterhead, or their code when they have no logo.</span>}
           {look.logo === 'upload' && (
             <LogoUpload name={look.logoData ? look.logoName : undefined} onPick={(logoData, logoName) => set({ logoData, logoName })} onClear={() => set({ logoData: undefined, logoName: undefined })} />
           )}
@@ -266,23 +266,26 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
           />
         </Field>
       </div>
-      <Field label="Blocks, top to bottom" hint="Switch a block off to hide it. Use the arrows to change the order.">
-        <ol className="flex flex-col divide-y rounded-lg border" aria-label="Blocks in order">
-          <li className="flex min-h-11 items-center gap-2 px-3 text-[13px] text-muted-foreground">Header {look.header === 'none' ? '(off)' : ''}</li>
-          {look.blocks.map((b, i) => (
-            <li key={b.id} className="flex min-h-11 items-center gap-2 py-1 pr-1.5 pl-3">
-              <Toggle checked={b.on} label={`Show ${BLOCK_LABEL[b.id]}`} onChange={(on) => set({ blocks: look.blocks.map((x) => (x.id === b.id ? { ...x, on } : x)) })} />
-              <span className={cn('min-w-0 flex-1 text-[13px]', !b.on && 'text-muted-foreground line-through')}>{BLOCK_LABEL[b.id]}</span>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-                <ArrowUp {...ICON_SM} />
-              </Button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} down`} disabled={i === look.blocks.length - 1} onClick={() => move(i, 1)}>
-                <ArrowDown {...ICON_SM} />
-              </Button>
-            </li>
-          ))}
-        </ol>
-      </Field>
+      {/* A report's body is its frame's sections; only an email has blocks to order. */}
+      {draft.kind === 'email' && (
+        <Field label="Blocks, top to bottom" hint="Switch a block off to hide it. Use the arrows to change the order.">
+          <ol className="flex flex-col divide-y rounded-lg border" aria-label="Blocks in order">
+            <li className="flex min-h-11 items-center gap-2 px-3 text-[13px] text-muted-foreground">Header {look.header === 'none' ? '(off)' : ''}</li>
+            {look.blocks.map((b, i) => (
+              <li key={b.id} className="flex min-h-11 items-center gap-2 py-1 pr-1.5 pl-3">
+                <Toggle checked={b.on} label={`Show ${BLOCK_LABEL[b.id]}`} onChange={(on) => set({ blocks: look.blocks.map((x) => (x.id === b.id ? { ...x, on } : x)) })} />
+                <span className={cn('min-w-0 flex-1 text-[13px]', !b.on && 'text-muted-foreground line-through')}>{BLOCK_LABEL[b.id]}</span>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+                  <ArrowUp {...ICON_SM} />
+                </Button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} down`} disabled={i === look.blocks.length - 1} onClick={() => move(i, 1)}>
+                  <ArrowDown {...ICON_SM} />
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </Field>
+      )}
       <div>
         <Button type="button" variant="link" size="inline" disabled={!draft.look} onClick={() => onChange(draft.kind === 'email' ? { look: undefined, includeReport: true } : { look: undefined })}>
           <RotateCcw {...ICON_SM} />
@@ -296,18 +299,18 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
 /* ---------- Preview (IM-28): what the customer gets, with the unsaved draft, one or two customers at a time ---------- */
 
 /* One customer's copy: the mail as it arrives (sender, To, subject, body, attachment), or the report page. */
-function PreviewCopy({ kind, draft, frameDraft, customer }: { kind: TemplateKind; draft: Template | null; frameDraft: CustomerFrame | null; customer: Customer }) {
-  const { incidents, templates, rules, customers, frames, smtps } = useStore();
+function PreviewCopy({ kind, draft, letterheadDraft, customer }: { kind: TemplateKind; draft: Template | null; letterheadDraft: Letterhead | null; customer: Customer }) {
+  const { incidents, templates, rules, customers, letterheads, smtps } = useStore();
   const inc = sampleCase(incidents, customer, null);
   const report = kind === 'report' && draft ? draft : resolveTemplate('report', customer, inc.logSource, templates, rules, customers).template;
   const mail = kind === 'email' ? (draft ?? resolveTemplate('email', customer, null, templates, rules, customers).template) : null;
-  const frame = frameDraft && frameDraft.customerId === customer.id ? (frameDraft.on ? frameDraft : null) : frameFor(customer, frames);
+  const letterhead = letterheadDraft && letterheadDraft.customerId === customer.id ? (letterheadDraft.on ? letterheadDraft : null) : letterheadFor(customer, letterheads);
   const smtp = smtpOf(customer, smtps);
   const to = customer.departments.filter((d) => d.autoSend && d.line === 'to').flatMap((d) => d.contacts);
   const head = (
     <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
       <b className="font-medium">{customer.name}</b>
-      {frame ? <Pill tone="green">Frame on</Pill> : <Pill tone="gray">No frame</Pill>}
+      {letterhead ? <Pill tone="green">Letterhead on</Pill> : <Pill tone="gray">No letterhead</Pill>}
       <span className={NOTE}>
         {kind === 'email' ? mail?.name : report.name} · incident <span className="font-mono">{inc.id}</span>
       </span>
@@ -346,7 +349,7 @@ function PreviewCopy({ kind, draft, frameDraft, customer }: { kind: TemplateKind
             </div>
           </dl>
           <div className="mailmsg-body">
-            <Letter tpl={mail} report={report} inc={inc} customer={customer} frame={frame} />
+            <Letter tpl={mail} report={report} inc={inc} customer={customer} letterhead={letterhead} />
           </div>
           <div className="mailmsg-attach">
             <span className="mailmsg-file">
@@ -358,7 +361,7 @@ function PreviewCopy({ kind, draft, frameDraft, customer }: { kind: TemplateKind
         </article>
       ) : (
         <div className="paper">
-          <Letter tpl={report} report={report} inc={inc} customer={customer} frame={frame} />
+          <Letter tpl={report} report={report} inc={inc} customer={customer} letterhead={letterhead} />
         </div>
       )}
     </section>
@@ -368,7 +371,7 @@ function PreviewCopy({ kind, draft, frameDraft, customer }: { kind: TemplateKind
 export function PreviewDialog({
   kind: kindIn,
   draft,
-  frameDraft = null,
+  letterheadDraft = null,
   customerId,
   unsaved,
   canSwitchKind,
@@ -377,19 +380,19 @@ export function PreviewDialog({
   kind: TemplateKind;
   /* The template as it is in the editor, saved or not; null shows what each customer gets today. */
   draft: Template | null;
-  frameDraft?: CustomerFrame | null;
+  letterheadDraft?: Letterhead | null;
   customerId: string;
   unsaved: boolean;
   canSwitchKind?: boolean;
   onClose: () => void;
 }) {
-  const { customers, frames } = useStore();
+  const { customers, letterheads } = useStore();
   const [kind, setKind] = useState(kindIn);
   const [a, setA] = useState(customerId);
-  /* The second customer, beside the first; on by default with the next customer whose frame differs. */
-  const hasFrame = (c: Customer) => (frameDraft?.customerId === c.id ? frameDraft.on : !!frameFor(c, frames));
+  /* The second customer, beside the first; on by default with the next customer whose letterhead differs. */
+  const hasLetterhead = (c: Customer) => (letterheadDraft?.customerId === c.id ? letterheadDraft.on : !!letterheadFor(c, letterheads));
   const first = customers.find((c) => c.id === a) ?? customers[0];
-  const contrast = customers.find((c) => c.id !== first.id && hasFrame(c) !== hasFrame(first)) ?? customers.find((c) => c.id !== first.id) ?? first;
+  const contrast = customers.find((c) => c.id !== first.id && hasLetterhead(c) !== hasLetterhead(first)) ?? customers.find((c) => c.id !== first.id) ?? first;
   const [b, setB] = useState<string | null>(contrast.id);
   const second = b ? customers.find((c) => c.id === b && c.id !== first.id) ?? null : null;
   const picker = (label: string, value: string, onPick: (id: string) => void, skip?: string) => (
@@ -397,9 +400,9 @@ export function PreviewDialog({
       <span className={cn(NOTE, 'w-[86px] flex-none')}>{label}</span>
       <ToggleGroup type="single" variant="outline" size="sm" spacing={1} rovingFocus={false} aria-label={label} className="flex-wrap" value={value} onValueChange={(id) => id && onPick(id)}>
         {customers.map((c) => (
-          <ToggleGroupItem key={c.id} value={c.id} disabled={c.id === skip} aria-label={`${c.name}${hasFrame(c) ? ', has a frame' : ''}`} title={`${c.name}${hasFrame(c) ? ' · frame on' : ''}`} className={cn(TILE_CHIP, 'relative w-11')}>
+          <ToggleGroupItem key={c.id} value={c.id} disabled={c.id === skip} aria-label={`${c.name}${hasLetterhead(c) ? ', has a letterhead' : ''}`} title={`${c.name}${hasLetterhead(c) ? ' · letterhead on' : ''}`} className={cn(TILE_CHIP, 'relative w-11')}>
             {c.code}
-            {hasFrame(c) && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-ok ring-2 ring-card" aria-hidden />}
+            {hasLetterhead(c) && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-ok ring-2 ring-card" aria-hidden />}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -415,7 +418,7 @@ export function PreviewDialog({
               {unsaved && <Pill tone="amber">Unsaved changes</Pill>}
             </DialogTitle>
             <DialogDescription className="text-[13px] leading-5">
-              {unsaved ? 'Shows your latest changes. Nothing is saved until you save.' : 'Shows what the customer gets, with their frame and a sample incident.'}
+              {unsaved ? 'Shows your latest changes. Nothing is saved until you save.' : 'Shows what the customer gets, with their letterhead and a sample incident.'}
             </DialogDescription>
             <div className="flex flex-col gap-1.5">
               {canSwitchKind && (
@@ -453,8 +456,8 @@ export function PreviewDialog({
           </DialogClose>
         </DialogHeader>
         <div className={cn('grid min-h-0 flex-1 items-start gap-5 overflow-auto overscroll-contain bg-surface-2 p-5 max-sm:p-3', second && 'md:grid-cols-2')}>
-          <PreviewCopy kind={kind} draft={kind === kindIn ? draft : null} frameDraft={frameDraft} customer={first} />
-          {second && <PreviewCopy kind={kind} draft={kind === kindIn ? draft : null} frameDraft={frameDraft} customer={second} />}
+          <PreviewCopy kind={kind} draft={kind === kindIn ? draft : null} letterheadDraft={letterheadDraft} customer={first} />
+          {second && <PreviewCopy kind={kind} draft={kind === kindIn ? draft : null} letterheadDraft={letterheadDraft} customer={second} />}
         </div>
         <DialogFooter className="flex-none flex-row justify-end gap-2 border-t px-5 py-3">
           <Button onClick={onClose}>{unsaved ? 'Back to editing' : 'Close preview'}</Button>
@@ -464,9 +467,9 @@ export function PreviewDialog({
   );
 }
 
-/* ---------- Frames (IM-27): one letterhead per customer, around whatever template they get ---------- */
+/* ---------- Letterheads (IM-27): one letterhead per customer, around whatever template they get ---------- */
 
-const blankFrame = (c: Customer, by: string): CustomerFrame => ({
+const blankLetterhead = (c: Customer, by: string): Letterhead => ({
   customerId: c.id,
   on: true,
   color: ACCENTS[1],
@@ -480,20 +483,20 @@ const blankFrame = (c: Customer, by: string): CustomerFrame => ({
   updatedBy: by,
 });
 
-export function FramesView() {
-  const { customers, frames, saveFrame, removeFrame, toast, me, can, incidents, templates, rules } = useStore();
+export function LetterheadsView() {
+  const { customers, letterheads, saveLetterhead, removeLetterhead, toast, me, can, incidents, templates, rules } = useStore();
   const canManage = can('templates', 'manage');
   const [picked, setPicked] = useState(customers[0].id);
   const customer = customers.find((c) => c.id === picked) ?? customers[0];
-  const saved = frames.find((f) => f.customerId === customer.id) ?? null;
-  const [draft, setDraft] = useState<CustomerFrame | null>(saved);
+  const saved = letterheads.find((f) => f.customerId === customer.id) ?? null;
+  const [draft, setDraft] = useState<Letterhead | null>(saved);
   const [pending, setPending] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-  const set = (patch: Partial<CustomerFrame>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const set = (patch: Partial<Letterhead>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const go = (id: string) => {
     setPicked(id);
-    setDraft(frames.find((f) => f.customerId === id) ?? null);
+    setDraft(letterheads.find((f) => f.customerId === id) ?? null);
     setPending(null);
   };
   const pick = (id: string) => (dirty ? setPending(id) : go(id));
@@ -501,21 +504,21 @@ export function FramesView() {
     if (!draft) return;
     const next = { ...draft, title: draft.title.trim(), updatedAt: Date.now(), updatedBy: me.name };
     const before = saved;
-    saveFrame(next);
+    saveLetterhead(next);
     setDraft(next);
-    toast(`Saved the frame for ${customer.name}`, () => (before ? saveFrame(before) : removeFrame(next.customerId)));
+    toast(`Saved the letterhead for ${customer.name}`, () => (before ? saveLetterhead(before) : removeLetterhead(next.customerId)));
   };
   const remove = () => {
     if (!saved) return;
-    removeFrame(customer.id);
+    removeLetterhead(customer.id);
     setDraft(null);
-    toast(`Removed the frame for ${customer.name}`, () => saveFrame(saved));
+    toast(`Removed the letterhead for ${customer.name}`, () => saveLetterhead(saved));
   };
   const inc = sampleCase(incidents, customer, null);
   const mail = resolveTemplate('email', customer, null, templates, rules, customers).template;
   const report = resolveTemplate('report', customer, inc.logSource, templates, rules, customers).template;
   const statusOf = (c: Customer) => {
-    const f = frames.find((x) => x.customerId === c.id);
+    const f = letterheads.find((x) => x.customerId === c.id);
     return !f ? 'none' : f.on ? 'on' : 'off';
   };
 
@@ -523,14 +526,14 @@ export function FramesView() {
     <div className="page">
       <div className="tpl">
         <div className="tpl-grid">
-          <Card variant="pane" role="region" aria-label={`Frame for ${customer.name}`} className={cn('tw @container/tw gap-3.5 pt-4 pb-0', dirty && 'shadow-[inset_0_2px_0_var(--accent)]')}>
+          <Card variant="pane" role="region" aria-label={`Letterhead for ${customer.name}`} className={cn('tw @container/tw gap-3.5 pt-4 pb-0', dirty && 'shadow-[inset_0_2px_0_var(--accent)]')}>
             <CardHeader className="tw-head items-start gap-x-3 gap-y-1.5 @max-md/tw:has-data-[slot=card-action]:grid-cols-1">
-              <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">Frame for {customer.name}</CardTitle>
+              <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">Letterhead for {customer.name}</CardTitle>
               <CardDescription className="flex flex-col items-start gap-1.5">
                 <span className="inline-flex flex-wrap gap-1.5">
-                  {dirty ? <Pill tone="amber">Unsaved</Pill> : draft ? draft.on ? <Pill tone="green">On</Pill> : <Pill tone="gray">Off</Pill> : <Pill tone="gray">No frame</Pill>}
+                  {dirty ? <Pill tone="amber">Unsaved</Pill> : draft ? draft.on ? <Pill tone="green">On</Pill> : <Pill tone="gray">Off</Pill> : <Pill tone="gray">No letterhead</Pill>}
                 </span>
-                <span className={NOTE}>A frame is the customer's letterhead: a header with their logo and name, and a footer with their address and a confidentiality line. It goes around every email and report they get, whichever template is used.</span>
+                <span className={NOTE}>A letterhead is the customer's own header and footer: a header with their logo and name, and a footer with their address and a confidentiality line. It goes around every email and report they get, whichever template is used.</span>
               </CardDescription>
               <CardAction className="gap-1.5 self-start @max-md/tw:col-start-1 @max-md/tw:row-span-1 @max-md/tw:row-start-auto @max-md/tw:justify-self-start">
                 {canManage && draft && (
@@ -549,7 +552,7 @@ export function FramesView() {
                   Preview
                 </Button>
                 {canManage && saved && (
-                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove the frame for ${customer.name}`} title="Remove frame" onClick={remove}>
+                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove the letterhead for ${customer.name}`} title="Remove letterhead" onClick={remove}>
                     <Trash2 {...ICON_SM} />
                   </Button>
                 )}
@@ -558,7 +561,7 @@ export function FramesView() {
 
             {pending && (
               <Alert variant="warning" className="tw-pending mx-4 flex w-auto flex-wrap items-center gap-x-3 gap-y-2 [&>svg]:translate-y-0">
-                <AlertTitle className="flex-1">You have unsaved changes to this frame</AlertTitle>
+                <AlertTitle className="flex-1">You have unsaved changes to this letterhead</AlertTitle>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     size="sm"
@@ -584,21 +587,21 @@ export function FramesView() {
               {draft ? (
                 <fieldset disabled={!canManage} className="min-w-0">
                   <FieldGroup className="form">
-                    {!canManage && <p className={NOTE}>You can view frames. Changing them needs the right to manage templates.</p>}
+                    {!canManage && <p className={NOTE}>You can view letterheads. Changing them needs the right to manage templates.</p>}
                     <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
                       <span className="flex flex-col">
-                        <span className="text-[13px] font-medium">Use this frame</span>
-                        <span className={NOTE}>Off keeps the settings but sends without the frame.</span>
+                        <span className="text-[13px] font-medium">Use this letterhead</span>
+                        <span className={NOTE}>Off keeps the settings but sends without the letterhead.</span>
                       </span>
-                      <Toggle checked={draft.on} disabled={!canManage} label="Use this frame" onChange={(on) => set({ on })} />
+                      <Toggle checked={draft.on} disabled={!canManage} label="Use this letterhead" onChange={(on) => set({ on })} />
                     </div>
-                    <Field label="Frame colour">
-                      <ColorPicker label="Frame colour" value={draft.color} disabled={!canManage} onChange={(color) => set({ color })} />
+                    <Field label="Letterhead colour">
+                      <ColorPicker label="Letterhead colour" value={draft.color} disabled={!canManage} onChange={(color) => set({ color })} />
                     </Field>
                     <Field label="Logo">
                       <div className="flex flex-col gap-2">
                         <ChipRadio
-                          label="Frame logo"
+                          label="Letterhead logo"
                           disabled={!canManage}
                           value={draft.logo}
                           onChange={(logo) => set({ logo })}
@@ -654,11 +657,11 @@ export function FramesView() {
                   </FieldGroup>
                 </fieldset>
               ) : (
-                <EmptyState title={`${customer.name} has no frame`} className="items-start self-start rounded-lg border border-dashed px-4 py-6 text-left">
+                <EmptyState title={`${customer.name} has no letterhead`} className="items-start self-start rounded-lg border border-dashed px-4 py-6 text-left">
                   <span className={NOTE}>Their email and reports go out as the template draws them.</span>
                   {canManage && (
-                    <Button className="mt-2" onClick={() => setDraft(blankFrame(customer, me.name))}>
-                      Add a frame
+                    <Button className="mt-2" onClick={() => setDraft(blankLetterhead(customer, me.name))}>
+                      Add a letterhead
                     </Button>
                   )}
                 </EmptyState>
@@ -670,23 +673,23 @@ export function FramesView() {
                 <div className="paper">
                   <div className="mail">
                     <p className="mail-subject">{fill(mail.subject, inc, customer)}</p>
-                    <Letter tpl={mail} report={report} inc={inc} customer={customer} frame={draft?.on ? draft : null} />
+                    <Letter tpl={mail} report={report} inc={inc} customer={customer} letterhead={draft?.on ? draft : null} />
                   </div>
                 </div>
               </div>
             </div>
           </Card>
 
-          <Card variant="pane" role="region" aria-label="Customers and their frames" className="tl gap-0 border-l py-0 max-[900px]:border-b max-[900px]:border-l-0">
+          <Card variant="pane" role="region" aria-label="Customers and their letterheads" className="tl gap-0 border-l py-0 max-[900px]:border-b max-[900px]:border-l-0">
             <div className="tl-tools flex flex-col gap-1 border-b px-4 pt-4 pb-3">
               <span className="text-[13px] font-medium">Customers</span>
               <span className={NOTE}>
-                {plural(frames.filter((f) => f.on).length, 'customer')} with a frame on, {customers.length - frames.length} without one.
+                {plural(letterheads.filter((f) => f.on).length, 'customer')} with a letterhead on, {customers.length - letterheads.length} without one.
               </span>
             </div>
             <ItemGroup className="tl-list gap-2 p-4">
               {customers.map((c) => {
-                const f = c.id === customer.id ? draft : frames.find((x) => x.customerId === c.id);
+                const f = c.id === customer.id ? draft : letterheads.find((x) => x.customerId === c.id);
                 const state = statusOf(c);
                 const active = c.id === customer.id;
                 return (
@@ -701,7 +704,7 @@ export function FramesView() {
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-[13px] font-medium">{c.name}</span>
-                        <span className={NOTE}>{state === 'on' ? `Frame on · ${f?.border === 'none' ? 'no border' : f?.border === 'double' ? 'double border' : 'thin border'}` : state === 'off' ? 'Frame off' : 'No frame'}</span>
+                        <span className={NOTE}>{state === 'on' ? `Letterhead on · ${f?.border === 'none' ? 'no border' : f?.border === 'double' ? 'double border' : 'thin border'}` : state === 'off' ? 'Letterhead off' : 'No letterhead'}</span>
                       </span>
                       {state === 'on' ? <Pill tone="green">On</Pill> : state === 'off' ? <Pill tone="gray">Off</Pill> : null}
                     </button>
@@ -712,7 +715,7 @@ export function FramesView() {
           </Card>
         </div>
       </div>
-      {preview && <PreviewDialog kind="email" canSwitchKind draft={null} frameDraft={draft ?? { ...blankFrame(customer, me.name), on: false }} customerId={customer.id} unsaved={dirty} onClose={() => setPreview(false)} />}
+      {preview && <PreviewDialog kind="email" canSwitchKind draft={null} letterheadDraft={draft ?? { ...blankLetterhead(customer, me.name), on: false }} customerId={customer.id} unsaved={dirty} onClose={() => setPreview(false)} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
-import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, FRAMES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
+import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, LETTERHEADS, REPORT_FRAMES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
 import { fmtDate, formatCaseNo, plural, useStored } from './lib';
 import { SECURONIX_TOKENS, securonixUser, tokenState, type SecuronixToken } from './securonix';
 import { incidentFromDraft, securonixClose, securonixLookup, type IncidentDraft } from './intake';
@@ -45,7 +45,8 @@ import type {
   SmtpConfig,
   Template,
   TemplateRule,
-  CustomerFrame,
+  Letterhead,
+  ReportFrame,
   UnmappedGroup,
   SourceMonitor,
   SourceQuery,
@@ -113,12 +114,14 @@ interface Store {
   rules: TemplateRule[];
   saveTemplate: (template: Template) => void;
   removeTemplate: (id: string) => void;
-  saveRule: (rule: TemplateRule) => void;
-  removeRule: (id: string) => void;
-  /* Customer frames (letterheads) for templates, one per customer at most. */
-  frames: CustomerFrame[];
-  saveFrame: (frame: CustomerFrame) => void;
-  removeFrame: (customerId: string) => void;
+  /* Report frames: the layouts report templates are built on. */
+  frames: ReportFrame[];
+  saveFrame: (frame: ReportFrame) => void;
+  removeFrame: (id: string) => void;
+  /* Customer letterheads for templates, one per customer at most. */
+  letterheads: Letterhead[];
+  saveLetterhead: (letterhead: Letterhead) => void;
+  removeLetterhead: (customerId: string) => void;
   /* Violations in the customers being viewed. New arrivals wait in `incoming` until the analyst takes them in,
      so the list never moves under the pointer. */
   violations: Violation[];
@@ -299,8 +302,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [customers, setCustomers] = useState(CUSTOMERS);
   const [iocs, setIocs] = useState(IOCS);
   const [templates, setTemplates] = useState(TEMPLATES);
-  const [rules, setRules] = useState(TEMPLATE_RULES);
-  const [frames, setFrames] = useState(FRAMES);
+  /* Which customer gets which template; set in Auto Incident, no longer on the Templates page. */
+  const [rules] = useState(TEMPLATE_RULES);
+  const [letterheads, setLetterheads] = useState(LETTERHEADS);
+  const [frames, setFrames] = useState(REPORT_FRAMES);
   const [allViolations, setViolations] = useState(VIOLATIONS);
   const [incomingAll, setIncoming] = useState<Violation[]>([]);
   const [allSends, setSends] = useState(SENDS);
@@ -488,10 +493,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /* Save adds or replaces by id, so undo is just saving the earlier copy again. */
   const saveTemplate = useCallback((t: Template) => setTemplates((list) => (list.some((x) => x.id === t.id) ? list.map((x) => (x.id === t.id ? t : x)) : [...list, t])), []);
   const removeTemplate = useCallback((id: string) => setTemplates((list) => list.filter((t) => t.id !== id || t.builtIn)), []);
-  const saveRule = useCallback((r: TemplateRule) => setRules((list) => (list.some((x) => x.id === r.id) ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r])), []);
-  const removeRule = useCallback((id: string) => setRules((list) => list.filter((r) => r.id !== id)), []);
-  const saveFrame = useCallback((f: CustomerFrame) => setFrames((list) => (list.some((x) => x.customerId === f.customerId) ? list.map((x) => (x.customerId === f.customerId ? f : x)) : [...list, f])), []);
-  const removeFrame = useCallback((customerId: string) => setFrames((list) => list.filter((f) => f.customerId !== customerId)), []);
+  const saveFrame = useCallback((f: ReportFrame) => setFrames((list) => (list.some((x) => x.id === f.id) ? list.map((x) => (x.id === f.id ? f : x)) : [...list, f])), []);
+  const removeFrame = useCallback((id: string) => setFrames((list) => list.filter((f) => f.id !== id || f.builtIn)), []);
+  const saveLetterhead = useCallback((f: Letterhead) => setLetterheads((list) => (list.some((x) => x.customerId === f.customerId) ? list.map((x) => (x.customerId === f.customerId ? f : x)) : [...list, f])), []);
+  const removeLetterhead = useCallback((customerId: string) => setLetterheads((list) => list.filter((f) => f.customerId !== customerId)), []);
 
   /* A new detection roughly every 40 seconds, like the SIEM feed. A Securonix Policy with a live rule never reaches the
      queue: the rule opens or gathers its case, or drops it as noise. */
@@ -1542,10 +1547,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       confirmDelivered: gate('deliveries', 'edit', confirmDelivered, noUndo),
       saveTemplate: gate('templates', 'edit', saveTemplate, nothing),
       removeTemplate: gate('templates', 'manage', removeTemplate, nothing),
-      saveRule: gate('templates', 'manage', saveRule, nothing),
-      removeRule: gate('templates', 'manage', removeRule, nothing),
       saveFrame: gate('templates', 'manage', saveFrame, nothing),
       removeFrame: gate('templates', 'manage', removeFrame, nothing),
+      saveLetterhead: gate('templates', 'manage', saveLetterhead, nothing),
+      removeLetterhead: gate('templates', 'manage', removeLetterhead, nothing),
       saveIssueInputs: gate('reports', 'edit', saveIssueInputs, noUndo),
       skipIssueSection: gate('reports', 'edit', skipIssueSection, noUndo),
       rebuildIssue: gate('reports', 'edit', rebuildIssue, noUndo),
@@ -1569,7 +1574,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeDefaultPolicies: gate('policy', 'manage', removeDefaultPolicies, noUndo),
       setPolicyDefaultUse: gate('policy', 'edit', setPolicyDefaultUse, noUndo),
     };
-  }, [updateIncident, addIncidents, takeCaseIds, createIncidents, pullSecuronix, syncSecuronixClose, sendCase, ackViolations, openCaseFromViolations, addIocs, removeIoc, restoreIoc, recordIocImpact, saveSources, noticeSource, setSourceWatch, bindGroup, dismissGroup, removeSources, setSilenceH, approveSend, retrySend, rejectSend, confirmDelivered, saveTemplate, removeTemplate, saveRule, removeRule, saveFrame, removeFrame, saveIssueInputs, skipIssueSection, rebuildIssue, sendIssue, retryIssue, makePeriodReport, saveReportPlan, testSmtp, saveSmtp, removeSmtp, updateCustomer, savePolicies, removePolicies, saveDefaultPolicies, removeDefaultPolicies, setPolicyDefaultUse, saveCaseView, checks.changeMonitor, checks.runQueryNow, checks.testQuery, checks.testChannel, checks.stopReminders, checks.simulateSource, devices.saveConnection, devices.removeConnection, devices.testConnection, devices.sendDeviceAction, devices.refuseDeviceAction]);
+  }, [updateIncident, addIncidents, takeCaseIds, createIncidents, pullSecuronix, syncSecuronixClose, sendCase, ackViolations, openCaseFromViolations, addIocs, removeIoc, restoreIoc, recordIocImpact, saveSources, noticeSource, setSourceWatch, bindGroup, dismissGroup, removeSources, setSilenceH, approveSend, retrySend, rejectSend, confirmDelivered, saveTemplate, removeTemplate, saveFrame, removeFrame, saveLetterhead, removeLetterhead, saveIssueInputs, skipIssueSection, rebuildIssue, sendIssue, retryIssue, makePeriodReport, saveReportPlan, testSmtp, saveSmtp, removeSmtp, updateCustomer, savePolicies, removePolicies, saveDefaultPolicies, removeDefaultPolicies, setPolicyDefaultUse, saveCaseView, checks.changeMonitor, checks.runQueryNow, checks.testQuery, checks.testChannel, checks.stopReminders, checks.simulateSource, devices.saveConnection, devices.removeConnection, devices.testConnection, devices.sendDeviceAction, devices.refuseDeviceAction]);
 
   const value: Store = {
     incidents,
@@ -1599,6 +1604,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setShortcuts,
     templates,
     rules,
+    letterheads,
     frames,
     violations,
     incoming,
