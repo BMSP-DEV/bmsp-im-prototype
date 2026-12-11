@@ -22,8 +22,10 @@ import {
   suppressProblem,
 } from '../../policies';
 import { fmtAge, fmtDateTime, fmtMinutes, plural, SEVERITY_LABEL, SEVERITY_ORDER } from '../../lib';
+import { FIELD_LABEL, frameOf, placedKeys } from '../../templates';
+import { TemplateSelect } from '../templates/TemplateSelect';
 import { Field, ICON_SM, Segmented, SevTag } from '../../ui';
-import type { Customer, PolicyAction, PolicyEmail, PolicyMissing, PolicyRule, PolicySeen, Severity } from '../../types';
+import type { Customer, PolicyAction, PolicyEmail, PolicyMissing, PolicyRule, PolicySeen, Severity, Template } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,9 +35,9 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
 /* What a person sets for a rule, apart from its customer and name. The add sheet, the edit sheet and a bulk batch share it. */
-export type RuleValues = Pick<PolicyRule, 'action' | 'severity' | 'email' | 'note' | 'active' | 'entities' | 'onMissing' | 'suppressMin'>;
+export type RuleValues = Pick<PolicyRule, 'action' | 'severity' | 'email' | 'note' | 'active' | 'entities' | 'onMissing' | 'suppressMin' | 'templateId'>;
 
-export const BLANK: RuleValues = { action: 'single', severity: null, email: 'default', note: '', active: true, entities: ['sourceaddress'], onMissing: 'blank', suppressMin: null };
+export const BLANK: RuleValues = { action: 'single', severity: null, email: 'default', note: '', active: true, entities: ['sourceaddress'], onMissing: 'blank', suppressMin: null, templateId: null };
 
 export const valuesOf = (r: PolicyRule): RuleValues => ({
   action: r.action,
@@ -46,6 +48,7 @@ export const valuesOf = (r: PolicyRule): RuleValues => ({
   entities: r.entities,
   onMissing: r.onMissing,
   suppressMin: r.suppressMin,
+  templateId: r.templateId,
 });
 
 /* The stored shape: severity only for aggregate, suppression only for open incident, and no mail mode or
@@ -58,6 +61,7 @@ export const tidy = (v: RuleValues): RuleValues => ({
   entities: v.action === 'ignore' ? [] : v.entities,
   onMissing: v.action === 'ignore' ? 'blank' : v.onMissing,
   suppressMin: v.action === 'single' ? v.suppressMin : null,
+  templateId: v.action === 'ignore' ? null : v.templateId,
 });
 
 export const sameValues = (a: RuleValues, b: RuleValues) => {
@@ -71,7 +75,8 @@ export const sameValues = (a: RuleValues, b: RuleValues) => {
     x.active === y.active &&
     x.entities.join('|') === y.entities.join('|') &&
     x.onMissing === y.onMissing &&
-    x.suppressMin === y.suppressMin
+    x.suppressMin === y.suppressMin &&
+    x.templateId === y.templateId
   );
 };
 
@@ -110,6 +115,11 @@ export function mailText(v: Pick<RuleValues, 'action' | 'email'>, customer: Cust
   if (!customer) return v.email === 'default' ? 'Email: each Site’s default' : POLICY_EMAIL_LABEL[v.email];
   const review = reviewsMail({ email: v.email } as PolicyRule, customer);
   return `${review ? 'Review before sending' : 'Send immediately'}${v.email === 'default' ? ' (customer default)' : ''}`;
+}
+
+/* The report template a rule sends with, by name. A missing or deleted one is the Default. */
+export function templateOf(templateId: string | null, templates: Template[]) {
+  return templates.find((t) => t.id === templateId && t.kind === 'report') ?? (templates.find((t) => t.kind === 'report' && t.builtIn) as Template);
 }
 
 export const customerMail = (customer: Customer) => (customer.reviewBeforeSend ? 'Review before sending' : 'Send immediately');
@@ -287,6 +297,8 @@ export function RuleFields({
         </Field>
       )}
 
+      {opensCase && <TemplateField value={value.templateId} onChange={(templateId) => set({ templateId })} />}
+
       <Field label="Note" hint="Why it is set this way, so whoever looks later does not have to guess">
         <Textarea rows={2} value={value.note} onChange={(e) => set({ note: e.target.value })} />
       </Field>
@@ -305,6 +317,30 @@ export function RuleFields({
         </span>
       </label>
     </>
+  );
+}
+
+/* ---------- Report template ---------- */
+
+/* Which report template incidents from this rule are sent with, and the fields it shows, so nobody has to open
+   Templates to know what the customer will read. */
+function TemplateField({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const { templates, frames } = useStore();
+  const picked = templateOf(value, templates);
+  const fields = placedKeys(picked, frameOf(picked, frames)).map((k) => picked.fieldLabels?.[k] ?? FIELD_LABEL[k] ?? k);
+  const lost = value !== null && picked.id !== value;
+  return (
+    <Field
+      label="Report template"
+      hint={
+        <>
+          {lost ? 'The template set before was deleted, so the Default is used. ' : ''}
+          Shows {fields.length > 6 ? `${fields.slice(0, 6).join(', ')} and ${fields.length - 6} more` : fields.join(', ')}. The analyst can still pick another one for a single send.
+        </>
+      }
+    >
+      <TemplateSelect kind="report" label="Report template" value={picked.id} onChange={(id) => onChange(templates.find((t) => t.id === id)?.builtIn ? null : id)} />
+    </Field>
   );
 }
 

@@ -1,4 +1,5 @@
 import { plural } from './lib';
+import { LIBRARY_RULES, LIBRARY_TEMPLATES } from './mockLibrary';
 import type {
   Letterhead,
   ReportFrame,
@@ -249,6 +250,8 @@ export const TEMPLATES: Template[] = [
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
   },
+  /* About 260 more, as a library that has been in use for a few years (mockLibrary.ts). */
+  ...LIBRARY_TEMPLATES,
 ];
 
 /* Letterheads: a customer's letterhead around whatever template they get. KKF and PPE have one, MNR has one switched off, the rest have none. */
@@ -294,13 +297,11 @@ export const LETTERHEADS: Letterhead[] = [
   },
 ];
 
+/* Email templates only: the report template is picked per policy in Auto Incident Policy (policies.ts). */
 export const TEMPLATE_RULES: TemplateRule[] = [
-  { id: 'rule-1', kind: 'report', customerId: null, partner: 'Sinority', logSource: null, templateId: 'rpt-sinority' },
-  { id: 'rule-2', kind: 'report', customerId: null, partner: null, logSource: 'FortiGate', templateId: 'rpt-network' },
-  { id: 'rule-3', kind: 'report', customerId: null, partner: null, logSource: 'Palo Alto', templateId: 'rpt-network' },
-  { id: 'rule-4', kind: 'report', customerId: 'kkf', partner: null, logSource: null, templateId: 'rpt-exec' },
   { id: 'rule-5', kind: 'email', customerId: 'ppe', partner: null, logSource: null, templateId: 'mail-formal' },
   { id: 'rule-6', kind: 'email', customerId: 'mnr', partner: null, logSource: null, templateId: 'mail-formal' },
+  ...LIBRARY_RULES,
 ];
 
 function dept(id: string, name: string, type: Department['type'], autoSend: boolean, contacts: [string, string][], line: RecipientLine = 'to'): Department {
@@ -713,6 +714,7 @@ function buildIncident(spec: Spec, index: number): Incident {
     securonixNo,
     departmentId: department.id,
     title: spec.t,
+    policy: spec.t,
     kind: spec.k,
     severity: spec.s,
     status: spec.st,
@@ -1039,6 +1041,7 @@ export function incidentFromViolations(list: Violation[], customer: Customer, by
     customerId: customer.id,
     departmentId: customer.departments[0].id,
     title,
+    policy: first.policy,
     kind: VIOLATION_KIND[first.threat] ?? (first.attack === 'Other' ? 'policy' : 'network'),
     severity: top === 'info' ? 'low' : top,
     status: 'new',

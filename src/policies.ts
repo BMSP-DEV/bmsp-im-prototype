@@ -144,6 +144,16 @@ export function defaultReach(def: Pick<PolicyRule, 'policy' | 'id'>, rules: Poli
   return { applies, overridden, off };
 }
 
+/* The rules that answer at a Site: its own, plus the defaults in effect there. */
+export function siteRules(rules: PolicyRule[], defaults: PolicyRule[], use: PolicyDefaultUse[], customerId: string) {
+  const own = rules.filter((r) => r.customerId === customerId);
+  const inherited = defaults.filter((d) => effectiveRule(rules, defaults, use, customerId, d.policy).from === 'default');
+  return [...own, ...inherited];
+}
+
+/* Every Site rule and default policy that sends incidents with this report template. */
+export const rulesUsing = (templateId: string, rules: PolicyRule[], defaults: PolicyRule[]) => [...rules, ...defaults].filter((r) => r.templateId === templateId && r.action !== 'ignore');
+
 let serial = 100;
 export const nextPolicyId = () => `pol-${++serial}`;
 
@@ -169,6 +179,18 @@ const SUPPRESS: Record<string, number> = {
   'Web shell upload attempt': 30,
   'New local admin account created': 45,
 };
+
+/* The report template each seed rule picks, as the old template rules did: Sinority's Sites take its contract
+   format, KKF's management wants the short one, network names elsewhere take the network layout, and the rest
+   of PPE, WRI and MNR take the library's format for their main log source (ids from mockLibrary.ts). */
+const SITE_SOURCE_TEMPLATE: Record<string, string> = { ppe: 'rpt-lib-defender', wri: 'rpt-lib-securonix', mnr: 'rpt-lib-windows' };
+const NETWORK_NAME = /scan|flood|ddos|dos |lateral|transfer|tunnel|c2|beacon|exfil|firewall|remote desktop/i;
+function templateFor(customerId: string, policy: string, action: PolicyAction): string | null {
+  if (action === 'ignore') return null;
+  if (customerId === 'snk' || customerId === 'tlt') return 'rpt-sinority';
+  if (customerId === 'kkf') return 'rpt-exec';
+  return NETWORK_NAME.test(policy) ? 'rpt-network' : (SITE_SOURCE_TEMPLATE[customerId] ?? null);
+}
 
 const RULES: Record<string, R[]> = {
   snk: [
@@ -235,6 +257,7 @@ export const POLICY_RULES: PolicyRule[] = Object.entries(RULES).flatMap(([custom
     entities: action === 'ignore' ? [] : entitiesFor(policy),
     onMissing: 'blank' as PolicyMissing,
     suppressMin: action === 'single' ? (SUPPRESS[policy] ?? null) : null,
+    templateId: templateFor(customerId, policy, action),
   })),
 );
 
@@ -266,6 +289,7 @@ export const DEFAULT_POLICIES: PolicyRule[] = DEFAULTS.map(([policy, action, ema
   entities,
   onMissing,
   suppressMin,
+  templateId: action !== 'ignore' && NETWORK_NAME.test(policy) ? 'rpt-network' : null,
 }));
 
 /* Every Site starts with defaults on. TLT asked to set every name itself; WRI does not want impossible travel. */

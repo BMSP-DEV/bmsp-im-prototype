@@ -53,7 +53,7 @@ import { SecuronixMeta } from './SecuronixLink';
 import { ENCRYPTION_RULES, SOPS } from '../mock';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
-import { fill, letterheadFor, Letter, resolveTemplate, type Resolved } from '../templates';
+import { fill, letterheadFor, Letter, reportTemplateFor, resolveTemplate, type Resolved } from '../templates';
 import { useStore } from '../store';
 import { DeviceSheet } from '../pages/customers/DeviceSheet';
 import { deviceStatus } from '../devices';
@@ -75,6 +75,7 @@ import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemHeader, ItemMedia, ItemSeparator, ItemTitle } from '@/components/ui/item';
 import { NativeSelect } from '@/components/ui/native-select';
+import { TemplateSelect } from '../pages/templates/TemplateSelect';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -1197,9 +1198,9 @@ function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: 
 }
 
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, letterheads } = useStore();
+  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, letterheads, policies, policyDefaults, policyDefaultUse } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
-  const autoReport = resolveTemplate('report', customer, inc.logSource, templates, rules, customers);
+  const autoReport = reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse);
   const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
   const [reportId, setReportId] = useState(autoReport.template.id);
   const [mailId, setMailId] = useState(autoMail.template.id);
@@ -1320,11 +1321,11 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
             }}
           />
         </div>
-        {can('templates', 'manage') && (
+        {can('policy', 'edit') && inc.policy && (
           <p className={SUB}>
-            Picked by the rules on the Templates page. If this customer always needs a different one,{' '}
+            The report template comes from this incident's policy. To always send another one,{' '}
             <Button variant="link" size="inline" asChild>
-              <a href="#/templates">set a rule there</a>
+              <a href="#/policy">change it in Auto Incident Policy</a>
             </Button>
           </p>
         )}
@@ -1705,9 +1706,8 @@ function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string
   );
 }
 
-/* Shows the template the rules chose and why; a change applies to this send only. */
+/* Shows the template picked automatically and why; a change applies to this send only. */
 function TemplatePick({ label, kind, value, auto, onChange }: { label: string; kind: 'report' | 'email'; value: string; auto: Resolved; onChange: (id: string) => void }) {
-  const { templates } = useStore();
   const changed = value !== auto.template.id;
   return (
     <Field
@@ -1715,9 +1715,9 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
       hint={
         changed ? (
           <>
-            Changed for this send. The rules picked {auto.template.name}.{' '}
+            Changed for this send. The automatic choice is {auto.template.name}.{' '}
             <Button variant="link" size="inline" onClick={() => onChange(auto.template.id)}>
-              Use rule choice
+              Use it
             </Button>
           </>
         ) : (
@@ -1725,16 +1725,7 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
         )
       }
     >
-      <NativeSelect wrapperClassName="w-full" value={value} onChange={(e) => onChange(e.target.value)}>
-        {templates
-          .filter((t) => t.kind === kind)
-          .map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-              {t.id === auto.template.id ? ' (by rule)' : ''}
-            </option>
-          ))}
-      </NativeSelect>
+      <TemplateSelect kind={kind} label={label} value={value} onChange={onChange} mark={{ id: auto.template.id, text: 'automatic' }} />
     </Field>
   );
 }

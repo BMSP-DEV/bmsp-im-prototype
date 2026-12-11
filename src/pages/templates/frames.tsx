@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { fmtDate, plural } from '../../lib';
 import { useStore } from '../../store';
-import { DICT_GROUPS, FIELD_LABEL, fieldName, frameOf, placedIn, PLACEHOLDERS, TemplatePreview, templatesUsingSlots, TYPE_LABEL } from '../../templates';
+import { DICT_GROUPS, FIELD_LABEL, fieldName, frameOf, placedIn, PLACEHOLDERS, ReportPages, templatesUsingSlots, TYPE_LABEL } from '../../templates';
 import { EmptyState, Field, ICON_SM, Pill } from '../../ui';
 import type { FrameSection, FrameSlot, ReportFrame, SlotKind, Template } from '../../types';
-import { ChipRadio, DASHED, NOTE, sampleCase, TILE_CHIP } from './parts';
+import { ChipRadio, DASHED, NOTE, sampleCase } from './parts';
+import { TemplateSelect } from './TemplateSelect';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +18,6 @@ import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { Item, ItemGroup, ItemTitle } from '@/components/ui/item';
 import { Textarea } from '@/components/ui/textarea';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const KINDS: SlotKind[] = ['text', 'longtext', 'table', 'fixed'];
@@ -211,7 +211,6 @@ export function FramesView() {
   const [picked, setPicked] = useState(frames[0].id);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [query, setQuery] = useState('');
-  const [customerId, setCustomerId] = useState(customers[0].id);
   const [sampleId, setSampleId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
 
@@ -229,7 +228,8 @@ export function FramesView() {
 
   /* Preview with one of the templates on this frame, so the slots show real fields, or with none to see the bare layout. */
   const sample = (sampleId && users.find((t) => t.id === sampleId)) || null;
-  const customer = customers.find((c) => c.id === customerId) ?? customers[0];
+  /* The preview shows each field as its key, as on the template page; the renderer still takes a case. */
+  const customer = customers[0];
   const inc = sampleCase(incidents, customer, null);
   const previewTpl: Template = sample ?? { id: 'frame-preview', kind: 'report', name: frame.name, builtIn: false, note: '', heading: frame.name || 'New frame', placements: {}, updatedAt: 0, updatedBy: '' };
 
@@ -277,37 +277,28 @@ export function FramesView() {
       slots: [...section.slots, { id: uid('slot'), kind, name: kind === 'fixed' ? 'Note' : TYPE_LABEL[kind], ...(kind === 'text' ? { columns: 2 as const } : {}), ...(kind === 'fixed' ? { text: '' } : {}) }],
     });
 
-  const samplePicker = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className={NOTE}>Data from</span>
-        <ToggleGroup type="single" variant="outline" size="sm" spacing={1} rovingFocus={false} aria-label="Sample customer" className="flex-wrap" value={customer.id} onValueChange={(id) => id && setCustomerId(id)}>
-          {customers.map((c) => (
-            <ToggleGroupItem key={c.id} value={c.id} aria-label={c.name} title={c.name} className={TILE_CHIP}>
-              {c.code}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-      {users.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className={NOTE}>Fields from</span>
-          <ChipRadio
-            label="Fields from template"
-            small
-            value={sample?.id ?? ''}
-            onChange={(id) => setSampleId(id || null)}
-            options={[{ id: '', label: 'No template, bare layout' }, ...users.map((t) => ({ id: t.id, label: t.name }))]}
-          />
-        </div>
-      )}
+  /* Which template's fields fill the slots: any of the templates on this frame, so a search (a frame in use can
+     carry a hundred), or none for the bare layout. A frame no template uses yet has only the bare layout. */
+  const samplePicker = users.length > 0 && (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className={NOTE}>Fields from</span>
+      <TemplateSelect
+        kind="report"
+        label="Fields from template"
+        className="w-[min(320px,100%)]"
+        value={sample?.id ?? ''}
+        onChange={(id) => setSampleId(id || null)}
+        only={(t) => users.includes(t)}
+        none="No template, bare layout"
+      />
     </div>
   );
 
-  const preview = (
-    <div className="paper">
-      <TemplatePreview mail={null} report={previewTpl} inc={inc} customer={customer} frame={frame} outline />
-    </div>
+  const preview = <ReportPages asKeys report={previewTpl} inc={inc} customer={customer} frame={frame} outline />;
+  const previewNote = (
+    <p className={NOTE}>
+      Dashed lines mark slots a template fills; a report leaves out slots with nothing in them. Fields show as their key in the incident, such as <span className="font-mono">{'{{incident_id}}'}</span>.
+    </p>
   );
 
   return (
@@ -400,7 +391,7 @@ export function FramesView() {
                       <AlertTriangle />
                       <AlertTitle>Fields will leave {plural(cut.length, 'template')}</AlertTitle>
                       <AlertDescription>
-                        You removed or changed slots that hold fields in {cut.map((t) => t.name).join(', ')}. Saving takes those fields out of them.
+                        You removed or changed slots that hold fields in {cut.length > 4 ? `${cut.slice(0, 3).map((t) => t.name).join(', ')} and ${plural(cut.length - 3, 'other')}` : cut.map((t) => t.name).join(', ')}. Saving takes those fields out of them.
                       </AlertDescription>
                     </Alert>
                   )}
@@ -492,14 +483,15 @@ export function FramesView() {
                 <div className="tw-edit-preview" aria-live="polite">
                   {samplePicker}
                   {preview}
+                  {previewNote}
                 </div>
               </div>
             ) : (
               <>
-                <div className="tw-context flex flex-col gap-2.5 border-b px-4 pb-3.5">{samplePicker}</div>
-                <div className="tw-body">
+                {samplePicker && <div className="tw-context border-b px-4 pb-3.5">{samplePicker}</div>}
+                <div className={cn('tw-body', !samplePicker && 'border-t pt-4!')}>
                   {preview}
-                  <p className={NOTE}>Dashed lines mark slots a template fills; a report leaves out slots with nothing in them.</p>
+                  {previewNote}
                 </div>
               </>
             )}
@@ -553,7 +545,7 @@ export function FramesView() {
                     </button>
                     <span className="text-[13px] leading-5 text-ink-2">{f.sections.map((s) => s.title).join(' · ')}</span>
                     <span className={NOTE}>
-                      {on.length ? `Used by ${on.map((t) => t.name).join(', ')}` : 'No templates yet'} · Last edited {fmtDate(f.updatedAt)} · {f.updatedBy}
+                      {on.length ? `Used by ${plural(on.length, 'template')}` : 'No templates yet'} · Last edited {fmtDate(f.updatedAt)} · {f.updatedBy}
                     </span>
                   </Item>
                 );

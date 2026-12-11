@@ -264,6 +264,9 @@ export interface Incident {
   securonixPull?: SecuronixPull;
   /* IM-02: closing the linked Securonix incident after IM2 closes it. Unset until the incident is first closed. */
   securonixClose?: SecuronixCloseSync;
+  /* The Securonix Policy name that opened it, so its Auto Incident Policy rule can pick the report template.
+     Unset on incidents opened by hand. */
+  policy?: string;
 }
 
 export interface SecuronixPull {
@@ -458,6 +461,8 @@ export interface PolicyRule {
   /* Open incident only: minutes after an incident opens during which repeats with the same entity values join it
      instead of opening another. Null is off. */
   suppressMin: number | null;
+  /* The report template incidents from this rule are sent with. Null is the Default report template. */
+  templateId: string | null;
 }
 
 /* blank: still matches, the empty value shows as "—" and such events group together. triage: waits in Violations. */
