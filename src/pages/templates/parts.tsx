@@ -10,14 +10,14 @@ import { cn } from '@/components/lib/utils';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Item, ItemGroup } from '@/components/ui/item';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-/* Small grey text: a label in front of a row of chips, or a note under a title. */
+/* Small grey text: a label in front of a row of chips, a count, a date. */
 export const NOTE = 'text-xs leading-[18px] text-muted-foreground';
 
 /* Choices as chips: every option is in view, the chosen one is filled in the inverse of the page. */
@@ -112,7 +112,7 @@ function LogoUpload({ name, onPick, onClear, disabled }: { name: string | undefi
           </>
         )}
       </div>
-      {error ? <span className="text-xs leading-[18px] text-bad">{error}</span> : <span className={NOTE}>PNG, JPG, SVG, WebP or GIF, up to 512 KB. Shown up to 120 × 32 px.</span>}
+      {error && <span className="text-xs leading-[18px] text-bad">{error}</span>}
     </div>
   );
 }
@@ -191,7 +191,7 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
   };
   return (
     <FieldGroup className="form">
-      <Field label="Accent colour" hint="Used for the header, the table title and lines.">
+      <Field label="Accent colour">
         <ColorPicker label="Accent colour" value={look.accent} onChange={(accent) => set({ accent })} />
       </Field>
       <Field label="Logo">
@@ -207,7 +207,6 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
               { id: 'none', label: 'No logo' },
             ]}
           />
-          {look.logo === 'customer' && <span className={NOTE}>The logo from the customer's letterhead, or their code when they have no logo.</span>}
           {look.logo === 'upload' && (
             <LogoUpload name={look.logoData ? look.logoName : undefined} onPick={(logoData, logoName) => set({ logoData, logoName })} onClear={() => set({ logoData: undefined, logoName: undefined })} />
           )}
@@ -268,7 +267,7 @@ export function LookForm({ draft, onChange }: { draft: Template; onChange: (patc
       </div>
       {/* A report's body is its frame's sections; only an email has blocks to order. */}
       {draft.kind === 'email' && (
-        <Field label="Blocks, top to bottom" hint="Switch a block off to hide it. Use the arrows to change the order.">
+        <Field label="Blocks, top to bottom">
           <ol className="flex flex-col divide-y rounded-lg border" aria-label="Blocks in order">
             <li className="flex min-h-11 items-center gap-2 px-3 text-[13px] text-muted-foreground">Header {look.header === 'none' ? '(off)' : ''}</li>
             {look.blocks.map((b, i) => (
@@ -370,16 +369,13 @@ export function PreviewDialog({
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent showCloseButton={false} className="flex h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[1240px] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 sm:max-w-[1240px] max-sm:h-dvh max-sm:w-screen max-sm:rounded-none">
+      <DialogContent showCloseButton={false} aria-describedby={undefined} className="flex h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[1240px] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 sm:max-w-[1240px] max-sm:h-dvh max-sm:w-screen max-sm:rounded-none">
         <DialogHeader className="flex-none flex-row items-start gap-3 border-b px-5 pt-4 pb-3 text-left">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <DialogTitle className="flex flex-wrap items-center gap-2 text-lg leading-7 font-semibold">
               <span className="[overflow-wrap:anywhere]">Preview{draft ? ` · ${draft.name || 'New template'}` : ''}</span>
               {unsaved && <Pill tone="amber">Unsaved changes</Pill>}
             </DialogTitle>
-            <DialogDescription className="text-[13px] leading-5">
-              {unsaved ? 'Shows your latest changes. Nothing is saved until you save.' : 'Shows what the customer gets, with their letterhead and a sample incident.'}
-            </DialogDescription>
             <div className="flex flex-col gap-1.5">
               {canSwitchKind && (
                 <Segmented
@@ -493,7 +489,6 @@ export function LetterheadsView() {
                 <span className="inline-flex flex-wrap gap-1.5">
                   {dirty ? <Pill tone="amber">Unsaved</Pill> : draft ? draft.on ? <Pill tone="green">On</Pill> : <Pill tone="gray">Off</Pill> : <Pill tone="gray">No letterhead</Pill>}
                 </span>
-                <span className={NOTE}>A letterhead is the customer's own header and footer: a header with their logo and name, and a footer with their address and a confidentiality line. It goes around every email and report they get, whichever template is used.</span>
               </CardDescription>
               <CardAction className="gap-1.5 self-start @max-md/tw:col-start-1 @max-md/tw:row-span-1 @max-md/tw:row-start-auto @max-md/tw:justify-self-start">
                 {canManage && draft && (
@@ -547,12 +542,8 @@ export function LetterheadsView() {
               {draft ? (
                 <fieldset disabled={!canManage} className="min-w-0">
                   <FieldGroup className="form">
-                    {!canManage && <p className={NOTE}>You can view letterheads. Changing them needs the right to manage templates.</p>}
                     <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                      <span className="flex flex-col">
-                        <span className="text-[13px] font-medium">Use this letterhead</span>
-                        <span className={NOTE}>Off keeps the settings but sends without the letterhead.</span>
-                      </span>
+                      <span className="text-[13px] font-medium">Use this letterhead</span>
                       <Toggle checked={draft.on} disabled={!canManage} label="Use this letterhead" onChange={(on) => set({ on })} />
                     </div>
                     <Field label="Letterhead colour">

@@ -92,7 +92,6 @@ export function LogTab({ person }: { person?: string }) {
         <span>
           <span className="font-mono">{list.length}</span> {list.length === 1 ? 'entry' : 'entries'}
         </span>
-        <span>Keycloak sign-in events and admin changes for every account, suspended ones included. Entries cannot be edited or deleted.</span>
         {(kind !== 'all' || who || q) && (
           <Button
             variant="link"

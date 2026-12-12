@@ -67,14 +67,11 @@ export function ViewSettingsSheet({ customer, inc, onClose }: { customer: Custom
         )
       }
     >
-      <p className="text-[13px] leading-5 text-ink-2">
-        How <b className="font-medium text-foreground">{customer.name}</b>’s incidents look to everyone who opens them. Only names and what the summary card shows change: values, search and export stay the same.
-        {changed && (
-          <span className="mt-1 block text-xs leading-[18px] text-muted-foreground">
-            Last changed by {customer.caseView?.updatedBy} · {fmtDateTime(changed)}
-          </span>
-        )}
-      </p>
+      {changed && (
+        <p className="text-xs leading-[18px] text-muted-foreground">
+          Last changed by {customer.caseView?.updatedBy} · {fmtDateTime(changed)}
+        </p>
+      )}
 
       {!canEdit && (
         <Alert>
@@ -88,14 +85,11 @@ export function ViewSettingsSheet({ customer, inc, onClose }: { customer: Custom
         </Alert>
       )}
 
-      <Field label="Risk score on the summary card" hint="Hidden or replaced, Risk score also leaves Incident details for customer accounts. The SOC still sees it there, marked as hidden.">
+      <Field label="Risk score on the summary card">
         <RadioGroup value={mode} onValueChange={(v) => setMode(v as Mode)} className="gap-2" aria-label="Risk score on the summary card" disabled={!canEdit}>
           <label className={OPTION}>
             <RadioGroupItem value="show" className="mt-0.5" />
-            <span className="flex flex-col">
-              <span className="text-sm leading-5 font-medium">Show Risk score</span>
-              <span className="text-xs leading-[18px] text-muted-foreground">The default.</span>
-            </span>
+            <span className="text-sm leading-5 font-medium">Show Risk score</span>
           </label>
           <label className={OPTION}>
             <RadioGroupItem value="hide" className="mt-0.5" />
@@ -154,7 +148,6 @@ export function ViewSettingsSheet({ customer, inc, onClose }: { customer: Custom
             </Button>
           )}
         </div>
-        <p className="text-xs leading-[18px] text-muted-foreground">Leave a name empty to keep the default. A renamed field still finds the same incidents in search, e.g. searching the number finds it whatever it is called.</p>
         <div className="flex flex-col divide-y rounded-lg border">
           {CASE_FIELDS.map((f) => {
             const value = labels[f.key] ?? '';

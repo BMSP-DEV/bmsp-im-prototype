@@ -11,7 +11,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Fact, LINK, NOTE } from '../parts';
 import { CHANNEL_LABEL, channelOf, findMatches, hashKind, MATCH_LABEL, TYPE_LABEL, type Match } from './model';
 
-export const TZ_NOTE = 'Times are Indochina Time (ICT, UTC+7).';
 
 /* How the value reached IM2, as one sentence with its links. */
 export function Received({ ioc }: { ioc: Ioc }) {
@@ -186,7 +185,7 @@ export function IocDetail({ ioc, onClose, onRemove }: { ioc: Ioc; onClose: () =>
         )}
       </dl>
 
-      <Block title="Sites" aside={seen.sites.length ? 'where the value was seen' : undefined}>
+      <Block title="Sites">
         {seen.sites.length ? (
           <ul className="flex flex-col">
             {seen.sites.map((id) => {
@@ -216,7 +215,7 @@ export function IocDetail({ ioc, onClose, onRemove }: { ioc: Ioc; onClose: () =>
         <Hidden n={seen.hiddenSites} what="other Site" />
       </Block>
 
-      <Block title="Matching events" aside={`${plural(seen.matches.length, 'event')} · newest first`}>
+      <Block title="Matching events" aside={plural(seen.matches.length, 'event')}>
         <MatchList matches={seen.matches} limit={6} />
         <Hidden n={seen.hiddenMatches} what="event" />
       </Block>
@@ -244,7 +243,7 @@ export function IocDetail({ ioc, onClose, onRemove }: { ioc: Ioc; onClose: () =>
         <Hidden n={seen.hiddenIncidents} what="incident" />
       </Block>
 
-      <Block title="Impact" aside="written by analysts, per Site">
+      <Block title="Impact">
         {impacts.length ? (
           <ul className="flex flex-col gap-2.5">
             {impacts.map((x) => (
@@ -270,7 +269,6 @@ export function IocDetail({ ioc, onClose, onRemove }: { ioc: Ioc; onClose: () =>
           />
         )}
       </Block>
-      <p className={NOTE}>{TZ_NOTE}</p>
     </Sheet>
   );
 }

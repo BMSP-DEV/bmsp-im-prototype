@@ -162,11 +162,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
           </Field>
           <Field
             label="Rows from Excel"
-            hint={
-              <>
-                Column order: {COLUMNS.join(' · ')} · IP may be blank · a host this customer already has is updated, not added twice
-              </>
-            }
+            hint={<>Column order: {COLUMNS.join(' · ')}</>}
           >
             <Textarea
               id="src-paste"
@@ -182,7 +178,7 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 pt-4 max-md:flex-none">
           <p className="text-[13px] leading-5 text-ink-2">
-            <span className="font-medium text-foreground">{customer!.name}</span> · new sources start as Never received until the first log arrives
+            <span className="font-medium text-foreground">{customer!.name}</span>
           </p>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by check result">
             {(
@@ -256,7 +252,6 @@ export function PasteSheet({ customerId: initial, onClose, onSaved }: { customer
             </table>
             {!shown.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'No rows with this result' : 'No rows left. Go back and paste again.'}</p>}
           </div>
-          <p className="text-xs leading-[18px] text-muted-foreground">Edit the pasted text with Back to edit text · remove unwanted rows with the trash button</p>
         </div>
       )}
     </Sheet>

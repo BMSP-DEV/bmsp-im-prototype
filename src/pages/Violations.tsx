@@ -762,9 +762,6 @@ function AckForm({ count, onCancel, onSubmit }: { count: number; onCancel: () =>
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onSubmit(note.trim());
         }}
       />
-      <p className="text-xs leading-[18px] text-muted-foreground">
-        Acks <span className="font-mono">{count}</span> {count === 1 ? 'event' : 'events'}. Undo from the notice below.
-      </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel

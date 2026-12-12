@@ -4,7 +4,6 @@ import {
   REPORT_CADENCE_LABEL,
   REPORT_FORMAT_LABEL,
   REPORT_LANGUAGE_LABEL,
-  REPORT_SEND_MODE_LABEL,
   SECTION_CATALOGUE,
   SECTION_ORDER,
   normalizeSections,
@@ -14,7 +13,6 @@ import {
 import { useStore } from '../../store';
 import { Field, Segmented, Sheet, Toggle } from '../../ui';
 import type { Customer, ReportCadence, ReportFormat, ReportLanguage, ReportPlan, ReportSendMode } from '../../types';
-import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -102,8 +100,7 @@ export function PlanSheet({
       dirty={!readOnly && (plan ? changed : Boolean(name.trim()))}
       footer={
         !readOnly && (
-        <div className="flex w-full items-center gap-2">
-          <p className={cn(NOTE, 'min-w-0 flex-1')}>{plan ? 'Applies to all future editions. Sent editions do not change.' : 'The first edition is built when the current period ends.'}</p>
+        <div className="flex w-full items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -128,7 +125,7 @@ export function PlanSheet({
         </Field>
       )}
 
-      <Field label="Report name" hint={touched && nameBad ? 'Enter a report name.' : clash ? `${customer?.name} already has a plan with this name.` : 'Shown on the cover and at the start of the file name.'}>
+      <Field label="Report name" hint={touched && nameBad ? 'Enter a report name.' : clash ? `${customer?.name} already has a plan with this name.` : undefined}>
         <Input value={name} aria-invalid={(touched && nameBad) || clash} onChange={(ev) => setName(ev.target.value)} />
       </Field>
 
@@ -143,11 +140,7 @@ export function PlanSheet({
 
       <Field
         label="File format"
-        hint={
-          dropped.length
-            ? `This format has no ${dropped.map((s) => SECTION_CATALOGUE[s.id].labelEn).join(', ')}, so ${plural(printing.length, 'section')} remain.`
-            : `Prints the ${plural(printing.length, 'section')} turned on in the plan.`
-        }
+        hint={dropped.length ? `This format has no ${dropped.map((s) => SECTION_CATALOGUE[s.id].labelEn).join(', ')}, so ${plural(printing.length, 'section')} remain.` : undefined}
       >
         <Segmented label="File format" value={format} onChange={setFormat} disabled={readOnly} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
       </Field>
@@ -170,18 +163,15 @@ export function PlanSheet({
         </div>
       </Field>
 
-      <Field label="Delivery" hint={sendMode === 'auto' ? 'Editions that pass every check are sent as soon as they are built.' : 'Waits for someone to review and send.'}>
+      <Field label="Delivery">
         <Segmented label="Delivery" value={sendMode} onChange={setSendMode} disabled={readOnly} options={(['review', 'auto'] as const).map((id) => ({ id, label: id === 'review' ? 'Review before sending' : 'Send immediately' }))} />
       </Field>
 
-      <Field
-        label="Due (h after the period ends)"
-        hint={touched && dueBad ? `Enter whole hours from 1 to ${MAX_DUE}.` : `${REPORT_SEND_MODE_LABEL[sendMode]} · Marked overdue after this time.`}
-      >
+      <Field label="Due (h after the period ends)" hint={touched && dueBad ? `Enter whole hours from 1 to ${MAX_DUE}.` : undefined}>
         <Input className="w-28 font-mono" inputMode="numeric" value={due} aria-invalid={touched && dueBad} onChange={(ev) => setDue(ev.target.value)} />
       </Field>
 
-      <Field label="Plan active" hint={active ? 'Builds a new edition each time a period ends.' : 'No new editions are built. Existing ones stay.'}>
+      <Field label="Plan active" hint={active ? undefined : 'No new editions are built. Existing ones stay.'}>
         <Toggle checked={active} onChange={setActive} disabled={readOnly} label="Plan active" />
       </Field>
       </fieldset>

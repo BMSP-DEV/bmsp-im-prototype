@@ -12,15 +12,6 @@ export const TYPE_LABEL: Record<IocType, string> = {
   Host: 'Hostname',
 };
 
-export const TYPE_HINT: Record<IocType, string> = {
-  IP: 'IPv4 or IPv6, e.g. 203.0.113.7 or 2001:db8::7',
-  Domain: 'e.g. cdn-sync.example.net',
-  URL: 'Starts with http://, https:// or ftp://',
-  Hash: 'MD5 (32), SHA-1 (40) or SHA-256 (64) hex characters',
-  Email: 'e.g. billing@invoice.example.com',
-  Host: 'A machine name at the Site, e.g. KKF-WS-0612',
-};
-
 export const CHANNEL_LABEL: Record<IocChannel, string> = { incident: 'From incident', manual: 'Added by hand', import: 'Imported' };
 
 /* Older records have no channel; they were all sent from an incident. */

@@ -1,26 +1,42 @@
 import { Fragment, useEffect, useState } from 'react';
-import { ArrowLeft, Hourglass, MailQuestion, MailX, Plus, UserCheck } from 'lucide-react';
+import { ArrowLeft, Hourglass, ListFilter, MailQuestion, MailX, Plus, Search, UserCheck, X } from 'lucide-react';
 import { AddIncidentSheet } from '../case/AddIncident';
 import { CasePanel } from '../case/CasePanel';
-import { fmtClock, hasOpenLayer, isTyping, lettersOff, navigate, plural, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, useMemory, useNow } from '../lib';
+import { fmtClock, hasOpenLayer, isTyping, lettersOff, navigate, plural, replaceRoute, SEVERITY_LABEL, SEVERITY_ORDER, SLA_BANDS, slaBand, slaOf, STATUS_LABEL, STATUS_ORDER, useMemory, useNow } from '../lib';
 import { needsAction } from '../sends';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
-import { EmptyState, ICON, ICON_SM, Keycap, MultiMenu, RiskCells, RiskHead, SevTag } from '../ui';
-import type { Customer, Incident, SendState } from '../types';
+import { EmptyState, ICON, ICON_SM, Keycap, ON, SevTag } from '../ui';
+import type { Customer, Incident, SendState, Status } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 
 type View = 'open' | 'mine' | 'unassigned' | 'risk' | 'waiting' | 'closed';
 
+/* An SLA filter value: the clock's level, or none for a case without an SLA time. */
+type SlaPick = 'bad' | 'warn' | 'ok' | 'none';
+const SLA_PICKS: SlaPick[] = ['bad', 'warn', 'ok', 'none'];
+const SLA_PICK_LABEL: Record<SlaPick, string> = { bad: SLA_BANDS[0].label, warn: SLA_BANDS[1].label, ok: SLA_BANDS[2].label, none: 'No SLA data' };
+/* The assignee filter's value for a case no one has. */
+const UNASSIGNED = 'none';
+
+type Facet = 'severities' | 'statuses' | 'assignees' | 'customers' | 'sla';
+type FacetDef = { id: Facet; label: string; picked: string[]; toggle: (value: string) => void; options: { value: string; label: string; count: number }[] };
+
 export function WorkPage({ caseId }: { caseId?: string }) {
-  const { visible, customers, incidents, customerOf, role, me, scope, updateIncident, toast, sends, can } = useStore();
+  const { visible, customers, customerOf, role, me, scope, updateIncident, toast, sends, can } = useStore();
   const now = useNow(1000);
   const [view, setView] = useMemory<View>('work:view', 'open');
+  const [text, setText] = useMemory<string>('work:text', '');
   const [severities, setSeverities] = useMemory<string[]>('work:severity', []);
+  const [statuses, setStatuses] = useMemory<string[]>('work:status', []);
+  const [assignees, setAssignees] = useMemory<string[]>('work:assignee', []);
   const [customerIds, setCustomerIds] = useMemory<string[]>('work:customers', []);
+  const [slaPicks, setSlaPicks] = useMemory<string[]>('work:sla', []);
   const isSoc = role === 'soc';
   /* Claiming and sending are SOC work that needs cases edit; the A and S shortcuts follow the same rule. */
   const canWork = isSoc && can('cases', 'edit');
@@ -57,15 +73,72 @@ export function WorkPage({ caseId }: { caseId?: string }) {
      so the filter offers those customers, and a pick the sidebar has since left out no longer counts. */
   const inView = scope ? customers.filter((c) => scope.includes(c.id)) : customers;
   const pickedCustomers = isSoc ? customerIds.filter((id) => inView.some((c) => c.id === id)) : [];
-  const matchesFilters = (i: Incident) => (!severities.length || severities.includes(i.severity)) && (!pickedCustomers.length || pickedCustomers.includes(i.customerId));
-  const filtered = severities.length > 0 || pickedCustomers.length > 0;
-  const clearFilters = () => {
-    setSeverities([]);
-    setCustomerIds([]);
+  const slaPickOf = (i: Incident): SlaPick => (customerOf(i.customerId)?.sla[i.severity] ? levelOf(i) : 'none') as SlaPick;
+  const assigneeOf = (i: Incident) => i.assignee ?? UNASSIGNED;
+  const picked: Record<Facet, string[]> = { severities, statuses, assignees, customers: pickedCustomers, sla: slaPicks };
+  const setters: Record<Facet, (next: string[]) => void> = { severities: setSeverities, statuses: setStatuses, assignees: setAssignees, customers: setCustomerIds, sla: setSlaPicks };
+  /* Every typed word must appear in what the card shows: number, title, customer, status, severity, who has it. */
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesText = (i: Incident) => {
+    if (!words.length) return true;
+    const c = customerOf(i.customerId);
+    const shown = [i.id, i.securonixNo ?? '', i.title, c?.code ?? '', c?.name ?? '', STATUS_LABEL[i.status], SEVERITY_LABEL[i.severity], i.assignee ?? 'Unassigned'].join(' ').toLowerCase();
+    return words.every((w) => shown.includes(w));
   };
+  /* The statuses of a view's stage: open work, or closed. A view of one status has nothing to pick. */
+  const stageStatuses = (v: View) => STATUS_ORDER.filter((st: Status) => (st === 'closed') === (v === 'closed') && (v !== 'waiting' || st === 'waiting'));
+  /* Which facets a view offers. A pick counts only where its facet is offered, so a choice the panel
+     cannot show (a status of open work in Closed, say) never empties a view without a chip to say why. */
+  const offers = (v: View): Record<Facet, boolean> => ({
+    severities: true,
+    statuses: stageStatuses(v).length > 1,
+    assignees: isSoc && v !== 'mine' && v !== 'unassigned',
+    customers: isSoc && inView.length > 1,
+    sla: v !== 'closed' && visible.some((i) => tests[v](i) && slaPickOf(i) !== 'none'),
+  });
+  const offersByView = new Map<View, Record<Facet, boolean>>();
+  const offersOf = (v: View) => offersByView.get(v) ?? offersByView.set(v, offers(v)).get(v)!;
+  const offered = offersOf(view);
+  /* `except` leaves one facet out, to count that facet's own choices. */
+  const matchesFilters = (i: Incident, v: View = view, except?: Facet) => {
+    const on = offersOf(v);
+    const pass = (facet: Facet, value: string) => facet === except || !on[facet] || !picked[facet].length || picked[facet].includes(value);
+    return matchesText(i) && pass('severities', i.severity) && pass('statuses', i.status) && pass('assignees', assigneeOf(i)) && pass('customers', i.customerId) && pass('sla', slaPickOf(i));
+  };
+  const pickedCount = (Object.keys(picked) as Facet[]).reduce((n, f) => n + (offered[f] ? picked[f].length : 0), 0);
+  const filtered = pickedCount > 0 || words.length > 0;
+  const clearFilters = () => {
+    setText('');
+    for (const set of Object.values(setters)) set([]);
+  };
+
+  /* The Filter panel's choices for this view, each with how many cases it would show with the other filters as they are. */
+  const inThisView = visible.filter(tests[view]);
+  const count = (facet: Facet, of: (i: Incident) => string, value: string) => inThisView.filter((i) => of(i) === value && matchesFilters(i, view, facet)).length;
+  const facet = (id: Facet, label: string, options: { value: string; label: string }[], of: (i: Incident) => string): FacetDef => ({
+    id,
+    label,
+    picked: picked[id],
+    toggle: (value) => setters[id](picked[id].includes(value) ? picked[id].filter((v) => v !== value) : [...picked[id], value]),
+    options: options.map((o) => ({ ...o, count: count(id, of, o.value) })),
+  });
+  const facets: FacetDef[] = [facet('severities', 'Severity', SEVERITY_ORDER.map((v) => ({ value: v, label: SEVERITY_LABEL[v] })), (i) => i.severity)];
+  if (offered.statuses) facets.push(facet('statuses', 'Status', stageStatuses(view).map((v) => ({ value: v, label: STATUS_LABEL[v] })), (i) => i.status));
+  /* People as they appear in the view (or are picked), me first. Not in the views that are already about who has it. */
+  if (offered.assignees) {
+    const people = new Set([...inThisView.flatMap((i) => (i.assignee ? [i.assignee] : [])), ...assignees.filter((a) => a !== UNASSIGNED)]);
+    const others = [...people].filter((n) => n !== me.name).sort((a, b) => a.localeCompare(b));
+    const options = [...(people.has(me.name) ? [{ value: me.name, label: 'Me' }] : []), { value: UNASSIGNED, label: 'Unassigned' }, ...others.map((n) => ({ value: n, label: n }))];
+    facets.push(facet('assignees', 'Assigned to', options, assigneeOf));
+  }
+  /* With one customer in view there is nothing to pick between. */
+  if (offered.customers) facets.push(facet('customers', 'Customer', inView.map((c) => ({ value: c.id, label: c.name })), (i) => i.customerId));
+  if (offered.sla) facets.push(facet('sla', 'SLA', SLA_PICKS.map((v) => ({ value: v, label: SLA_PICK_LABEL[v] })), slaPickOf));
+  const chips = facets.flatMap((f) => f.picked.map((value) => ({ key: `${f.id}:${value}`, facet: f.label, label: f.options.find((o) => o.value === value)?.label ?? value, remove: () => f.toggle(value) })));
+
   const bandedRows = visible
     .filter(tests[view])
-    .filter(matchesFilters)
+    .filter((i) => matchesFilters(i))
     .map((inc) => {
       const s = slaOf(inc, customerOf(inc.customerId), now);
       return { inc, band: slaBand(s), remaining: s.remaining };
@@ -132,7 +205,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
         <TabsRoot value={view} onValueChange={(v) => setView(v as View)} className="flex-none gap-0">
           <TabsList variant="line" aria-label="Views" className="w-full justify-start gap-0 rounded-none border-b p-0 pr-1 pl-2 group-data-[orientation=horizontal]/tabs:h-auto max-[1100px]:pl-[11px]">
             {views.map((v) => {
-              const count = visible.filter(tests[v.id]).filter(matchesFilters).length;
+              const count = visible.filter(tests[v.id]).filter((i) => matchesFilters(i, v.id)).length;
               const tone = v.id === 'risk' && count > 0 ? (anyBreached ? 'text-bad' : 'text-warn') : 'text-foreground';
               return (
                 <TabsTrigger
@@ -151,29 +224,7 @@ export function WorkPage({ caseId }: { caseId?: string }) {
           </TabsList>
         </TabsRoot>
 
-        {/* The same filter menus as the case table. One customer picked is named on the button; a count is spelled out on hover. */}
-        <div className="q-controls" role="group" aria-label="Queue filters">
-          {/* With one customer in view there is nothing to pick between. */}
-          {isSoc && inView.length > 1 && (
-            <MultiMenu
-              label="Customer"
-              title={`Customers in queue: ${pickedCustomers.length ? inView.filter((c) => pickedCustomers.includes(c.id)).map((c) => c.name).join(', ') : 'All customers'}`}
-              menuClassName="w-80"
-              named
-              head={<RiskHead>Show only</RiskHead>}
-              selected={pickedCustomers}
-              onChange={setCustomerIds}
-              options={inView.map((c) => ({ value: c.id, label: c.name, meta: <RiskCells customer={c} open={incidents.filter((i) => i.customerId === c.id && i.status !== 'closed')} now={now} /> }))}
-            />
-          )}
-          <MultiMenu label="Severity" title={`Severities shown: ${severities.length ? SEVERITY_ORDER.filter((s) => severities.includes(s)).map((s) => SEVERITY_LABEL[s]).join(', ') : 'All severities'}`} selected={severities} onChange={setSeverities} options={SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY_LABEL[s] }))} />
-          {/* Short, so a customer's name fits beside it in the narrowest queue. Its place in the row says what it clears. */}
-          {filtered && (
-            <Button variant="link" size="inline" className="ml-1 flex-none" aria-label="Clear filters" title="Clear filters" onClick={clearFilters}>
-              Clear
-            </Button>
-          )}
-        </div>
+        <QueueFilters text={text} setText={setText} facets={facets} chips={chips} filtered={filtered} clearFilters={clearFilters} />
 
         <div id="queue-panel" role="tabpanel" aria-labelledby={`queue-view-${view}`} className="flex min-h-0 flex-1 flex-col">
         {view !== 'closed' && rows.length > 0 && (
@@ -249,6 +300,96 @@ export function WorkPage({ caseId }: { caseId?: string }) {
       </section>
     </div>
     </>
+  );
+}
+
+/* Search box and one Filter button in the strip; what is picked shows under them as chips, each removable on its own. */
+function QueueFilters({
+  text,
+  setText,
+  facets,
+  chips,
+  filtered,
+  clearFilters,
+}: {
+  text: string;
+  setText: (text: string) => void;
+  facets: FacetDef[];
+  chips: { key: string; facet: string; label: string; remove: () => void }[];
+  filtered: boolean;
+  clearFilters: () => void;
+}) {
+  const picked = chips.length;
+  return (
+    <div className="q-controls flex-col items-stretch gap-2" role="group" aria-label="Queue filters">
+      <div className="flex min-w-0 items-center gap-2">
+        <InputGroup className="h-8 min-w-0 flex-1">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput aria-label="Filter the queue" placeholder="Title, number, customer, person" value={text} onChange={(e) => setText(e.target.value)} />
+          {text && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton size="icon-xs" aria-label="Clear the search" onClick={() => setText('')}>
+                <X />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className={cn('flex-none', picked > 0 && ON)} aria-label={picked ? `Filter, ${plural(picked, 'choice')} picked` : 'Filter'}>
+              <ListFilter {...ICON_SM} className="text-muted-foreground" />
+              Filter
+              {picked > 0 && <span className="font-mono text-xs">{picked}</span>}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="flex max-h-[min(520px,70dvh)] w-80 flex-col gap-0 p-0">
+            <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-3">
+              {facets.map((f) => (
+                <fieldset key={f.id} className="min-w-0">
+                  <legend className="mb-1.5 text-xs font-medium text-muted-foreground">{f.label}</legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {f.options.map((o) => {
+                      const on = f.picked.includes(o.value);
+                      return (
+                        <Button key={o.value} variant="outline" size="xs" aria-pressed={on} className={cn('max-w-full', on ? ON : o.count === 0 && 'text-muted-foreground')} onClick={() => f.toggle(o.value)}>
+                          <span className="truncate">{o.label}</span> <span className="font-mono text-muted-foreground">{o.count}</span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+            {filtered && (
+              <div className="flex justify-end border-t p-2">
+                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                  Clear all
+                </Button>
+              </div>
+            )}
+          </PopoverContent>
+        </Popover>
+      </div>
+      {picked > 0 && (
+        <ul className="flex flex-wrap items-center gap-1.5" aria-label="Filters in use">
+          {chips.map((c) => (
+            <li key={c.key} className="min-w-0">
+              <Button variant="secondary" size="xs" className="max-w-full" title={`${c.facet}: ${c.label}`} aria-label={`Remove ${c.facet}: ${c.label}`} onClick={c.remove}>
+                <span className="truncate">{c.label}</span>
+                <X className="text-muted-foreground" />
+              </Button>
+            </li>
+          ))}
+          <li>
+            <Button variant="link" size="inline" className="text-xs" onClick={clearFilters}>
+              Clear all
+            </Button>
+          </li>
+        </ul>
+      )}
+    </div>
   );
 }
 

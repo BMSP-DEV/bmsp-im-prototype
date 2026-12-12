@@ -10,7 +10,6 @@ import {
   CHANNEL_KIND_LABEL,
   CHECK_DEFAULTS,
   defaultQueryText,
-  DEVICE_ID_FIELDS,
   deviceIdOf,
   deliver,
   limitOf,
@@ -124,10 +123,10 @@ export function GroupSheet({ group, customerId, onClose, onSaved }: { group: Sou
             ))}
           </NativeSelect>
         </Field>
-        <Field label="Group name" hint={tried && errors.name ? <span className={ERR}>{errors.name}</span> : 'e.g. Branch firewalls, Domain controllers'}>
-          <Input value={name} aria-invalid={tried && !!errors.name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Group name" hint={tried && errors.name ? <span className={ERR}>{errors.name}</span> : undefined}>
+          <Input value={name} placeholder="e.g. Branch firewalls, Domain controllers" aria-invalid={tried && !!errors.name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Devices" hint={tried && errors.ids ? <span className={ERR}>{errors.ids}</span> : `Device ID is the resource group and host name (${DEVICE_ID_FIELDS}), the default until the customer confirms theirs.`}>
+        <Field label="Devices" hint={tried && errors.ids ? <span className={ERR}>{errors.ids}</span> : undefined}>
           {!cust ? (
             <p className="text-[13px] text-ink-2">Select a customer first.</p>
           ) : (
@@ -157,7 +156,7 @@ export function GroupSheet({ group, customerId, onClose, onSaved }: { group: Sou
             <span>
               Add a check with the defaults
               <span className={cn(NOTE, 'block')}>
-                Every {CHECK_DEFAULTS.everyMin} min on the customer's Securonix tenant, alert after {fmtMinutes(CHECK_DEFAULTS.missingAfterMin)} without logs, remind every {CHECK_DEFAULTS.reminderEveryMin} min up to {CHECK_DEFAULTS.reminderMax} times. Change it after.
+                Every {CHECK_DEFAULTS.everyMin} min on the customer's Securonix tenant, alert after {fmtMinutes(CHECK_DEFAULTS.missingAfterMin)} without logs, remind every {CHECK_DEFAULTS.reminderEveryMin} min up to {CHECK_DEFAULTS.reminderMax} times.
               </span>
             </span>
           </label>
@@ -354,7 +353,7 @@ export function QuerySheet({ query, customerId, scope, onClose, onSaved }: { que
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Time field" hint="The newest value per device is its last log.">
+          <Field label="Time field">
             <NativeSelect wrapperClassName="w-full" value={d.timeField} onChange={(e) => set({ timeField: e.target.value })}>
               {fields.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -367,16 +366,12 @@ export function QuerySheet({ query, customerId, scope, onClose, onSaved }: { que
         <Field
           label="Query"
           hint={
-            err('text') ?? (
-              <>
-                Returns the newest time per device.{' '}
-                {ds && scoped.length > 0 && (
-                  <button type="button" className="text-brand underline-offset-4 hover:underline" onClick={() => set({ text: defaultQueryText(ds.kind, scoped, d.timeField, Number(d.missing) || CHECK_DEFAULTS.missingAfterMin) })}>
-                    Write the default query
-                  </button>
-                )}
-              </>
-            )
+            err('text') ??
+            (ds && scoped.length > 0 && (
+              <button type="button" className="text-brand underline-offset-4 hover:underline" onClick={() => set({ text: defaultQueryText(ds.kind, scoped, d.timeField, Number(d.missing) || CHECK_DEFAULTS.missingAfterMin) })}>
+                Write the default query
+              </button>
+            ))
           }
         >
           <Textarea rows={6} className="font-mono text-xs leading-[18px]" spellCheck={false} value={d.text} aria-invalid={tried && !!errors.text} onChange={(e) => set({ text: e.target.value })} />
@@ -385,12 +380,12 @@ export function QuerySheet({ query, customerId, scope, onClose, onSaved }: { que
           <Field label="Check every (min)" hint={err('every')}>
             <Input className="max-w-32 font-mono" inputMode="numeric" value={d.every} aria-invalid={tried && !!errors.every} onChange={(e) => set({ every: e.target.value })} />
           </Field>
-          <Field label="Alert when no logs for (min)" hint={err('missing') ?? `${d.scopeKind === 'group' ? 'For the whole group. A device can have its own value below.' : 'For this device.'}`}>
+          <Field label="Alert when no logs for (min)" hint={err('missing')}>
             <Input className="max-w-32 font-mono" inputMode="numeric" value={d.missing} aria-invalid={tried && !!errors.missing} onChange={(e) => set({ missing: e.target.value })} />
           </Field>
         </div>
         {d.scopeKind === 'group' && scoped.length > 0 && (
-          <Field label="Own value per device (min, optional)" hint={err('overrides') ?? 'Blank uses the group value. For a device that sends less often, e.g. a branch link.'}>
+          <Field label="Own value per device (min, optional)" hint={err('overrides')}>
             <ul className="flex flex-col rounded-lg border">
               {scoped.map((s) => (
                 <li key={s.id} className="flex items-center gap-3 border-b px-3 py-1.5 last:border-b-0">
@@ -410,10 +405,10 @@ export function QuerySheet({ query, customerId, scope, onClose, onSaved }: { que
           </Field>
         )}
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Remind every (min)" hint={err('reminderEvery') ?? '0 turns reminders off.'}>
+          <Field label="Remind every (min)" hint={err('reminderEvery')}>
             <Input className="max-w-32 font-mono" inputMode="numeric" value={d.reminderEvery} aria-invalid={tried && !!errors.reminderEvery} onChange={(e) => set({ reminderEvery: e.target.value })} />
           </Field>
-          <Field label="Up to (reminders)" hint={err('reminderMax') ?? 'Reminders also stop when logs return, when the customer is marked as told, or when someone stops them.'}>
+          <Field label="Up to (reminders)" hint={err('reminderMax')}>
             <Input className="max-w-32 font-mono" inputMode="numeric" value={d.reminderMax} aria-invalid={tried && !!errors.reminderMax} onChange={(e) => set({ reminderMax: e.target.value })} />
           </Field>
         </div>
@@ -430,7 +425,6 @@ export function QuerySheet({ query, customerId, scope, onClose, onSaved }: { que
               {testing ? 'Running…' : 'Test now'}
             </Button>
           </div>
-          <p className={NOTE}>Runs the query as written above against the data source now. A test never sends alerts.</p>
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-2 py-1.5">
             <span className="text-xs text-muted-foreground">Prototype only, answer as:</span>
             <Segmented
@@ -489,8 +483,7 @@ export function ChannelSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Alert channels" width={760} onClose={onClose} footer={<Button variant="ghost" className="ml-auto" onClick={onClose}>Close</Button>}>
-      <p className="pt-3 text-[13px] leading-5 text-ink-2">Where log checks send their three messages. Every destination picks which messages it gets. Changes apply at once and can be undone from the toast.</p>
-      <dl className="grid grid-cols-1 gap-2 rounded-lg border p-3 sm:grid-cols-3">
+      <dl className="mt-3 grid grid-cols-1 gap-2 rounded-lg border p-3 sm:grid-cols-3">
         {ALERT_KINDS.map((k) => {
           const to = channels.filter((c) => c.on && c.types[k]);
           return (
@@ -704,17 +697,7 @@ function ChannelForm({ channel, onCancel, onSave }: { channel: AlertChannel | nu
       </Field>
       <Field
         label={d.kind === 'email' ? 'Email addresses' : 'Webhook URL'}
-        hint={
-          tried && errors.target ? (
-            <span className={ERR}>{errors.target}</span>
-          ) : d.kind === 'email' ? (
-            'Separate with commas.'
-          ) : d.kind === 'teams' ? (
-            'In Teams: channel ⋯ › Workflows › "Post to a channel when a webhook request is received". Paste the URL it gives.'
-          ) : (
-            'Gets a JSON POST with type, sent_at, title and text, e.g. for a ticketing system or a LINE relay.'
-          )
-        }
+        hint={tried && errors.target ? <span className={ERR}>{errors.target}</span> : undefined}
       >
         {d.kind === 'email' ? (
           <Textarea rows={2} className="font-mono text-[13px]" value={d.target} aria-invalid={tried && !!errors.target} onChange={(e) => set({ target: e.target.value })} />

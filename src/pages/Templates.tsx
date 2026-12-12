@@ -25,7 +25,7 @@ import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 const KIND_LABEL: Record<TemplateKind, string> = { report: 'report', email: 'email' };
 
 type View = TemplateKind | 'frames' | 'letterheads';
-/* The two kinds of template, then the parts they are built from, each with what it is for. */
+/* The two kinds of template, then the parts they are built from; `about` is each tab's tooltip. */
 const VIEWS: { id: View; label: string; short: string; about: string }[] = [
   { id: 'report', label: 'Report templates', short: 'Report', about: 'Which case fields a report shows, placed on a frame. Each policy in Auto Incident Policy picks one.' },
   { id: 'email', label: 'Email templates', short: 'Email', about: 'The email a report goes out with: subject, greeting and text around the table.' },
@@ -205,10 +205,9 @@ export function TemplatesPage() {
   /* An email shows the default report's table; which report a customer really gets is chosen in Auto Incident. */
   const report = kind === 'report' ? previewed : (templates.find((t) => t.kind === 'report' && t.builtIn) as Template);
 
-  /* Under the preview: what the keys are, and where to see real values. */
-  const keysNote = (
+  /* Under the preview: where to see real values. */
+  const withData = (
     <p className={NOTE}>
-      Each field shows as its key in the incident, such as <span className="font-mono">{'{{incident_id}}'}</span>; a sent {KIND_LABEL[kind]} has that incident's values.{' '}
       <Button variant="link" size="inline" className="text-xs" onClick={() => setPreviewing(true)}>
         See it with a customer's data
       </Button>
@@ -255,7 +254,6 @@ export function TemplatesPage() {
             ))}
           </TabsList>
         </TabsRoot>
-        <p className="max-w-[52ch] px-4 pb-2.5 text-[13px] leading-5 text-ink-2 max-lg:hidden">{VIEWS.find((v) => v.id === view)?.about}</p>
       </div>
       {view === 'letterheads' ? (
         <LetterheadsView />
@@ -381,7 +379,7 @@ export function TemplatesPage() {
                       ) : (
                         <InboxMail asKeys mail={previewed} report={report} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} />
                       )}
-                      {keysNote}
+                      {withData}
                     </div>
                   </div>
                 ) : (
@@ -394,7 +392,7 @@ export function TemplatesPage() {
                       ) : (
                         <InboxMail asKeys mail={shown} report={report} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} />
                       )}
-                      {keysNote}
+                      {withData}
                     </div>
                   </>
                 )}
@@ -641,9 +639,9 @@ function TemplateForm({
       </div>
     );
   /* One text block: a line or a box, with the incident-data chips under it while it is in use. */
-  const text = (key: TextKey, label: string, rows = 0, hint?: string) => (
+  const text = (key: TextKey, label: string, rows = 0) => (
     <>
-      <Field label={label} hint={hint}>
+      <Field label={label}>
         {rows ? (
           <Textarea
             rows={rows}
@@ -722,7 +720,7 @@ function TemplateForm({
                   dropped.length ? (
                     <span className="text-warn">The new frame has no slot for {dropped.map((k) => FIELD_LABEL[k] ?? k).join(', ')}, so they were taken out.</span>
                   ) : (
-                    `${frame.note || 'The layout and sections of the report.'} Frames are set up under Frames.`
+                    frame.note || undefined
                   )
                 }
               >
@@ -735,17 +733,17 @@ function TemplateForm({
           ) : (
             <>
               {text('subject', 'Subject')}
-              {text('banner', 'Header text', 0, 'Shown in the header beside the logo.')}
+              {text('banner', 'Header text')}
               {text('greeting', 'Greeting')}
               {text('opening', 'Opening text', 3)}
               <FieldRoot orientation="horizontal" className="justify-between">
                 <FieldTitle className="text-[13px] leading-5 text-ink-2">Report table</FieldTitle>
                 <Toggle checked={draft.includeReport ?? false} label="Include the report template table in the email" onChange={(includeReport) => onChange({ includeReport })} />
               </FieldRoot>
-              {draft.includeReport && text('tableTitle', 'Table title', 0, "Empty uses the report template's heading.")}
+              {draft.includeReport && text('tableTitle', 'Table title')}
               {text('closing', 'Closing text', 2)}
               {text('signature', 'Signature', 2)}
-              {text('footnote', 'End note', 2, 'Small print at the bottom, e.g. who sent it and why.')}
+              {text('footnote', 'End note', 2)}
             </>
           )}
         </FieldGroup>

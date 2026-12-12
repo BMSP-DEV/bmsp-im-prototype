@@ -118,10 +118,7 @@ function RangeForm({ range, now, onApply }: { range: DateRange | null; now: numb
   const error = start === null || end === null ? 'Enter both a start and an end.' : end < start ? 'End is before start. Pick an end on or after the start.' : null;
   return (
     <div className="flex flex-col gap-3 p-3">
-      <div className="flex flex-col gap-1">
-        <span className="text-sm leading-5 font-medium">Detected time</span>
-        <span className="text-xs leading-[18px] text-muted-foreground">When the SIEM detected the incident, in ICT (UTC+7). Both ends are included, to the minute.</span>
-      </div>
+      <span className="text-sm leading-5 font-medium">Detected time</span>
       <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Quick ranges">
         {PRESETS.map((p) => (
           <Button key={p.id} variant="outline" size="sm" className={cn('px-2 pointer-coarse:min-h-11', range?.preset === p.id && ON)} onClick={() => onApply({ preset: p.id, from: '', to: '' })}>
@@ -244,14 +241,14 @@ export function ExportModal({
       <dl className="grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border bg-surface-2 px-4 py-3 text-[13px] leading-5 max-md:grid-cols-1 max-md:gap-y-0.5 [&_dd]:max-md:mb-2">
         <dt className="text-ink-2">Incidents</dt>
         <dd>
-          <span className="font-mono">{list.length}</span> {selected ? '· ticked in the list' : '· every row the list matches, not only those on screen'}
+          <span className="font-mono">{list.length}</span>
         </dd>
         <dt className="text-ink-2">Detected</dt>
         <dd>
           {span ? (
             <>
               <span className="font-mono">{spanText(span)}</span>
-              <span className="block text-xs text-muted-foreground">{range && rangeName(range)} · both ends included</span>
+              {range && <span className="block text-xs text-muted-foreground">{rangeName(range)}</span>}
             </>
           ) : (
             'Any time'
@@ -271,7 +268,7 @@ export function ExportModal({
         </div>
       </div>
       <p className="text-xs leading-[18px] text-muted-foreground">
-        {plural(headers.length, 'column')}: {headers.join(', ')}. Times are ICT (UTC+7). The Excel file keeps ids as text, so leading zeros stay.
+        {plural(headers.length, 'column')}: {headers.join(', ')}
       </p>
       <p className="text-[13px] leading-5">
         File name <span className="font-mono break-all">{name}</span>

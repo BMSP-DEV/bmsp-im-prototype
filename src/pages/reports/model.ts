@@ -50,15 +50,6 @@ export const STATE_TONE: Record<ReportIssueState, Tone> = {
   review: 'accent',
 };
 
-/* What the state means for the person reading the strip, in one short line. */
-export const STATE_WHY: Record<ReportIssueState, string> = {
-  sent: 'Sent to the customer.',
-  failed: 'Not delivered. Resend it.',
-  blocked: 'Some data is missing, so the report is incomplete.',
-  input: 'Write the observations and recommendations before sending.',
-  review: 'All data is in. Review it and send.',
-};
-
 /* How a section ends up in this edition, in the outline's words. */
 export const USE_LABEL: Record<ReportSectionUse, string> = {
   in: 'In this edition',

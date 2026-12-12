@@ -177,9 +177,7 @@ function useManualForm(onClose: () => void, onCreated?: (id: string) => void): F
             </span>
           ) : closedDupe ? (
             `${closedDupe.id} had this number and is closed. A new incident will be added.`
-          ) : (
-            'The incident number in Securonix. Digits only; leading zeros are kept.'
-          )
+          ) : undefined
         }
       >
         <Input
@@ -227,7 +225,7 @@ function useManualForm(onClose: () => void, onCreated?: (id: string) => void): F
           <Input className="font-mono" value={hostname} onChange={(e) => setHostname(e.target.value)} />
         </Field>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">Fields left empty are filled from Securonix right after the incident is created. {DEMO_NUMBERS_NOTE}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{DEMO_NUMBERS_NOTE}</p>
     </FieldGroup>
   );
   return { body, footer, dirty };
@@ -282,10 +280,6 @@ function useImportForm(onClose: () => void): FormParts {
         <p>
           <span className="font-medium">Required columns:</span> {IMPORT_COLUMNS.filter((c) => c.required).map((c) => c.header).join(', ')}.
         </p>
-        <p className="text-ink-2">
-          Optional: {IMPORT_COLUMNS.filter((c) => !c.required).map((c) => c.header).join(', ')}. Customer code is the short code, e.g. SNK. An empty Department means the customer's first one. Up to {MAX_IMPORT_ROWS} rows per file.
-        </p>
-        <p className="text-ink-2">Keep Securonix No as text so leading zeros survive. Every row needs one.</p>
         <div className="flex flex-wrap gap-2 pt-1">
           <Button variant="outline" size="sm" asChild>
             <a href={SAMPLE_XLSX} download="im2-incident-import-sample.xlsx">

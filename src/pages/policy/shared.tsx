@@ -172,14 +172,12 @@ export function RuleFields({
   value,
   onChange,
   customer,
-  names,
   sample,
   forDefault = false,
 }: {
   value: RuleValues;
   onChange: (v: RuleValues) => void;
   customer: Customer | null;
-  names: number;
   /* Where the sample events for the entity test come from. A null customer means any Site. */
   sample?: { customerId: string | null; names: string[] };
   forDefault?: boolean;
@@ -199,13 +197,10 @@ export function RuleFields({
           {ACTIONS.map((a) => {
             const Icon = ACTION_ICON[a];
             return (
-              <label key={a} className={OPTION}>
+              <label key={a} className={OPTION} title={POLICY_ACTION_HINT[a]}>
                 <RadioGroupItem value={a} className="mt-0.5" />
                 <Icon {...ICON_SM} className={cn('mt-[3px] flex-none', a === 'ignore' ? 'text-ink-3' : 'text-ink-2')} aria-hidden="true" />
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-sm leading-5 font-medium">{POLICY_ACTION_LABEL[a]}</span>
-                  <span className="text-xs leading-[18px] text-muted-foreground">{POLICY_ACTION_HINT[a]}</span>
-                </span>
+                <span className="text-sm leading-5 font-medium">{POLICY_ACTION_LABEL[a]}</span>
               </label>
             );
           })}
@@ -213,16 +208,7 @@ export function RuleFields({
       </Field>
 
       {value.action === 'aggregate' && (
-        <Field
-          label="Severity of the aggregated incident"
-          hint={
-            customer
-              ? `Severity sets the incident’s SLA. The incident keeps taking new events with the same policy and entity values for that severity’s MTTR at ${customer.name}.`
-              : forDefault
-                ? 'Severity sets the incident’s SLA. Each Site aggregates for its own MTTR of that severity.'
-                : 'Choose a customer first to see how long the incident keeps aggregating events.'
-          }
-        >
+        <Field label="Severity of the aggregated incident">
           <RadioGroup value={value.severity ?? ''} onValueChange={(s) => set({ severity: s as Severity })} className="grid grid-cols-4 gap-2 max-md:grid-cols-2" aria-label="Severity of the aggregated incident">
             {SEVERITY_ORDER.map((s) => (
               <label key={s} className={cn(OPTION, 'flex-col gap-1')}>
@@ -250,14 +236,7 @@ export function RuleFields({
       {opensCase && (
         <>
           <EntityField value={value.entities} onChange={(entities) => set({ entities })} />
-          <Field
-            label="When an entity field has no value"
-            hint={
-              value.onMissing === 'blank'
-                ? 'The event still matches. The empty value shows as "—", and events missing the same field are grouped together.'
-                : 'An event missing any of these values opens nothing and waits for triage in Violations.'
-            }
-          >
+          <Field label="When an entity field has no value">
             <Segmented label="When an entity field has no value" value={value.onMissing} onChange={(onMissing: PolicyMissing) => set({ onMissing })} options={(['blank', 'triage'] as PolicyMissing[]).map((m) => ({ id: m, label: ON_MISSING_LABEL[m] }))} />
           </Field>
           {sample && <SampleTest entities={value.entities} onMissing={value.onMissing} customerId={sample.customerId} names={sample.names} />}
@@ -265,25 +244,14 @@ export function RuleFields({
             <SuppressField value={value.suppressMin} onChange={(suppressMin) => set({ suppressMin })} />
           ) : (
             <Field label="Suppression">
-              <p className="text-[13px] leading-5 text-muted-foreground">Not used with Aggregate. The aggregated incident already takes repeats with the same entity values for its SLA window.</p>
+              <p className="text-[13px] leading-5 text-muted-foreground">Not used with Aggregate</p>
             </Field>
           )}
         </>
       )}
 
       {opensCase ? (
-        <Field
-          label="Email to customer"
-          hint={
-            value.email === 'default'
-              ? customer
-                ? `Follows the customer setting. ${customer.name} is set to "${customerMail(customer)}".`
-                : 'Follows each customer’s setting.'
-              : value.email === 'review'
-                ? 'The prepared email waits for review in Outbox. MTTD keeps counting while it waits.'
-                : 'The prepared email goes out at once with no review.'
-          }
-        >
+        <Field label="Email to customer" hint={value.email === 'default' && customer ? `${customer.name}: ${customerMail(customer)}` : undefined}>
           <Segmented
             label="Email to customer"
             value={value.email}
@@ -293,28 +261,19 @@ export function RuleFields({
         </Field>
       ) : (
         <Field label="Email to customer">
-          <p className="text-[13px] leading-5 text-muted-foreground">No incident, so no email.</p>
+          <p className="text-[13px] leading-5 text-muted-foreground">No incident, so no email</p>
         </Field>
       )}
 
       {opensCase && <TemplateField value={value.templateId} onChange={(templateId) => set({ templateId })} />}
 
-      <Field label="Note" hint="Why it is set this way, so whoever looks later does not have to guess">
+      <Field label="Note">
         <Textarea rows={2} value={value.note} onChange={(e) => set({ note: e.target.value })} />
       </Field>
 
-      <label className="flex cursor-pointer items-start gap-3 pointer-coarse:min-h-11">
-        <Switch checked={value.active} onCheckedChange={(active) => set({ active })} className="mt-0.5" />
-        <span className="flex flex-col">
-          <span className="text-sm leading-5 font-medium">Active</span>
-          <span className="text-xs leading-[18px] text-muted-foreground">
-            {value.active
-              ? names > 1
-                ? `Applies to all ${names} names as soon as you save`
-                : 'Applies as soon as you save'
-              : 'Settings are kept but not applied. This name opens no incident and waits for triage in Violations'}
-          </span>
-        </span>
+      <label className="flex cursor-pointer items-center gap-3 pointer-coarse:min-h-11">
+        <Switch checked={value.active} onCheckedChange={(active) => set({ active })} />
+        <span className="text-sm leading-5 font-medium">Active</span>
       </label>
     </>
   );
@@ -335,7 +294,7 @@ function TemplateField({ value, onChange }: { value: string | null; onChange: (i
       hint={
         <>
           {lost ? 'The template set before was deleted, so the Default is used. ' : ''}
-          Shows {fields.length > 6 ? `${fields.slice(0, 6).join(', ')} and ${fields.length - 6} more` : fields.join(', ')}. The analyst can still pick another one for a single send.
+          Shows {fields.length > 6 ? `${fields.slice(0, 6).join(', ')} and ${fields.length - 6} more` : fields.join(', ')}
         </>
       }
     >
@@ -358,10 +317,7 @@ function EntityField({ value, onChange }: { value: string[]; onChange: (v: strin
     setOther(null);
   };
   return (
-    <Field
-      label="Entity names"
-      hint={`Fields read from each event, up to ${MAX_ENTITIES}. Events with the same policy and the same values are one entity: they aggregate and suppress together.`}
-    >
+    <Field label="Entity names">
       <ul className="flex flex-wrap gap-1.5" aria-label="Entity names">
         {value.map((key, i) => (
           <li key={key} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line-2 py-0.5 pr-0.5 pl-2 text-[13px] leading-5">
@@ -556,15 +512,7 @@ function SuppressField({ value, onChange }: { value: number | null; onChange: (v
     } else onChange(Number(m));
   };
   return (
-    <Field
-      label="Suppression"
-      hint={
-        <>
-          Counts from when the last incident for the same policy and entity values opened. Repeats inside the window join that incident as events: no new incident and no new email. Repeats do not restart
-          the window. Allowed: {SUPPRESS_MIN}–{SUPPRESS_MAX.toLocaleString('en-US')} minutes.
-        </>
-      }
-    >
+    <Field label="Suppression">
       <Segmented
         label="Suppression"
         value={mode}

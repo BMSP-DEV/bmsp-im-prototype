@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertTriangle, Check, KeyRound, PlugZap, Plus, RotateCw, Send, Trash2, X } from 'lucide-react';
 import { fmtAge, fmtDate, fmtDateTime, fmtTime, navigate, plural, useNow } from '../lib';
-import { defaultSmtp, needsAction, SEND_CAUSE_LABEL, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
+import { defaultSmtp, needsAction, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { Field, ICON_SM, Pill, Segmented, Toggle, type Tone } from '../ui';
@@ -341,7 +341,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
   const secretLabel = secretTitle(f.kind);
 
   const fromField = (
-    <Field label={f.kind === 'o365' ? 'Mailbox to send from' : 'Sender email'} hint={hint('from', f.kind === 'o365' ? 'The Microsoft 365 mailbox the app sends from' : undefined)}>
+    <Field label={f.kind === 'o365' ? 'Mailbox to send from' : 'Sender email'} hint={hint('from')}>
       <Input className="font-mono" type="email" value={f.from} aria-invalid={!!shown('from')} onChange={(e) => setFields({ from: e.target.value })} onBlur={() => touch('from')} />
     </Field>
   );
@@ -387,7 +387,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               <h2 className="text-[22px] leading-[30px] font-normal [overflow-wrap:anywhere]">{creating ? f.name.trim() || 'New sender' : base.name}</h2>
               <span className={NOTE}>
                 {creating ? (
-                  'Unsaved. Fill in the details, then select Add sender.'
+                  kindLabel
                 ) : (
                   <>
                     {SMTP_KIND_LABEL[base.kind]}
@@ -550,7 +550,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               {/* Read-only below manage: every value stays readable in its control. */}
               <fieldset disabled={!canManage} className="contents">
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                  <Field label="Sender name" hint={hint('name', 'Your team sees this in lists and in Customers. Customers do not see it.')}>
+                  <Field label="Sender name" hint={hint('name')}>
                     <Input value={f.name} aria-invalid={!!shown('name')} autoFocus={creating} onChange={(e) => setFields({ name: e.target.value })} onBlur={() => touch('name')} />
                   </Field>
                   <Field label="Type" hint={!creating && f.kind !== base.kind ? `Type changed. Enter a new ${secretName(f.kind)} below.` : undefined}>
@@ -568,18 +568,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 </div>
 
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                  <div>
-                    <h3 className={H3}>Connection</h3>
-                    <p className={NOTE}>
-                      {f.kind === 'o365' ? (
-                        <>
-                          Sends through Microsoft Graph with an Azure app that has the Application permission <span className="font-mono">Mail.Send</span> and admin consent.
-                        </>
-                      ) : (
-                        'The mail server that relays email from IM2.'
-                      )}
-                    </p>
-                  </div>
+                  <h3 className={H3}>Connection</h3>
                   {f.kind === 'smtp' ? (
                     <>
                       <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
@@ -599,7 +588,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                           />
                         </Field>
                       </div>
-                      <Field label="Encryption" hint={canManage ? 'Choosing one sets the port. Edit the port if your server uses another.' : undefined}>
+                      <Field label="Encryption">
                         <Segmented
                           disabled={!canManage}
                           label="Connection encryption"
@@ -630,7 +619,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     <div className="flex flex-col gap-3">
                       <Field
                         label={creating || needSecret ? secretLabel : `New ${secretName(f.kind)}`}
-                        hint={hint('secret', f.kind === 'o365' ? 'Use the Value field, not the Secret ID. Not shown again after saving.' : 'Not shown again after saving.')}
+                        hint={hint('secret', 'Not shown again after saving.')}
                       >
                         <Input
                           id="sender-secret"
@@ -644,7 +633,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                         />
                       </Field>
                       {f.kind === 'o365' && (
-                        <Field label="Expires after" hint={<>On <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span>. Match what you chose in Azure.</>}>
+                        <Field label="Expires after" hint={<>On <span className="font-mono">{fmtDate(addMonths(now, draft.months))}</span></>}>
                           <NativeSelect wrapperClassName="w-full max-w-[14rem]" value={draft.months} onChange={(e) => setDraft({ months: Number(e.target.value) })}>
                             {MONTHS.map((m) => (
                               <option key={m} value={m}>
@@ -668,12 +657,9 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                 </div>
 
                 <div className="flex flex-col gap-4 border-b p-4 max-md:px-3">
-                  <div>
-                    <h3 className={H3}>Sender customers see</h3>
-                    <p className={NOTE}>The email signature is not set here. It is in the closing text of the <a className={LINK} href="#/templates">email template</a>.</p>
-                  </div>
+                  <h3 className={H3}>Sender customers see</h3>
                   <div className={f.kind === 'smtp' ? 'form-2' : undefined}>
-                    <Field label="Display name" hint={f.kind === 'smtp' ? undefined : 'Optional. If blank, customers see only the email address.'}>
+                    <Field label="Display name">
                       <Input value={f.fromName} onChange={(e) => setFields({ fromName: e.target.value })} />
                     </Field>
                     {f.kind === 'smtp' && fromField}
@@ -691,19 +677,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     />
                   </Field>
                   {f.mode === 'behalf' && (
-                    <Field
-                      label="On behalf of"
-                      hint={hint(
-                        'behalfOf',
-                        f.kind === 'o365' ? (
-                          <>
-                            The app needs <span className="font-mono">Mail.Send.Shared</span>, and the sending mailbox needs Send on behalf rights for this address.
-                          </>
-                        ) : (
-                          'The mail server must let this user send on behalf of this address.'
-                        ),
-                      )}
-                    >
+                    <Field label="On behalf of" hint={hint('behalfOf')}>
                       <Input className="font-mono" type="email" value={f.behalfOf} aria-invalid={!!shown('behalfOf')} onChange={(e) => setFields({ behalfOf: e.target.value })} onBlur={() => touch('behalfOf')} />
                     </Field>
                   )}
@@ -715,23 +689,10 @@ export function SendersPage({ senderId }: { senderId?: string }) {
 
                 <div className="p-4 max-md:px-3">
                   {base.isDefault ? (
-                    <div>
-                      <h3 className={H3}>Default</h3>
-                      <p className={NOTE}>Customers with no sender chosen send through this one.{canManage && ' To change the default, open another sender.'}</p>
-                    </div>
+                    <h3 className={H3}>Default</h3>
                   ) : (
                     <div className="flex items-center gap-4">
-                      <div className="min-w-0 flex-1">
-                        <h3 className={H3}>Use as default</h3>
-                        {canManage && (
-                          <p className={NOTE}>
-                            {(() => {
-                              const fallback = customers.filter((c) => c.smtpId === null).length;
-                              return `Customers with no sender chosen${fallback ? ` (${fallback})` : ''} will send through this one instead of ${defaultSmtp(smtps).name}.`;
-                            })()}
-                          </p>
-                        )}
-                      </div>
+                      <h3 className={cn(H3, 'min-w-0 flex-1')}>Use as default</h3>
                       <Toggle checked={f.isDefault} label="Use as default" onChange={(isDefault) => setFields({ isDefault })} disabled={!canManage} />
                     </div>
                   )}
@@ -742,12 +703,10 @@ export function SendersPage({ senderId }: { senderId?: string }) {
             <div className="flex flex-col max-xl:border-t xl:min-h-0 xl:overflow-auto">
               {(stuck.length > 0 || (retried && retried.key === key)) && (
                 <section className="flex flex-col gap-2 border-b p-4 max-md:px-3" aria-label="Stuck emails">
-                  <div>
-                    <h3 className={H3}>
-                      Stuck emails <span className="font-mono text-muted-foreground">{stuck.length}</span>
-                    </h3>
-                    <p className={NOTE}>{stuck.length ? `Failed through this sender (${SEND_CAUSE_LABEL['smtp-auth']}). Nobody has resent them yet.` : 'No stuck emails on this sender now.'}</p>
-                  </div>
+                  <h3 className={H3}>
+                    Stuck emails <span className="font-mono text-muted-foreground">{stuck.length}</span>
+                  </h3>
+                  {stuck.length === 0 && <p className={NOTE}>No stuck emails on this sender now.</p>}
                   {stuck.length > 0 && (
                     <ul className="flex flex-col">
                       {stuck.map((s) => (
@@ -772,20 +731,17 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               <section className="flex flex-col gap-3 border-b p-4 max-md:px-3" aria-label="Test">
                 <h3 className={H3}>Test</h3>
                 {canTest && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <Button variant="outline" onClick={runTest}>
-                      <PlugZap {...ICON_SM} className="text-muted-foreground" />
-                      Test connection
-                    </Button>
-                    <span className={NOTE}>{draft.secret ? `Uses the ${secretName(f.kind)} you just entered, not saved yet.` : creating ? `Enter the ${secretName(f.kind)} before testing.` : `Uses the saved ${secretName(f.kind)}. No need to enter it again.`}</span>
-                  </div>
+                  <Button variant="outline" className="self-start" onClick={runTest}>
+                    <PlugZap {...ICON_SM} className="text-muted-foreground" />
+                    Test connection
+                  </Button>
                 )}
                 {test ? <Result ok={test.ok} text={test.text} at={test.at} note={test.unsaved ? 'Tested with unsaved values' : problem && base.secretExpiresAt !== null && test.at < base.secretExpiresAt ? 'From before the secret expired · Last test' : 'Last test'} /> : <p className={NOTE}>Not tested yet.</p>}
 
                 {canTest && (
                   <div className="mt-1 flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <Field label="Send test email to" hint={mailToError ? <span className="text-bad">{mailToError}</span> : 'Sends one real email, so you can see the sender name and address recipients see.'}>
+                      <Field label="Send test email to" hint={mailToError ? <span className="text-bad">{mailToError}</span> : undefined}>
                         <Input
                           id="sender-mail-to"
                           className="font-mono"
@@ -809,12 +765,9 @@ export function SendersPage({ senderId }: { senderId?: string }) {
               </section>
 
               <section className="flex flex-col gap-2 p-4 max-md:px-3" aria-label="Used by customers">
-                <div>
-                  <h3 className={H3}>
-                    Used by customers <span className="font-mono text-muted-foreground">{users.length}</span>
-                  </h3>
-                  {can('customers', 'edit') && <p className={NOTE}>Change a customer's sender in Customers.</p>}
-                </div>
+                <h3 className={H3}>
+                  Used by customers <span className="font-mono text-muted-foreground">{users.length}</span>
+                </h3>
                 {users.length ? (
                   <ul className="flex flex-col">
                     {users.map((c) => (
@@ -827,7 +780,7 @@ export function SendersPage({ senderId }: { senderId?: string }) {
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-[13px] leading-5 text-ink-2">{creating ? 'After saving, you can pick this sender for customers in Customers.' : 'No customers use this sender yet.'}</p>
+                  <p className="text-[13px] leading-5 text-ink-2">No customers use this sender yet.</p>
                 )}
               </section>
             </div>

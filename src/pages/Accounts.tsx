@@ -29,9 +29,7 @@ export function AccountsPage() {
 
   return (
     <>
-      <PageBar
-        title="Users & roles"
-      >
+      <PageBar title="Users & roles">
         {canEdit && (
           <Button
             aria-label="Invite user"

@@ -9,17 +9,14 @@ import {
   pickMonth,
   pickQuarter,
   pickYear,
-  planEmails,
   pullCsv,
   pullRange,
-  RANGE_FIELD_TEXT,
   RANGE_KIND_LABEL,
   rangeBounds,
   rangeDays,
   rangeLabel,
   rangeText,
   REPORT_FORMAT_LABEL,
-  REPORT_LANGUAGE_LABEL,
   normalizeSections,
   sectionAllowed,
   type ReportPull,
@@ -95,7 +92,6 @@ export function PeriodSheet({ planId, onClose, onMade }: { planId: string | null
   };
 
   const printing = plan ? normalizeSections(plan.sections).filter((s) => s.on && sectionAllowed(s.id, chosen && chosen.from === chosen.to ? 'daily' : 'monthly', format)) : [];
-  const emails = plan && customer ? planEmails(plan, customer) : [];
 
   const make = () => {
     if (!plan || !chosen) return;
@@ -125,23 +121,17 @@ export function PeriodSheet({ planId, onClose, onMade }: { planId: string | null
       width={600}
       onClose={onClose}
       footer={
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <p className={cn(NOTE, 'min-w-0 flex-[1_1_200px]')}>Opens as an edition on the desk. Nothing is sent until you send it.</p>
-          <span className="ml-auto flex gap-2">
-            <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button className="pointer-coarse:min-h-11" disabled={!plan || !chosen || startsLater} onClick={make}>
-              Make report
-            </Button>
-          </span>
+        <div className="flex w-full justify-end gap-2">
+          <Button variant="ghost" className="pointer-coarse:min-h-11" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button className="pointer-coarse:min-h-11" disabled={!plan || !chosen || startsLater} onClick={make}>
+            Make report
+          </Button>
         </div>
       }
     >
-      <Field
-        label="Report plan"
-        hint={plan ? `Uses this plan's sections, ${REPORT_LANGUAGE_LABEL[plan.language]} language and ${plural(emails.length, 'recipient address', 'recipient addresses')}. The plan does not change.` : 'No report plans for the customers in view.'}
-      >
+      <Field label="Report plan" hint={plan ? undefined : 'No report plans for the customers in view.'}>
         <NativeSelect
           value={pid}
           className="w-full"
@@ -185,14 +175,11 @@ export function PeriodSheet({ planId, onClose, onMade }: { planId: string | null
               <p className="text-[13px] leading-5 text-bad" role="alert">
                 The end date is before the start date. Pick an end date on or after {fmtIsoShort(from)}.
               </p>
-            ) : missing ? (
-              <p className="text-[13px] leading-5 text-warn">Enter both a start date and an end date.</p>
             ) : (
-              <p className={NOTE}>Both days are included. A single day is allowed: use the same date twice.</p>
+              missing && <p className="text-[13px] leading-5 text-warn">Enter both a start date and an end date.</p>
             )}
           </div>
         )}
-        {kind === 'quarter' && <p className={cn(NOTE, 'mt-2')}>Calendar quarters: Q1 is January to March. Fiscal quarters are not used.</p>}
       </div>
 
       <section className="flex flex-col gap-1.5" aria-label="Resolved range">
@@ -204,7 +191,6 @@ export function PeriodSheet({ planId, onClose, onMade }: { planId: string | null
               <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{plural(rangeDays(chosen), 'day')}</span>
             </p>
             <p className="font-mono text-[13px] leading-5 [overflow-wrap:anywhere]">{rangeText(bounds.start, bounds.end)}</p>
-            <p className={NOTE}>{RANGE_FIELD_TEXT}</p>
             {startsLater ? (
               <p className="text-[13px] leading-5 text-warn">This period has not started yet, so there is no data to report.</p>
             ) : (
@@ -218,10 +204,7 @@ export function PeriodSheet({ planId, onClose, onMade }: { planId: string | null
 
       {pull && bounds && <Pull pull={pull} onDownload={download} />}
 
-      <Field
-        label="File format"
-        hint={plan ? `Prints ${plural(printing.length, 'section')} of the plan. The plan's own format is ${REPORT_FORMAT_LABEL[plan.format]}.` : undefined}
-      >
+      <Field label="File format" hint={plan ? `Prints ${plural(printing.length, 'section')}` : undefined}>
         <Segmented label="File format" value={format} onChange={setFormat} options={(['pdf', 'docx', 'xlsx'] as const).map((id) => ({ id, label: REPORT_FORMAT_LABEL[id] }))} />
       </Field>
     </Sheet>
@@ -258,7 +241,6 @@ function Pull({ pull, onDownload }: { pull: ReportPull; onDownload: () => void }
         <Edge label="Just before" row={pull.before} out />
         <Edge label="Just after" row={pull.after} out />
       </dl>
-      <p className={NOTE}>The document is built from exactly this pull. Its cover shows the same counts.</p>
     </section>
   );
 }

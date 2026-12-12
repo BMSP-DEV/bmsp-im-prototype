@@ -7,10 +7,9 @@ import type { CaseNumbering, Customer } from '../../types';
 import { NOTE, SettingRow, useSaveCustomer } from './parts';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Separator } from '@/components/ui/separator';
 
 const DIGITS = [3, 4, 5, 6, 7, 8, 9, 10];
 const PREFIX = /^[A-Z0-9]+(?:[-_][A-Z0-9]+)*[-_]?$/;
@@ -76,7 +75,6 @@ export function IncidentSettings({ customer }: { customer: Customer }) {
       <Card variant="pane" role="region" aria-label="Incident numbers" className="border-b">
         <CardHeader>
           <CardTitle aria-level={3}>Incident numbers</CardTitle>
-          <CardDescription className={NOTE}>Each new incident for {customer.code} gets the next number in this series, whether it is typed in, imported, opened from Violations or made by Auto Incident Policy.</CardDescription>
         </CardHeader>
         <CardContent className="flex max-w-[760px] flex-col gap-4">
           <form
@@ -179,7 +177,6 @@ export function IncidentSettings({ customer }: { customer: Customer }) {
               {left < LOW && <span className="text-warn"> · {plural(Math.max(left, 0), 'number')} left before {saved.digits} digits run out</span>}
             </span>
           </div>
-          <p className={NOTE}>Existing incidents keep their numbers. Incidents from before this setting keep their old INC-26-… numbers.</p>
         </CardContent>
       </Card>
 
@@ -188,18 +185,9 @@ export function IncidentSettings({ customer }: { customer: Customer }) {
           <CardTitle aria-level={3}>Closing in Securonix</CardTitle>
         </CardHeader>
         <CardContent className="flex max-w-[760px] flex-col gap-2">
-          <SettingRow
-            title="Close the Securonix incident too"
-            note={
-              customer.securonixAutoClose
-                ? 'When an analyst closes an incident in IM2, the linked Securonix incident is closed with the same reason. If Securonix cannot be reached, the incident page offers a retry.'
-                : 'Securonix incidents stay open when IM2 closes the incident. Analysts can still tick it in the close dialog for one incident.'
-            }
-          >
+          <SettingRow title="Close the Securonix incident too">
             <Toggle checked={customer.securonixAutoClose} label="Close the Securonix incident too" onChange={setAutoClose} disabled={!canEdit} />
           </SettingRow>
-          <Separator className="my-1" />
-          <p className={NOTE}>Only incidents with a Securonix No. are closed there. Each analyst closes with their own Securonix token, set in My account.</p>
         </CardContent>
       </Card>
     </div>

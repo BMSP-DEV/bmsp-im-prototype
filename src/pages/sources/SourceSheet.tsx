@@ -122,7 +122,7 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <p className={cn('mr-auto min-w-0 flex-[1_1_200px] text-[13px] leading-5', tried && bad ? 'text-bad' : 'text-ink-2')} aria-live="polite">
-            {tried && bad ? 'Some fields need fixing.' : isNew ? 'Starts as Never received until the first log arrives.' : 'Undo from the toast below.'}
+            {tried && bad ? 'Some fields need fixing.' : null}
           </p>
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -145,14 +145,14 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
           </NativeSelect>
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Host" hint={err('host') ? <span className={ERR}>{err('host')}</span> : 'The name Securonix reports'}>
+          <Field label="Host" hint={err('host') && <span className={ERR}>{err('host')}</span>}>
             <Input className="font-mono" value={d.host} aria-invalid={!!err('host')} autoComplete="off" spellCheck={false} onChange={(e) => set({ host: e.target.value })} />
           </Field>
           <Field label="IP (optional)" hint={err('ip') && <span className={ERR}>{err('ip')}</span>}>
             <Input className="font-mono" value={d.ip} aria-invalid={!!err('ip')} inputMode="decimal" autoComplete="off" onChange={(e) => set({ ip: e.target.value })} />
           </Field>
         </div>
-        <Field label="Resource group" hint={err('resourceGroup') ? <span className={ERR}>{err('resourceGroup')}</span> : 'As Securonix names it. Used to match alerts to the customer.'}>
+        <Field label="Resource group" hint={err('resourceGroup') && <span className={ERR}>{err('resourceGroup')}</span>}>
           <Input className="font-mono" value={d.resourceGroup} aria-invalid={!!err('resourceGroup')} autoComplete="off" spellCheck={false} onChange={(e) => set({ resourceGroup: e.target.value })} />
         </Field>
         {groups.length > 0 && (
@@ -183,14 +183,14 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
         </div>
         <Field
           label="Log source name"
-          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">New name. Template rules that match on name will not know it yet. Check the spelling.</span> : 'Use the template rule name, e.g. Palo Alto, FortiGate'}
+          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">New name. Template rules that match on name will not know it yet. Check the spelling.</span> : undefined}
         >
-          <Input list="src-products" value={d.product} aria-invalid={!!err('product')} autoComplete="off" onChange={(e) => set({ product: e.target.value })} />
+          <Input list="src-products" value={d.product} placeholder="e.g. Palo Alto, FortiGate" aria-invalid={!!err('product')} autoComplete="off" onChange={(e) => set({ product: e.target.value })} />
         </Field>
         <ProductList id="src-products" />
         <Field
           label="Offline after, this source only (h)"
-          hint={err('threshold') ? <span className={ERR}>{err('threshold')}</span> : ownThreshold ? `Leave blank for the default, now ${silenceH} h · set it for batch senders, e.g. 26 for once a day` : d.threshold ? undefined : `Uses the default, now ${silenceH} h`}
+          hint={err('threshold') && <span className={ERR}>{err('threshold')}</span>}
         >
           <Input className="max-w-40 font-mono" value={d.threshold} disabled={!ownThreshold} aria-invalid={!!err('threshold')} inputMode="numeric" placeholder={`Default ${silenceH}`} onChange={(e) => set({ threshold: e.target.value })} />
         </Field>

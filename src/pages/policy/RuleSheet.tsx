@@ -132,11 +132,11 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
     >
       <FieldGroup className="gap-5 pt-4">
         {editing || (inView.length === 1 && !canDefaults) || overrides.length > 0 ? (
-          <Field label={isDefault ? 'Applies to' : 'Customer'} hint={isDefault ? 'Default policy: every Site with defaults on, unless the Site has its own rule for the name' : undefined}>
+          <Field label={isDefault ? 'Applies to' : 'Customer'}>
             <p className="text-sm leading-5 font-medium">{isDefault ? 'All Sites' : customer?.name}</p>
           </Field>
         ) : (
-          <Field label="Customer" hint={isDefault ? 'Default policy: every Site with defaults on, unless the Site has its own rule for the name. Only roles that may delete rules can set defaults.' : undefined}>
+          <Field label="Customer">
             <NativeSelect
               wrapperClassName="w-full"
               value={customerId}
@@ -178,7 +178,7 @@ export function RuleSheet({ open, onClose, onSaved, onEdit }: { open: RuleSheetO
           </p>
         )}
 
-        <RuleFields value={values} onChange={setValues} customer={customer} names={list.length} forDefault={isDefault} sample={{ customerId: isDefault ? null : customerId || null, names: list }} />
+        <RuleFields value={values} onChange={setValues} customer={customer} forDefault={isDefault} sample={{ customerId: isDefault ? null : customerId || null, names: list }} />
       </FieldGroup>
     </Sheet>
   );
@@ -228,7 +228,7 @@ function NamePicker({
   const guess = typedNew ? nearest(query, seen.map((s) => s.policy)) : null;
 
   return (
-    <Field label="Policy name" hint={`Pick one or more; all get the settings below. Names must match Securonix exactly, ignoring letter case.${isDefault ? ' The list joins the names from every Site.' : ''}`}>
+    <Field label="Policy name">
       {names.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Selected names">
           {names.map((n, i) => {

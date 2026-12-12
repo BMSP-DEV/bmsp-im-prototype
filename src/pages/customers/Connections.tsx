@@ -45,7 +45,6 @@ export function ConnectionSettings({ customer }: { customer: Customer }) {
       <Card variant="pane" role="region" aria-label="Connections" className="gap-0 border-b py-0">
         <TableCardHeader
           title="Connections"
-          note="This customer's own systems that IM2 sends Isolate and Block commands to. Secrets are stored encrypted and never shown again."
           action={
             canManage && (
               <Button variant="outline" size="sm" onClick={() => setEditing('new')}>
@@ -276,8 +275,8 @@ function ConnectionEditor({ customer, conn, onClose, onDelete }: { customer: Cus
         <Field label="Name" hint={err('name') && <span className="text-bad">{err('name')}</span>}>
           <Input value={name} placeholder={`e.g. ${def.label} ${customer.code}`} aria-invalid={Boolean(err('name')) || undefined} onChange={(e) => setName(e.target.value)} autoFocus={!conn} />
         </Field>
-        <Field label={kind === 's1' ? 'Console URL' : 'API URL'} hint={err('url') ? <span className="text-bad">{err('url')}</span> : `e.g. ${def.urlHint}`}>
-          <Input className="font-mono" value={url} inputMode="url" spellCheck={false} aria-invalid={Boolean(err('url')) || undefined} onChange={(e) => setUrl(e.target.value)} />
+        <Field label={kind === 's1' ? 'Console URL' : 'API URL'} hint={err('url') && <span className="text-bad">{err('url')}</span>}>
+          <Input className="font-mono" value={url} placeholder={`e.g. ${def.urlHint}`} inputMode="url" spellCheck={false} aria-invalid={Boolean(err('url')) || undefined} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         {def.auth.length > 1 && (
           <Field label="Sign-in method">
@@ -307,7 +306,7 @@ function ConnectionEditor({ customer, conn, onClose, onDelete }: { customer: Cus
             label={conn ? `New ${secretName}` : secretName.charAt(0).toUpperCase() + secretName.slice(1)}
             hint={
               <span className="flex flex-col gap-0.5">
-                {err('secret') ? <span className="text-bad">{err('secret')}</span> : <span>Stored encrypted. After saving, only the last 4 characters are shown, here and in logs.</span>}
+                {err('secret') && <span className="text-bad">{err('secret')}</span>}
                 <span className="text-ink-2">{MOCK_RULES}</span>
               </span>
             }
@@ -326,12 +325,12 @@ function ConnectionEditor({ customer, conn, onClose, onDelete }: { customer: Cus
         <div className="flex items-start gap-4">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-[13px] leading-5 font-medium">Isolate devices</span>
-            <span className={NOTE}>{def.isolate === 'never' ? `${def.label} cannot isolate devices.` : 'Lets analysts with Device actions permission cut a device off the network from an incident.'}</span>
+            {def.isolate === 'never' && <span className={NOTE}>{def.label} cannot isolate devices.</span>}
           </span>
           <Toggle checked={canIsolate} onChange={setIsolate} label="Isolate devices" disabled={def.isolate === 'never'} />
         </div>
         {canIsolate && (
-          <Field label="Match the device by" hint="The incident's value for this field is looked up in the customer's system before anything is sent.">
+          <Field label="Match the device by">
             <NativeSelect wrapperClassName="w-full" value={matchField} onChange={(e) => setMatchField(e.target.value as DeviceMatchField)}>
               {(Object.keys(MATCH_LABEL) as DeviceMatchField[]).map((m) => (
                 <option key={m} value={m}>
@@ -347,13 +346,11 @@ function ConnectionEditor({ customer, conn, onClose, onDelete }: { customer: Cus
         <Field
           label="Block target"
           hint={
-            problem ? (
+            problem && (
               <span className="flex gap-1.5 text-warn">
                 <AlertTriangle size={14} strokeWidth={1.75} className="mt-0.5 flex-none" />
                 {problem}
               </span>
-            ) : (
-              `Block sends the incident's value from this field. ${def.label} takes ${def.blockTypes.map((t) => ({ ip: 'IP addresses', username: 'usernames', hostname: 'hostnames', hash: 'file hashes' })[t]).join(', ')}.`
             )
           }
         >
@@ -369,7 +366,7 @@ function ConnectionEditor({ customer, conn, onClose, onDelete }: { customer: Cus
           </NativeSelect>
         </Field>
         {blockPick === OTHER && (
-          <Field label="Field key" hint={err('other') ? <span className="text-bad">{err('other')}</span> : 'The value is checked when Block is used. A value the system cannot take is not sent.'}>
+          <Field label="Field key" hint={err('other') && <span className="text-bad">{err('other')}</span>}>
             <Input className="font-mono" value={otherField} spellCheck={false} aria-invalid={Boolean(err('other')) || undefined} onChange={(e) => setOtherField(e.target.value)} placeholder="e.g. destinationusername" />
           </Field>
         )}
@@ -395,7 +392,6 @@ function DeviceLog({ log, now }: { log: DeviceLogEntry[]; now: number }) {
     <Card variant="pane" role="region" aria-label="Device action log" className="gap-0 py-0">
       <TableCardHeader
         title="Device action log"
-        note="Every Isolate, Release and Block, including refused ones, and every connection test and change. Kept for audit; it cannot be edited."
         action={<Segmented label="Show" value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ id: f.id, label: f.label }))} className="max-sm:hidden" />}
       />
       {rows.length === 0 ? (

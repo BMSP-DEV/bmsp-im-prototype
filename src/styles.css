@@ -894,7 +894,7 @@ html[data-shortcuts='off'] .queue-foot {
 
 .case-grid {
   display: grid;
-  grid-template-areas: 'summary' 'sla' 'tabs';
+  grid-template-areas: 'summary' 'tabs';
   grid-template-columns: minmax(0, 1fr);
   margin-top: 4px;
   border-top: 1px solid var(--line);
@@ -1159,10 +1159,92 @@ html[data-shortcuts='off'] .queue-foot {
     line-height: 20px;
   }
 }
+/* A Mac-size window (a laptop screen, not a big monitor): the summary card folds as it does in a
+   pane narrower than 1100px (above), the AI source, the numbers and the clock pill on one
+   line and what happened under them. A media query and a container query cannot share one rule,
+   so the fold is repeated here; it comes before the narrow rules below so those still win. */
+@media (min-width: 1024px) and (max-width: 1800px) and (max-height: 1050px) {
+  .summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'chip stats dial' 'text text text';
+    align-items: center;
+    gap: 8px 14px;
+    padding: 12px 16px 14px;
+  }
+  .summary:has(.summary-btn) {
+    grid-template-areas: 'chip stats dial' 'text text text' 'btn btn btn';
+  }
+  .summary-body {
+    display: contents;
+  }
+  .summary-chip {
+    grid-area: chip;
+    justify-self: start;
+  }
+  .summary-stats {
+    grid-area: stats;
+    gap: 2px 14px;
+    margin: 0;
+    padding: 0;
+  }
+  .summary-stats > div {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+  }
+  .summary-stats dd {
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .summary-copy {
+    grid-area: text;
+    max-width: none;
+    margin: 0;
+  }
+  .summary-text,
+  .summary-next {
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .summary-next {
+    margin-top: 2px;
+  }
+  .wave {
+    display: none;
+  }
+  .summary-btn {
+    grid-area: btn;
+    justify-self: start;
+    margin: 0;
+  }
+  .summary > .dial {
+    grid-area: dial;
+    justify-self: end;
+    width: auto;
+    height: auto;
+  }
+  .summary > .dial svg {
+    display: none;
+  }
+  .summary > .dial .dial-center {
+    position: static;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--summary-chip);
+  }
+  .summary .dial-time {
+    font-size: 15px;
+    line-height: 20px;
+  }
+}
 /* Too narrow for all three on one line: the numbers move under the text, as on the full card.
    The parts wrap instead of sitting on a grid, so a long source and a long clock take a line each
    on the smallest phones rather than running into one another.
-   The card is this narrow twice: on a phone, and just past 860px where the SLA frame first takes 320px beside it. */
+   The card is this narrow twice: on a phone, and just past 860px where the activity frame first takes 320px beside it. */
 @container case ((max-width: 640px) or ((min-width: 860px) and (max-width: 959px))) {
   .summary {
     display: flex;
@@ -1188,19 +1270,6 @@ html[data-shortcuts='off'] .queue-foot {
   }
 }
 
-/* Four frames on one grid: the summary beside SLA, the details beside the side panel.
-   Each row shares its top and bottom edge, whichever side has more to say. */
-.case-sla {
-  grid-area: sla;
-  min-width: 0;
-  border-top: 1px solid var(--line);
-}
-.case-sla .segs {
-  margin-bottom: 12px;
-}
-.case-sla .stamps {
-  margin-top: auto;
-}
 /* The two tab frames are shadcn Cards; here they only take their place on the grid. */
 .case-tabs {
   grid-area: tabs;
@@ -1218,29 +1287,19 @@ html[data-shortcuts='off'] .queue-foot {
   min-width: 0;
 }
 /* Wide enough for two frames: what the case is on the left, what is happening on it on the right.
-   Narrower, CasePanel folds Timeline and chat into the detail tabs (same 860px breakpoint). */
+   Narrower, CasePanel folds SLA, Timeline and chat into the detail tabs (same 860px breakpoint).
+   SLA time is a tab of the right column beside Timeline and Conversation (CasePanel's SlaPanel),
+   not a frame of its own, so the grid has no SLA area: the summary sits over the detail tabs on
+   the left and the activity frame runs the full height on the right. */
 @container case (min-width: 860px) {
   .case-grid {
-    grid-template-areas: 'summary sla' 'tabs side';
+    grid-template-areas: 'summary side' 'tabs side';
     grid-template-columns: minmax(0, 1fr) 320px;
-    grid-template-rows: auto 1fr;
-  }
-  /* One vertical line through both rows. */
-  .case-sla {
-    border-top: 0;
-    border-left: 1px solid var(--line);
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .case-tabs.case-side {
+    border-top: 0;
     border-left: 1px solid var(--line);
-  }
-}
-/* Two frames but a folded summary, which is much shorter than the SLA frame beside it.
-   The detail tabs start right under the summary instead of waiting for the SLA frame to end,
-   so each column stacks on its own and the height the fold saved goes to the tabs. */
-@container case (min-width: 860px) and (max-width: 1099px) {
-  .case-grid {
-    grid-template-areas: 'summary sla' 'tabs sla' 'tabs side';
-    grid-template-rows: auto auto 1fr;
   }
 }
 @container case (min-width: 1200px) {
@@ -1347,6 +1406,16 @@ html[data-shortcuts='off'] .queue-foot {
 .stamps .mono {
   font-size: 12px;
 }
+/* The SLA tab is the figures only, no frame of its own: the clocks, the stamps, then the wait or resume step. */
+.sla-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+.sla-panel .stamps {
+  margin-top: 0;
+}
 
 /* No gap between the columns, so each hairline runs the full width like a table row. */
 .fields {
@@ -1448,21 +1517,6 @@ html[data-shortcuts='off'] .queue-foot {
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
   background: var(--surface);
-}
-.composer-hint {
-  display: none;
-  margin: 6px 0 0 14px;
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 16px;
-}
-.composer:focus-within .composer-hint {
-  display: block;
-}
-@media (pointer: coarse) {
-  .composer:focus-within .composer-hint {
-    display: none;
-  }
 }
 
 /* ---------- Modal ---------- */
@@ -3226,30 +3280,38 @@ html[data-shortcuts='off'] .queue-foot {
     min-height: 0;
     overflow: auto;
   }
-  @container case (min-width: 860px) {
-    .case-grid {
-      grid-template-rows: auto minmax(0, 1fr);
-    }
+  /* On a laptop screen (1280×800, 1440×900) the case's head and the tab's table would keep the
+     size they have on a tall monitor and leave the table little room, so it scrolls. Here they
+     scale with the window's height: full size from about 1100px tall, down to a compact size at 700px. */
+  .case-page > .case {
+    gap: clamp(6px, 0.9vh, 10px);
+    padding-top: clamp(8px, 1.4vh, 16px);
   }
-  @container case (min-width: 860px) and (max-width: 1099px) {
-    .case-grid {
-      grid-template-rows: auto auto minmax(0, 1fr);
-    }
+  .case-page .case-title {
+    font-size: clamp(22px, 2.7vh, 30px);
+    line-height: 1.34;
+  }
+  .case-grid > .summary {
+    margin: clamp(10px, 1.4vh, 16px);
+  }
+  /* The tab's own card and its table rows tighten too, so a short list fits without scrolling.
+     Utilities outrank this layer, so these need !important to win over the Card's padding and the rows' heights. */
+  .case-tab-body > [data-slot='card'] {
+    gap: clamp(8px, 1.1vh, 12px) !important;
+    padding-block: clamp(8px, 2vh - 8px, 16px) !important;
+  }
+  .case-tab-body [data-slot='table-cell'] {
+    height: clamp(36px, 5.6vh - 8px, 48px) !important;
+  }
+  .case-tab-body [data-slot='table-head'] {
+    height: clamp(30px, 4vh - 2px, 38px) !important;
   }
   /* A narrow pane (the work page on a 1280 screen) keeps one column and gives the height to the tabs,
-     which now also hold Timeline and chat. The SLA card's detail stays on the full case page;
-     the dial in the summary already shows the clock that is running. */
+     which now also hold SLA, Timeline and chat. */
   @container case (max-width: 859px) {
     .case-grid {
-      grid-template-areas: 'summary' 'tabs';
-      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
       overflow: hidden;
-    }
-    /* The SLA frame is a shadcn Card, whose flex utility sits in a later layer;
-       !important is the only way a rule in this layer can still hide it. */
-    .case-sla {
-      display: none !important;
     }
     /* This pane cannot scroll, so each part of the folded summary stops at two lines;
        the full text is on hover and on the full case page. */
