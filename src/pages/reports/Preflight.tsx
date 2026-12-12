@@ -1,12 +1,12 @@
 import { ArrowRight, CalendarRange, Download, PencilLine, RefreshCw, Send, SkipForward, Users } from 'lucide-react';
 import { fmtAge, fmtDateTime, showPendingViolations } from '../../lib';
-import { planEmails, RANGE_FIELD_TEXT, rangeText, REPORT_SEND_MODE_LABEL, REPORT_STATE_LABEL, reportFileName, type ReportCheck } from '../../reports';
+import { planEmails, rangeText, REPORT_SEND_MODE_LABEL, REPORT_STATE_LABEL, reportFileName, type ReportCheck } from '../../reports';
 import { ICON, ICON_SM, Pill } from '../../ui';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { LINK, NOTE } from '../parts';
-import { CHECK_GROUPS, STATE_TONE, STATE_WHY, type Edition } from './model';
+import { CHECK_GROUPS, STATE_TONE, type Edition } from './model';
 
 /* The pre-send check: everything that stands between this edition and the customer's inbox, in the order it matters —
    what must be fixed, what may still move, what the report already states — then who it goes to and as what file,
@@ -34,7 +34,6 @@ export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { 
       <header className="flex flex-none items-baseline gap-2 border-b px-4 py-2.5">
         <h2 className="text-sm leading-5 font-medium whitespace-nowrap">Pre-send check</h2>
         <span className="font-mono text-xs text-muted-foreground">{e.checks.length}</span>
-        <span className={cn(NOTE, 'ml-auto truncate')}>{STATE_WHY[e.state]}</span>
       </header>
 
       <div className={cn('flex flex-col gap-3 px-4 py-3', !brief && 'min-h-0 flex-1 overflow-y-auto')}>
@@ -43,7 +42,6 @@ export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { 
             <AlertTitle>Email did not reach the customer · {fmtDateTime(e.issue.failed.at)}</AlertTitle>
             <AlertDescription>
               <span className="font-mono text-xs [overflow-wrap:anywhere]">{e.issue.failed.detail}</span>
-              <span className={NOTE}>The server's reply as received. The system does not retry on its own.</span>
             </AlertDescription>
           </Alert>
         )}
@@ -112,9 +110,7 @@ export function Preflight({ e, now, act, canWrite, canPlan, compact, brief }: { 
               </Button>
             )}
           </h3>
-          {brief && to.length ? (
-            <p className="text-[13px] leading-5 text-ink-2">All addresses are shown when you send.</p>
-          ) : to.length ? (
+          {brief && to.length ? null : to.length ? (
             <ul className="flex flex-col">
               {to.map((x) => (
                 <li key={x} className="font-mono text-xs leading-[18px] text-ink-2 [overflow-wrap:anywhere]">
@@ -207,7 +203,6 @@ function PeriodData({ e }: { e: Edition }) {
           {od.by} · <span className="font-mono text-xs">{fmtDateTime(od.at)}</span>
         </Row>
       </dl>
-      <p className={NOTE}>{RANGE_FIELD_TEXT}</p>
     </section>
   );
 }
@@ -231,17 +226,12 @@ function Fix({ check, e, act, canWrite, canPlan }: { check: ReportCheck; e: Edit
       </Button>
     );
   if (check.id === 'waf-error' || check.id === 'waf-missing')
-    return !canWrite ? (
-      <p className={NOTE}>The WAF connection is fixed outside IM2.</p>
-    ) : (
-      <>
-        <p className={NOTE}>The WAF connection is fixed outside IM2. To send on time, skip this section.</p>
-        <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={() => act.skipWaf('waf')}>
-          <SkipForward {...ICON_SM} />
-          Skip WAF in this edition
-        </Button>
-      </>
-    );
+    return canWrite ? (
+      <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={() => act.skipWaf('waf')}>
+        <SkipForward {...ICON_SM} />
+        Skip WAF in this edition
+      </Button>
+    ) : null;
   if (check.id === 'no-recipient' && canPlan)
     return (
       <Button variant="outline" size="sm" className="self-start pointer-coarse:min-h-11" onClick={act.openPlan}>

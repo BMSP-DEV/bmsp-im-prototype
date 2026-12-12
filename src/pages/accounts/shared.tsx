@@ -72,9 +72,7 @@ export function CustomerPicker({ side, value, onChange, customers, idPrefix }: {
           ]}
         />
       )}
-      {value === null ? (
-        <p className={NOTE}>Sees every customer now, and any added later.</p>
-      ) : (
+      {value !== null && (
         <ul className="grid rounded-lg border">
           {customers.map((c) => (
             <li key={c.id} className="border-b last:border-b-0">

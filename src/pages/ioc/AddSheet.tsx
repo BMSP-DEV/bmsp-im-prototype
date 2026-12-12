@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fmtDateTime, plural } from '../../lib';
+import { fmtDateTime } from '../../lib';
 import { useStore } from '../../store';
 import { Field, Sheet } from '../../ui';
 import type { IocType } from '../../types';
@@ -8,7 +8,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import { detect, duplicateOf, hashKind, IOC_TYPES, normalize, problem, refang, TYPE_HINT, TYPE_LABEL } from './model';
+import { detect, duplicateOf, hashKind, IOC_TYPES, normalize, problem, refang, TYPE_LABEL } from './model';
 
 const AUTO = 'auto';
 
@@ -55,7 +55,6 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
       dirty={Boolean(raw.trim() || note.trim())}
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          <p className="mr-auto min-w-0 flex-[1_1_200px] text-[13px] leading-5 text-ink-2">Recorded as received now, by you, added by hand.</p>
           <Button variant="outline" className="pointer-coarse:min-h-11" onClick={onClose}>
             Cancel
           </Button>
@@ -96,9 +95,7 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
                     </>
                   ) : null}
                 </>
-              ) : (
-                'Paste a value. Defanged values like hxxp:// or example[.]com are fine.'
-              )
+              ) : undefined
             }
           >
             <Input
@@ -112,7 +109,7 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
               onChange={(e) => setRaw(e.target.value)}
             />
           </Field>
-          <Field label="Type" hint={type ? TYPE_HINT[type] : `Supported: ${IOC_TYPES.map((t) => TYPE_LABEL[t]).join(', ')}.`}>
+          <Field label="Type">
             <NativeSelect wrapperClassName="w-full" className="pointer-coarse:min-h-11" value={picked} onChange={(e) => setPicked(e.target.value as IocType | typeof AUTO)}>
               <option value={AUTO}>Detect from value{guessed ? ` (${TYPE_LABEL[guessed]})` : ''}</option>
               {IOC_TYPES.map((t) => (
@@ -122,7 +119,7 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Site" hint={site ? 'Matches and impact are tracked at this Site first.' : 'Kept for every Site, e.g. a value from a threat advisory.'}>
+          <Field label="Site">
             <NativeSelect wrapperClassName="w-full" className="pointer-coarse:min-h-11" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Every Site</option>
               {myCustomers.map((c) => (
@@ -132,7 +129,7 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Incident (optional)" hint={incidentProblem ? <span className="text-bad">{incidentProblem}</span> : linked ? <span className="text-ink-2">{linked.title}</span> : `${plural(incidents.length, 'incident')} to pick from. The incident's history records the add.`}>
+          <Field label="Incident (optional)" hint={incidentProblem ? <span className="text-bad">{incidentProblem}</span> : linked ? <span className="text-ink-2">{linked.title}</span> : undefined}>
             <Input
               list="ioc-add-incidents"
               className="font-mono pointer-coarse:min-h-11"

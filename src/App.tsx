@@ -118,7 +118,6 @@ function SignedOut() {
       <div className="grid max-w-sm justify-items-center gap-3 text-center">
         <Mark />
         <h1 className="mt-2 text-lg leading-7 font-medium">Signed out</h1>
-        <p className="text-sm leading-[22px] text-ink-2">In the real system, the sign-in page belongs to Keycloak, shared with the other SOC systems.</p>
         <Button
           variant="outline"
           className="mt-2 pointer-coarse:min-h-11"

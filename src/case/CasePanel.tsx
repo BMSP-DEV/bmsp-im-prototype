@@ -6,7 +6,6 @@ import {
   Copy,
   Download,
   FileLock2,
-  FileText,
   Hourglass,
   Loader2,
   MailQuestion,
@@ -89,7 +88,7 @@ const SUB = 'text-xs leading-[18px] text-muted-foreground';
 const TAB_STRIP =
   'overflow-x-auto overflow-y-hidden border-b-0 bg-[linear-gradient(var(--line),var(--line))] bg-[length:100%_1px] bg-bottom bg-no-repeat px-4 pb-px [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-[43px]';
 
-type Tab = 'overview' | 'data' | 'timeline' | 'chat' | 'people' | 'log';
+type Tab = 'overview' | 'data' | 'sla' | 'timeline' | 'chat' | 'people' | 'log';
 type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] } | { kind: 'device' };
 
 export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
@@ -142,9 +141,14 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const timelineCount = timelineOf(inc).length;
   const missingFields = inc.groups.flatMap((g) => g.items).filter((f) => f.value === null).length;
 
-  /* The detail frame holds what the case is; the activity frame beside it holds what is happening on it. */
+  /* The detail frame holds what the case is; the activity frame beside it holds what is happening
+     on it, the SLA clocks included, so the right column is one frame of tabs. */
   type TabDef = { id: Tab; label: ReactNode; count?: number };
-  const activityTabs: TabDef[] = [...(isSoc ? [{ id: 'timeline' as const, label: 'Timeline', count: timelineCount }] : []), { id: 'chat', label: 'Conversation', count: chatCount }];
+  const activityTabs: TabDef[] = [
+    { id: 'sla', label: 'SLA' },
+    ...(isSoc ? [{ id: 'timeline' as const, label: 'Timeline', count: timelineCount }] : []),
+    { id: 'chat', label: 'Conversation', count: chatCount },
+  ];
   const detailTabs: TabDef[] = [
     { id: 'overview', label: 'Indicators' },
     {
@@ -161,7 +165,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
     { id: 'log', label: 'Raw log' },
   ];
   const tab = detailTabs.some((t) => t.id === storedTab) ? storedTab : 'overview';
-  const sideTab = activityTabs.some((t) => t.id === storedSide) ? storedSide : activityTabs[0].id;
+  /* Timeline by default; a customer, who has no Timeline, lands on the conversation. */
+  const sideTab = activityTabs.some((t) => t.id === storedSide) ? storedSide : 'chat';
 
   /* Status changes are easy to mis-click, so each one can be taken back from the toast. */
   const notify = (message: string) => {
@@ -199,12 +204,6 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
       setPdfBusy(false);
       toast('PDF generated and encrypted');
     }, 700);
-  };
-
-  const applySop = () => {
-    const sop = SOPS[inc.kind];
-    updateIncident(inc.id, (x) => ({ ...x, sopApplied: true }), `Filled in analysis from ${sop.id}`);
-    notify(`Filled in analysis from ${sop.id}`);
   };
 
   const goTo = (target: Status) => {
@@ -266,6 +265,8 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         return <Indicators inc={inc} customer={customer} iocValues={iocValues} canAct={canIsolate} onIsolate={(value) => setSheet({ kind: 'isolate', preset: [value] })} />;
       case 'data':
         return <CaseData inc={inc} customer={customer} canAct={canEdit} syncing={syncing} onSync={sync} />;
+      case 'sla':
+        return <SlaPanel inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={canEdit} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />;
       case 'timeline':
         return <Timeline inc={inc} />;
       case 'chat':
@@ -408,9 +409,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
 
       {mode === 'page' && <h2 className="visually-hidden">Incident details</h2>}
       <div className="case-grid">
-        <SummaryCard inc={inc} customer={customer} now={now} canAct={canEdit} onApplySop={applySop} />
-        <SlaCard inc={inc} customer={customer} now={now} mailState={mail?.state} canAct={canEdit} onWait={() => goTo('waiting')} onResume={() => goTo('sent')} />
-
+        <SummaryCard inc={inc} customer={customer} now={now} />
 
         <Card variant="pane" role="region" aria-label="Incident details" className="case-tabs gap-0 py-0">
           <Tabs panelId={`case-tab-${inc.id}`} listClassName={TAB_STRIP} tabs={detailTabs} value={tab} onChange={setTab} />
@@ -485,7 +484,8 @@ function StatusFlow({ status, onPick, readOnly }: { status: Status; onPick: (s: 
 
 /* ---------- Summary: what happened, in one paragraph, before anything else ---------- */
 
-function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident; customer: Customer; now: number; canAct: boolean; onApplySop: () => void }) {
+/* "Fill from SOP" (the fallback when the AI does not answer) is left out until there is an AI/SOP source. */
+function SummaryCard({ inc, customer, now }: { inc: Incident; customer: Customer; now: number }) {
   const { role } = useStore();
   const sop = SOPS[inc.kind];
   const aiDown = inc.aiState === 'down' && !inc.sopApplied;
@@ -494,7 +494,7 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
   const stat = statOf(customer);
   /* What happened, then what to do about it. Thai has no full stop, so the two get a line each. */
   const finding = aiDown ? (role === 'soc' ? 'No analysis for this incident yet.' : 'The SOC is analyzing this incident.') : sop.analysis;
-  const advice = aiDown ? (canAct ? `You can use ${sop.id} ${sop.name} instead.` : '') : sop.recommendation;
+  const advice = aiDown ? '' : sop.recommendation;
   const source = aiDown ? 'AI did not respond' : inc.sopApplied ? `Filled from ${sop.id}` : `AI · summarized at ${fmtDetected(inc.detectedAt + 60000, now)}`;
 
   return (
@@ -517,17 +517,6 @@ function SummaryCard({ inc, customer, now, canAct, onApplySop }: { inc: Incident
             </p>
           )}
         </div>
-        {aiDown && canAct && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="summary-btn border-[var(--summary-accent)] bg-transparent text-[var(--summary-accent)] hover:bg-[var(--summary-chip)] hover:text-[var(--summary-accent)] dark:border-[var(--summary-accent)] dark:bg-transparent dark:hover:bg-[var(--summary-chip)]"
-            onClick={onApplySop}
-          >
-            <FileText {...ICON_SM} />
-            Fill from SOP
-          </Button>
-        )}
         <dl className="summary-stats">
           <div>
             <dd>{value('event_count')}</dd>
@@ -626,32 +615,15 @@ function Segment({ name, span, seg, targetMin, idleText, excluded = 0 }: { name:
 /* The send stamp says why nothing has gone yet, in the same words as the send log. */
 const STAMP_TONE: Partial<Record<SendState, string>> = { held: 'text-warn', failed: 'text-bad', unknown: 'text-warn' };
 
-function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { inc: Incident; customer: Customer; now: number; mailState?: SendState; canAct: boolean; onWait: () => void; onResume: () => void }) {
+/** The SLA clocks, as a tab beside Timeline and Conversation: the figures only, no frame of its own. */
+function SlaPanel({ inc, customer, now, mailState, canAct, onWait, onResume }: { inc: Incident; customer: Customer; now: number; mailState?: SendState; canAct: boolean; onWait: () => void; onResume: () => void }) {
   const t = customer.sla[inc.severity];
   const mttd = segmentOf(inc.detectedAt, inc.sentAt, t.mttd * 60000, now, inc.mttdPausedMs);
   const mttr = segmentOf(inc.sentAt, inc.closedAt, t.mttr * 60000, now, inc.pausedMs, inc.pausedAt);
   const stamp = (ts: number | null, empty: string) => (ts ? fmtTime(ts, true) : empty);
+  const waiting = inc.status === 'waiting';
   return (
-    <Card variant="pane" role="region" aria-label="SLA time" className="case-sla">
-      <CardHeader>
-        <CardTitle aria-level={3}>SLA time</CardTitle>
-        {canAct && (inc.status === 'sent' || inc.status === 'waiting') && (
-          <CardAction>
-            {inc.status === 'sent' ? (
-              <Button variant="outline" size="sm" onClick={onWait}>
-                <Pause {...ICON_SM} className="text-muted-foreground" />
-                Wait for customer
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={onResume}>
-                <Play {...ICON_SM} className="text-muted-foreground" />
-                Resume SLA
-              </Button>
-            )}
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent className="flex flex-1 flex-col">
+    <div className="sla-panel">
       <div className="segs">
         <Segment name="MTTD" span="Detect to email" seg={mttd} targetMin={t.mttd} excluded={inc.mttdPausedMs} />
         <Segment name="MTTR" span="Email to close" seg={mttr} targetMin={t.mttr} idleText="Starts when the email is sent" excluded={pausedTotal(inc, now)} />
@@ -670,8 +642,13 @@ function SlaCard({ inc, customer, now, mailState, canAct, onWait, onResume }: { 
           <dd className="mono">{stamp(inc.closedAt, 'Not closed')}</dd>
         </div>
       </dl>
-      </CardContent>
-    </Card>
+      {canAct && (inc.status === 'sent' || waiting) && (
+        <Button variant="outline" size="sm" className="self-start" onClick={waiting ? onResume : onWait}>
+          {waiting ? <Play {...ICON_SM} className="text-muted-foreground" /> : <Pause {...ICON_SM} className="text-muted-foreground" />}
+          {waiting ? 'Resume SLA' : 'Wait for customer'}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -959,14 +936,13 @@ function Timeline({ inc }: { inc: Incident }) {
 const drafts = new Map<string, string>();
 
 function Composer({ inc }: { inc: Incident }) {
-  const { role, me, updateIncident, customerOf } = useStore();
+  const { role, me, updateIncident } = useStore();
   const [text, setTextState] = useState(() => drafts.get(inc.id) ?? '');
   const setText = (value: string) => {
     setTextState(value);
     if (value) drafts.set(inc.id, value);
     else drafts.delete(inc.id);
   };
-  const customer = customerOf(inc.customerId);
   const [mode, setMode] = useState<'reply' | 'internal'>('reply');
   const [files, setFiles] = useState<Attachment[]>([]);
   const isSoc = role === 'soc';
@@ -1019,17 +995,6 @@ function Composer({ inc }: { inc: Incident }) {
               Internal note
             </ToggleGroupItem>
           </ToggleGroup>
-          {/* Who will read it, said right where it is typed; a long customer name is cut, not wrapped. */}
-          <span className="inline-flex min-w-0 flex-[1_1_auto] items-center justify-end gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-            {internal ? (
-              "The customer won't see this."
-            ) : (
-              <>
-                To
-                <span className="truncate">{customer.name}</span>
-              </>
-            )}
-          </span>
         </div>
       )}
       {files.length > 0 && (
@@ -1066,7 +1031,7 @@ function Composer({ inc }: { inc: Incident }) {
           id={`composer-${inc.id}`}
           className="max-h-[124px] min-h-9 overflow-y-auto px-1.5 py-2 leading-5"
           rows={1}
-          placeholder={internal ? 'Note only the SOC team can see' : isSoc ? `Message to ${customer.name}` : 'Message to the SOC team'}
+          placeholder={internal ? 'Note' : 'Message'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -1107,7 +1072,6 @@ function Composer({ inc }: { inc: Incident }) {
           e.target.value = '';
         }}
       />
-      <p className="composer-hint">Enter to send · Shift + Enter for a new line</p>
     </div>
   );
 }
@@ -1598,7 +1562,7 @@ function MailBanner({
           }
         >
           <TenantStrip customer={customer} />
-          <Field label="Confirmed by" hint="Optional. e.g. called the recipient, or they replied to the email.">
+          <Field label="Confirmed by">
             <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
           </Field>
         </Modal>
@@ -1697,7 +1661,7 @@ function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string
         predicted?.cause && <CauseAlert cause={predicted.cause} detail={predicted.detail} lead="Sending now will fail ·" tone="warn" smtpId={sender.id} customerId={customer.id} />
       )}
       {rejecting && (
-        <Field label="Reason for not sending" hint="Optional. Saved in the Outbox and the incident timeline.">
+        <Field label="Reason for not sending">
           <Input value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
         </Field>
       )}
@@ -1785,7 +1749,6 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
     <Modal
       dirty={summary.trim() !== initialSummary.trim()}
       title={`Close incident ${inc.id}`}
-      subtitle={drafted ? `Summary drafted by ${inc.sopApplied ? sop.id : 'AI'}. Edit it before closing.` : 'No analysis yet. Write the closing summary.'}
       icon={
         <IconTile tone="accent">
           <CheckCircle2 {...ICON} />
@@ -1833,7 +1796,7 @@ function ResolveModal({ inc, iocValues, canIoc, onClose, onResolved }: { inc: In
               )
             }
           />
-          <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="Post the summary to the customer in Conversation" detail="Uses the text from What happened" />
+          <Choice checked={tellCustomer} onToggle={() => setTellCustomer(!tellCustomer)} title="Post the summary to the customer in Conversation" />
           {canIoc && notInIoc.length > 0 && <Choice checked={pushIoc} onToggle={() => setPushIoc(!pushIoc)} title="Send indicators to IoC" detail={notInIoc.map((f) => f.label).join(', ')} />}
         </Choices>
       </Field>
@@ -1887,7 +1850,6 @@ function IsolateSheet({
       }
     >
       <TenantStrip customer={customer} />
-      <p className="text-ink-2">The selected values go to this customer's IoC list and are logged in the incident history.</p>
       <Choices>
         {candidates.map((f) => {
           const value = f.value as string;
@@ -1931,7 +1893,7 @@ function Choices({ children }: { children: ReactNode }) {
   );
 }
 
-function Choice({ checked, onToggle, title, detail, disabled = false }: { checked: boolean; onToggle: () => void; title: ReactNode; detail: ReactNode; disabled?: boolean }) {
+function Choice({ checked, onToggle, title, detail, disabled = false }: { checked: boolean; onToggle: () => void; title: ReactNode; detail?: ReactNode; disabled?: boolean }) {
   return (
     <Item asChild size="sm" className="cursor-pointer flex-nowrap gap-3 rounded-none border-0 px-3.5 py-2.5 hover:bg-surface-2 has-disabled:cursor-default has-disabled:hover:bg-transparent">
       <label>
@@ -1940,7 +1902,7 @@ function Choice({ checked, onToggle, title, detail, disabled = false }: { checke
           <ItemTitle className="w-full leading-5 font-normal">
             <span>{title}</span>
           </ItemTitle>
-          <ItemDescription className="line-clamp-none text-xs leading-[18px]">{detail}</ItemDescription>
+          {detail && <ItemDescription className="line-clamp-none text-xs leading-[18px]">{detail}</ItemDescription>}
         </ItemContent>
       </label>
     </Item>

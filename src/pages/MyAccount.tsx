@@ -8,7 +8,7 @@ import { useRoute } from '../lib';
 import { PageBar } from '../shell';
 import { useStore } from '../store';
 import type { AccessLevel, NoticeKind, ResourceId } from '../types';
-import { customerNames, Fact, NOTE, sentencesFor, TOUCH } from './accounts/shared';
+import { customerNames, Fact, sentencesFor, TOUCH } from './accounts/shared';
 import { SecuronixTokenSection } from './me/Token';
 
 /* What IM2 knows about you and what it sends you. Password, 2FA and devices belong to Keycloak's own account page. */
@@ -22,15 +22,15 @@ const SECTIONS = [
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
-/* When each kind is sent, and what a role must reach for it to arrive at all (the same rule the store sends by). */
-const KIND: Record<NoticeKind, { when: string; needs: [ResourceId, AccessLevel] | null }> = {
-  'customer-reply': { when: 'A customer replies on an incident assigned to you, or on an unassigned one', needs: ['cases', 'edit'] },
-  'sla-risk': { when: 'An incident assigned to you has under 25% of its SLA left, or breaches it', needs: ['cases', 'edit'] },
-  'mail-held': { when: 'An email to a customer is waiting for review before sending', needs: ['deliveries', 'edit'] },
-  'mail-failed': { when: 'An email to a customer fails to send', needs: ['deliveries', 'edit'] },
-  'report-late': { when: 'A report edition is past its due date', needs: ['reports', 'edit'] },
-  'account-locked': { when: 'Keycloak locks someone’s account after repeated wrong passwords', needs: ['accounts', 'edit'] },
-  'soc-reply': { when: 'The SOC team replies on one of your organization’s incidents', needs: null },
+/* What a role must reach for each kind to arrive at all (the same rule the store sends by). */
+const NEEDS: Record<NoticeKind, [ResourceId, AccessLevel] | null> = {
+  'customer-reply': ['cases', 'edit'],
+  'sla-risk': ['cases', 'edit'],
+  'mail-held': ['deliveries', 'edit'],
+  'mail-failed': ['deliveries', 'edit'],
+  'report-late': ['reports', 'edit'],
+  'account-locked': ['accounts', 'edit'],
+  'soc-reply': null,
 };
 
 export function MyAccountPage() {
@@ -89,13 +89,12 @@ export function MyAccountPage() {
   );
 }
 
-function Block({ id, title, lead, children }: { id: SectionId; title: string; lead?: ReactNode; children: ReactNode }) {
+function Block({ id, title, children }: { id: SectionId; title: string; children: ReactNode }) {
   return (
     <section id={`me-${id}`} className="scroll-mt-0 border-b px-6 py-5 max-md:px-4" aria-labelledby={`me-${id}-title`}>
       <h2 id={`me-${id}-title`} className="text-base leading-6 font-medium">
         {title}
       </h2>
-      {lead && <p className="mt-0.5 text-[13px] leading-5 text-ink-2">{lead}</p>}
       <div className="mt-3">{children}</div>
     </section>
   );
@@ -105,7 +104,7 @@ function Profile() {
   const { account, myRole, customers } = useStore();
   const reach = myRole ? RESOURCES.filter((d) => myRole.grants[d.id] !== 'none') : [];
   return (
-    <Block id="profile" title="Profile" lead="Your name, role and customer access are changed by the SOC team’s Users &amp; roles admins.">
+    <Block id="profile" title="Profile">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 max-sm:grid-cols-1">
         <Fact label="Name">{account.name}</Fact>
         <Fact label="Name on incidents and logs">{account.short}</Fact>
@@ -135,22 +134,14 @@ function Profile() {
 }
 
 function Notices() {
-  const { account, role, can, noticePrefs, saveNoticePrefs, toast } = useStore();
-  const kinds = NOTICE_KINDS[role].filter((k) => !KIND[k].needs || can(...(KIND[k].needs as [ResourceId, AccessLevel])));
+  const { role, can, noticePrefs, saveNoticePrefs, toast } = useStore();
+  const kinds = NOTICE_KINDS[role].filter((k) => !NEEDS[k] || can(...(NEEDS[k] as [ResourceId, AccessLevel])));
   const set = (kind: NoticeKind, channel: 'bell' | 'email', on: boolean) => {
     const undo = saveNoticePrefs({ ...noticePrefs, [kind]: { ...noticePrefs[kind], [channel]: on } });
     toast(`${NOTICE_KIND_LABEL[kind]}: ${channel === 'bell' ? 'bell' : 'email'} ${on ? 'on' : 'off'}`, undo);
   };
   return (
-    <Block
-      id="notices"
-      title="Notifications"
-      lead={
-        <>
-          You only get notifications about customers you can see, never about what you did yourself. Email goes to <span className="font-mono">{account.email}</span>.
-        </>
-      }
-    >
+    <Block id="notices" title="Notifications">
       {kinds.length === 0 ? (
         <p className="rounded-lg border px-3 py-2.5 text-[13px] leading-5 text-ink-2">Your role is view only, so nothing needs your action and no notifications are sent to you.</p>
       ) : (
@@ -167,7 +158,6 @@ function Notices() {
               <tr key={k} data-kind={k}>
                 <th scope="row" className="border-b py-2.5 pr-3 text-left font-normal">
                   <span className="block font-medium">{NOTICE_KIND_LABEL[k]}</span>
-                  <span className="block text-xs leading-[18px] text-muted-foreground">{KIND[k].when}</span>
                 </th>
                 {(['bell', 'email'] as const).map((ch) => (
                   <td key={ch} className="border-b py-2.5 text-center align-middle">
@@ -188,14 +178,13 @@ function Notices() {
 /* IM2 has no password form of its own: the same Keycloak sign-in serves every system of the SOC. */
 function SignIn() {
   return (
-    <Block id="sign-in" title="Password and devices" lead="Manage your password, 2FA and signed-in devices on the account page of Keycloak, which you use to sign in to IM2.">
+    <Block id="sign-in" title="Password and devices">
       <Button asChild variant="outline" className={TOUCH}>
         <a href={KEYCLOAK_ACCOUNT_URL} target="_blank" rel="noreferrer">
           Open Keycloak account page
           <ExternalLink />
         </a>
       </Button>
-      <p className={cn(NOTE, 'mt-2')}>Lost the phone you use for 2FA? Ask a Users &amp; roles admin to reset your 2FA, then set it up again at your next sign-in.</p>
     </Block>
   );
 }

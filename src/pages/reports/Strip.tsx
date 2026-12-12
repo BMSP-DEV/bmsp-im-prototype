@@ -60,7 +60,6 @@ export function Strip({
           </b>
           <span className="text-ink-2">{waiting.length === 1 ? 'edition' : 'editions'}</span>
         </p>
-          <p className={cn(NOTE, 'whitespace-nowrap')}>Overdue first, then by due time</p>
         </div>
         {stacked && handover}
       </div>
@@ -76,7 +75,6 @@ export function Strip({
             <Pill tone="green" className="font-normal text-ink-2">
               All due editions sent
             </Pill>
-            <span className={NOTE}>The next edition is built when the current period ends.</span>
           </li>
         )}
       </ul>

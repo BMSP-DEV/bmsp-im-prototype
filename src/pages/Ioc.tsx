@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AddSheet } from './ioc/AddSheet';
-import { IocDetail, TZ_NOTE } from './ioc/Detail';
+import { IocDetail } from './ioc/Detail';
 import { ImportSheet } from './ioc/ImportSheet';
 import { LookupView } from './ioc/Lookup';
 import { CHANNEL_LABEL, channelOf, IOC_TYPES, TYPE_LABEL } from './ioc/model';
@@ -153,7 +153,6 @@ export function IocPage() {
                   Clear
                 </Button>
               )}
-              <span className="ml-auto text-xs text-muted-foreground max-md:hidden">{TZ_NOTE}</span>
             </div>
             <Card variant="pane" role="region" aria-label="IoC list" className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
               <Table containerClassName="min-h-0 flex-1 overflow-auto max-md:hidden">
@@ -253,7 +252,6 @@ export function IocPage() {
                   </li>
                 ))}
                 {rows.length === 0 && <EmptyState title={filtered ? 'No IoCs match these filters' : 'No IoCs yet'} />}
-                <li className="px-4 py-3 text-xs text-muted-foreground">{TZ_NOTE}</li>
               </ul>
               {mine.length < iocs.length && (
                 <p className="flex-none border-t px-4 py-2 text-xs text-muted-foreground">{plural(iocs.length - mine.length, 'IoC')} kept for Sites outside your customer access are not shown.</p>

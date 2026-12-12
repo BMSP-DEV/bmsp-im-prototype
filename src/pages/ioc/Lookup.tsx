@@ -9,8 +9,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Skeleton } from '@/components/ui/skeleton';
-import { LINK, NOTE } from '../parts';
-import { Hidden, MatchList, Received, TZ_NOTE, useSeen } from './Detail';
+import { LINK } from '../parts';
+import { Hidden, MatchList, Received, useSeen } from './Detail';
 import { detect, fetchOsint, FLAKY_VALUE, hashKind, isInternal, normalize, OSINT, TYPE_LABEL, type OsintResult, type OsintSource, type Verdict } from './model';
 
 const EXAMPLES: { value: string; label: string }[] = [
@@ -57,16 +57,13 @@ export function LookupView({ query }: { query: string }) {
           </Button>
         </form>
         {!query && (
-          <div className="flex flex-col gap-2">
-            <p className="text-[13px] leading-5 text-ink-2">Look up any value, in the IoC list or not. Try one:</p>
-            <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((x) => (
-                <Button key={x.value} variant="outline" size="sm" className="h-auto py-1.5 pointer-coarse:min-h-11" onClick={() => go(x.value)}>
-                  <span className="font-mono">{x.value}</span>
-                  <span className="text-xs text-muted-foreground">{x.label}</span>
-                </Button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-2">
+            {EXAMPLES.map((x) => (
+              <Button key={x.value} variant="outline" size="sm" className="h-auto py-1.5 pointer-coarse:min-h-11" onClick={() => go(x.value)}>
+                <span className="font-mono">{x.value}</span>
+                <span className="text-xs text-muted-foreground">{x.label}</span>
+              </Button>
+            ))}
           </div>
         )}
         {query && <Result key={query} raw={query} />}
@@ -103,20 +100,16 @@ function Result({ raw }: { raw: string }) {
         <Internal value={value} />
         <External type={type} value={value} />
       </div>
-      <p className={NOTE}>{TZ_NOTE}</p>
     </>
   );
 }
 
-function Panel({ icon, title, sub, children }: { icon: ReactNode; title: string; sub: ReactNode; children: ReactNode }) {
+function Panel({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4">
-      <header className="flex items-start gap-2.5">
-        <span className="mt-0.5 text-muted-foreground">{icon}</span>
-        <div className="min-w-0">
-          <h3 className="text-base leading-6 font-medium">{title}</h3>
-          <p className="text-xs leading-[18px] text-muted-foreground">{sub}</p>
-        </div>
+      <header className="flex items-center gap-2.5">
+        <span className="text-muted-foreground">{icon}</span>
+        <h3 className="min-w-0 text-base leading-6 font-medium">{title}</h3>
       </header>
       {children}
     </section>
@@ -129,7 +122,7 @@ function Internal({ value }: { value: string }) {
   const records = seen.records.filter((r) => !r.customerId || seesCustomer(r.customerId));
   const nothing = !seen.records.length && !seen.matches.length && !seen.related.length && !seen.hiddenMatches;
   return (
-    <Panel icon={<Lock {...ICON_SM} />} title="In IM2" sub="IoC list, Violations, incident fields and SIEM log search. Only Sites in your customer access.">
+    <Panel icon={<Lock {...ICON_SM} />} title="In IM2">
       {nothing ? (
         <p className="rounded-lg bg-surface-2 p-3 text-[13px] leading-5 text-ink-2">Nothing in IM2 has this value: no IoC, no Violation, no incident field.</p>
       ) : (
@@ -216,7 +209,7 @@ function External({ type, value }: { type: IocType; value: string }) {
   const found = done.filter((r) => r.state === 'found').length;
 
   return (
-    <Panel icon={<Globe {...ICON_SM} />} title="Threat intelligence" sub="External sources the SOC is allowed to query. Their opinion, not an event at a Site.">
+    <Panel icon={<Globe {...ICON_SM} />} title="Threat intelligence">
       {internal ? (
         <Alert variant="info">
           <Lock />
@@ -226,9 +219,6 @@ function External({ type, value }: { type: IocType; value: string }) {
         </Alert>
       ) : (
         <>
-          <p className="text-xs leading-[18px] text-ink-2">
-            Sends only this value to {sources.map((s) => s.id).join(', ')}. Site names, incidents and logs are never sent.
-          </p>
           <ul className="flex flex-col gap-2">
             {sources.map((s) => {
               const slot = slots[s.id];

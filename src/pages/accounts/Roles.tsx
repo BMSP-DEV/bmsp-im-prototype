@@ -9,7 +9,7 @@ import { fmtDate, plural } from '../../lib';
 import { useStore } from '../../store';
 import { ICON_SM, Pill, Segmented } from '../../ui';
 import type { AccessLevel, AccountRole, ResourceId, RoleSide } from '../../types';
-import { NOTE, Refusal, Section, sentencesFor } from './shared';
+import { Refusal, Section, sentencesFor } from './shared';
 
 /* Roles as levels per area, never loose tick boxes: No access < View < Edit < Manage, each level including the ones
    below it. Every choice is shown in the words of the area, because "Edit" on its own told nobody anything. */
@@ -262,7 +262,6 @@ function RoleDetail({
             value={form.side}
             onChange={(v) => setSide(v as RoleSide)}
           />
-          <span className={NOTE}>{form.side === 'customer' ? 'Customer staff see only incidents and SLA for their own organization.' : 'The SOC team sees every menu at the levels given.'}</span>
           {problems.length > 0 && (
             <span className="ml-auto text-[13px] leading-5 text-bad" role="alert">
               {problems[0]}
@@ -284,9 +283,6 @@ function RoleDetail({
             </Refusal>
           </div>
         )}
-        <p className={cn(NOTE, 'border-b px-4 py-1.5')}>
-          Every menu below is limited to the account’s customer access, except those marked Not limited by customer · The role sets what someone can do, customer access sets for whom
-        </p>
         {GROUPS.map((group) => {
           const defs = RESOURCES.filter((d) => d.group === group);
           const any = defs.some((d) => shown.grants[d.id] !== 'none' || editing);
@@ -338,11 +334,6 @@ function RoleDetail({
                         ) : (
                           <span className="text-muted-foreground">Cannot see this menu</span>
                         )}
-                        {editing && def.levels.length < 4 && !only && (
-                          <span className={cn(NOTE, 'mt-0.5 block')}>
-                            This menu only goes up to {LEVEL_LABEL[def.levels[def.levels.length - 1]]}
-                          </span>
-                        )}
                       </span>
                     </li>
                   );
@@ -351,21 +342,6 @@ function RoleDetail({
             </Section>
           );
         })}
-        {!editing && canManageAccounts(role) && (
-          <Section title="This role is an account admin">
-            <p className="text-[13px] leading-5 text-ink-2">
-              “Admin” is not a name the system checks. It is any role that gives <span className="font-medium text-foreground">Users &amp; roles</span> at{' '}
-              {LEVEL_LABEL.manage}. The system always keeps at least 1 active account admin.
-            </p>
-          </Section>
-        )}
-        {!editing && role.builtIn && (
-          <Section title="This role is read-only">
-            <p className="text-[13px] leading-5 text-ink-2">
-              Built-in roles can be read and duplicated but not edited, so you can always compare with what the original grants · Select Duplicate, then edit the copy
-            </p>
-          </Section>
-        )}
       </div>
     </div>
   );

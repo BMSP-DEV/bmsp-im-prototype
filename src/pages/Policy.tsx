@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CirclePause, GitFork, Globe, Info, ListPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { CirclePause, GitFork, Globe, ListPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
 import { aggregateWindow, DEFAULT_SITE, DEFAULT_STATE_TEXT, defaultReach, effectiveRule, NO_RULE_HINT, NO_RULE_LABEL, POLICY_ACTION_HINT, POLICY_ACTION_LABEL, POLICY_EMAIL_LABEL, policyKey, reviewsMail, ruleFor, useOf, type DefaultState } from '../policies';
@@ -267,23 +267,14 @@ export function PolicyPage() {
           </div>
         </div>
 
-        {/* The allowlist, said plainly: what a name with no rule does, and how many such names are arriving now. */}
-        <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2 text-[13px] leading-5 text-ink-2">
-          <p className="flex min-w-0 flex-[1_1_420px] items-start gap-2">
-            <Info {...ICON_SM} className="mt-[3px] flex-none text-muted-foreground" aria-hidden="true" />
-            <span>
-              The system opens incidents only for names with an active rule: the Site’s own rule first, otherwise the default policy if the Site has defaults on. Names with neither, or a rule that is off, open nothing and wait for triage in{' '}
-              <Button variant="link" size="inline" asChild>
-                <a href="#/violations">Violations</a>
-              </Button>
-            </span>
-          </p>
-          {view !== 'unset' && unsetAll > 0 && (
+        {/* How many names the SIEM raised that no rule answers yet. */}
+        {view !== 'unset' && unsetAll > 0 && (
+          <div className="flex flex-none items-center border-b px-4 py-2 text-[13px] leading-5">
             <Button variant="link" size="inline" className="flex-none pointer-coarse:min-h-11" onClick={() => changeView('unset')}>
               <span className="font-mono">{unsetAll}</span> {unsetAll === 1 ? 'name' : 'names'} from the SIEM not set yet
             </Button>
-          )}
-        </div>
+          </div>
+        )}
 
         <div id="pol-panel" role="tabpanel" aria-labelledby={`pol-view-${view}`} className="md:min-h-0 md:flex-1 md:overflow-auto md:[scrollbar-gutter:stable]">
           <Table containerClassName="contents" className="md:min-w-[920px]">
@@ -304,20 +295,17 @@ export function PolicyPage() {
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         <Globe {...ICON_SM} className="flex-none text-muted-foreground" aria-hidden="true" />
                         <h2 className="text-[13px] leading-5 font-semibold">Default policies</h2>
-                        <span className="text-xs leading-5 text-muted-foreground">For every Site with defaults on. A Site’s own rule for the same name wins.</span>
                         <span className="text-xs leading-5 text-muted-foreground">
                           <span className="font-mono">{defaultRows.length}</span> {defaultRows.length === 1 ? 'rule' : 'rules'}
                         </span>
-                        <span className="ml-auto flex items-center gap-3">
-                          {canDefaults ? (
+                        {canDefaults && (
+                          <span className="ml-auto flex items-center gap-3">
                             <Button variant="ghost" size="xs" className="text-ink-2 pointer-coarse:min-h-11" onClick={() => setSheet({ mode: 'add', customerId: DEFAULT_SITE })}>
                               <Plus />
                               Add default
                             </Button>
-                          ) : (
-                            <span className="text-xs leading-5 text-muted-foreground">Admin and Shift lead edit defaults</span>
-                          )}
-                        </span>
+                          </span>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

@@ -127,7 +127,6 @@ export function OverviewPage() {
             ))}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setLayout(DEFAULT_LAYOUT)}>Reset to default</DropdownMenuItem>
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Other users don't see this view</DropdownMenuLabel>
           </DropdownMenuContent>
         </DropdownMenu>
       </PageBar>
@@ -139,10 +138,10 @@ export function OverviewPage() {
             <Kpi label="Open" note={SEVERITY_ORDER.map((s) => `${SEVERITY_LABEL[s]} ${open.filter((i) => i.severity === s).length}`).join('  ')}>
               <CountUp value={open.length} />
             </Kpi>
-            <Kpi label="SLA breached now" note="Handle these first" tone={breached ? 'text-bad' : undefined}>
+            <Kpi label="SLA breached now" tone={breached ? 'text-bad' : undefined}>
               <CountUp value={breached} />
             </Kpi>
-            <Kpi label="Near SLA breach" note="Under 25% of time left" tone={near ? 'text-warn' : undefined}>
+            <Kpi label="Near SLA breach" tone={near ? 'text-warn' : undefined}>
               <CountUp value={near} />
             </Kpi>
             <Kpi label="Avg MTTD" unit="min" note={<Diff now={mttd} before={average(before.map((p) => p.mttd))} days={days} />}>
@@ -303,8 +302,8 @@ function TrendTable({ points }: { points: DayPoint[] }) {
   );
 }
 
-/* One figure, its name above and what it means below. Sits in a <dl>, so the card holds a dt/dd pair. */
-function Kpi({ label, unit, note, tone, children }: { label: string; unit?: string; note: ReactNode; tone?: string; children: ReactNode }) {
+/* One figure, its name above and, when it has one, a breakdown or trend below. Sits in a <dl>, so the card holds a dt/dd pair. */
+function Kpi({ label, unit, note, tone, children }: { label: string; unit?: string; note?: ReactNode; tone?: string; children: ReactNode }) {
   return (
     /* One cell of the KPI strip: the strip draws the lines between cells, so a cell has no frame. */
     <div className="kpi flex min-w-0 flex-col bg-card px-4 py-3.5">
@@ -313,7 +312,7 @@ function Kpi({ label, unit, note, tone, children }: { label: string; unit?: stri
         {children}
         {unit && <small className="text-sm text-ink-2"> {unit}</small>}
       </dd>
-      <span className="text-xs leading-[18px] text-muted-foreground">{note}</span>
+      {note && <span className="text-xs leading-[18px] text-muted-foreground">{note}</span>}
     </div>
   );
 }

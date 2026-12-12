@@ -7,7 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { ACCOUNT_STATE_LABEL, accessLabel, accessProblem, accountState, AUTH_EVENT_LABEL, authEventTone, canManageAccounts, DORMANT_DAYS, isDormant, KEYCLOAK_ACCOUNT_URL, placeOf, ROLE_SIDE_LABEL, type AccountState } from '../../accounts';
+import { ACCOUNT_STATE_LABEL, accessLabel, accessProblem, accountState, AUTH_EVENT_LABEL, authEventTone, canManageAccounts, DORMANT_DAYS, isDormant, placeOf, ROLE_SIDE_LABEL, type AccountState } from '../../accounts';
 import { fmtAge, fmtDateTime, fmtTime, hasOpenLayer, isTyping, lettersOff, plural, replaceRoute, useMemory, useNow } from '../../lib';
 import { useStore, type Done } from '../../store';
 import { EmptyState, Field, Keycap, Modal, MultiMenu, ON, Sheet } from '../../ui';
@@ -210,7 +210,6 @@ export function PeopleTab({ pick, canEdit, onShowLog, onShowRole, invite, setInv
             <Keycap>J</Keycap>
             <Keycap>K</Keycap> Move
           </span>
-          <span className="ml-auto">People who leave are suspended, not deleted, so their names on old incidents and logs still read.</span>
         </footer>
       </section>
 
@@ -258,7 +257,7 @@ type Ask = { kind: 'session'; s: AccountSession } | { kind: 'sessions' } | { kin
 
 function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, onShowRole }: { a: Account; state: AccountState; role: AccountRole | undefined; dormant: boolean; canEdit: boolean; onBack: () => void; onShowLog: () => void; onShowRole: () => void }) {
   const store = useStore();
-  const { account: me, sessions, sessionId, authEvents, customers, toast, signInPolicy } = store;
+  const { account: me, sessions, sessionId, authEvents, customers, toast } = store;
   const now = useNow(1000);
   const [refused, setRefused] = useState<string | null>(null);
   const [suspending, setSuspending] = useState(false);
@@ -333,7 +332,6 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
       return (
         <Banner tone="quiet" icon={<Ban />} title={`Suspended by ${a.suspended?.by ?? 'an admin'} on ${a.suspended ? fmtDateTime(a.suspended.at) : ''}`}>
           {a.suspended?.note && <p className="text-foreground">{a.suspended.note}</p>}
-          <p>Cannot sign in. Their name on old incidents and logs stays.</p>
           {canEdit && (
             <BannerActions>
               <Button variant={main} className={TOUCH} onClick={() => run(store.restoreAccount(a.id))}>
@@ -362,9 +360,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
     }
     if (dormant && a.lastSignIn) {
       return (
-        <Banner tone="quiet" icon={<Clock />} title={`Not signed in for ${fmtAge(now - a.lastSignIn.at)}`}>
-          <p>An account unused for over {DORMANT_DAYS} days should be suspended, or kept on purpose.</p>
-        </Banner>
+        <Banner tone="quiet" icon={<Clock />} title={`Not signed in for ${fmtAge(now - a.lastSignIn.at)}`} />
       );
     }
     return null;
@@ -509,17 +505,7 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
                   </Button>
                 </div>
               )}
-              <p className={NOTE}>Nobody can set a password for someone else. If {a.short} forgets theirs, use “Forgot password” on the Keycloak sign-in page.</p>
             </div>
-          )}
-          {self && (
-            <p className={cn(NOTE, 'mt-3')}>
-              This is your account. Manage your own password, 2FA and devices on the{' '}
-              <a className={LINK} href={KEYCLOAK_ACCOUNT_URL} target="_blank" rel="noreferrer">
-                Keycloak account page
-              </a>
-              . You cannot suspend yourself or reset your own 2FA here.
-            </p>
           )}
         </Section>
 
@@ -598,7 +584,6 @@ function PersonInspector({ a, state, role, dormant, canEdit, onBack, onShowLog, 
           <p className="text-sm leading-[22px] text-ink-2">
             {a.short} must sign in again with password and 2FA code. Unsaved typing on that device is lost. This cannot be undone. To keep them out, suspend the account instead.
           </p>
-          <p className={NOTE}>Everyone is signed out after {signInPolicy.idleMinutes} min idle anyway.</p>
         </Modal>
       )}
     </div>
@@ -675,7 +660,7 @@ function AccessForm({ a, onDirty, onSave }: { a: Account; onDirty: (dirty: boole
         if (dirty && !problem) onSave({ ...(roleId !== a.roleId ? { roleId } : {}), ...(JSON.stringify(list) !== JSON.stringify(a.customers) ? { customers: list } : {}) });
       }}
     >
-      <Field label="Role" hint={role?.description}>
+      <Field label="Role">
         <NativeSelect value={roleId} wrapperClassName="w-full" className={TOUCH} onChange={(e) => pickRole(e.target.value)}>
           <RoleOptions roles={roles} allowManagers={can('accounts', 'manage')} current={a.roleId} />
         </NativeSelect>
@@ -685,14 +670,16 @@ function AccessForm({ a, onDirty, onSave }: { a: Account; onDirty: (dirty: boole
       </Field>
       {dirty && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className={cn('min-w-0 flex-[1_1_160px] text-xs leading-[18px]', problem ? 'text-bad' : 'text-muted-foreground')} role={problem ? 'alert' : undefined}>
-            {problem ?? `Takes effect on ${a.short}’s next click, no sign-out needed.`}
-          </p>
+          {problem && (
+            <p className="min-w-0 flex-[1_1_160px] text-xs leading-[18px] text-bad" role="alert">
+              {problem}
+            </p>
+          )}
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className={TOUCH}
+            className={cn(!problem && 'ml-auto', TOUCH)}
             onClick={() => {
               setRoleId(a.roleId);
               setList(a.customers);
@@ -758,7 +745,6 @@ function ResetTwoFactor({ a, sessions, onClose, onConfirm }: { a: Account; sessi
           How did you confirm this is {a.short}?
         </label>
         <Textarea id={id} autoFocus rows={2} placeholder="e.g. Called back the number on file" value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={problem ? true : undefined} />
-        <p className={NOTE}>A request by email or chat alone is not enough, since anyone with access to their email could ask. This note goes into the sign-in log.</p>
         {problem && (
           <p className="text-xs leading-[18px] text-bad" role="alert">
             {problem}
@@ -772,7 +758,7 @@ function ResetTwoFactor({ a, sessions, onClose, onConfirm }: { a: Account; sessi
 /* ---------- Invite ---------- */
 
 function InviteSheet({ onClose, onInvited }: { onClose: () => void; onInvited: (id: string) => void }) {
-  const { roles, customers, inviteAccount, toast, signInPolicy, can } = useStore();
+  const { roles, customers, inviteAccount, toast, can } = useStore();
   const id = useId();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -819,24 +805,21 @@ function InviteSheet({ onClose, onInvited }: { onClose: () => void; onInvited: (
         </>
       }
     >
-      <p className="pt-3 text-[13px] leading-5 text-ink-2">
-        Keycloak sends a link to this email, valid for {signInPolicy.inviteHours} h. The recipient sets their own password and 2FA. You never set or send anyone a password.
-      </p>
       <Field label="Full name">
         <Input value={name} autoFocus autoComplete="off" className={TOUCH} onChange={(e) => setName(e.target.value)} />
       </Field>
-      <Field label="Email" hint="Used to sign in and to receive the invite link.">
+      <Field label="Email">
         <Input type="email" inputMode="email" autoComplete="off" autoCapitalize="off" spellCheck={false} className={cn('font-mono', TOUCH)} value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <Field label="Job title" hint="Optional, e.g. SOC L1">
+      <Field label="Job title">
         <Input value={title} autoComplete="off" className={TOUCH} onChange={(e) => setTitle(e.target.value)} />
       </Field>
-      <Field label="Role" hint={role?.description}>
+      <Field label="Role">
         <NativeSelect value={roleId} wrapperClassName="w-full" className={TOUCH} onChange={(e) => pickRole(e.target.value)}>
           <RoleOptions roles={roles} allowManagers={can('accounts', 'manage')} />
         </NativeSelect>
       </Field>
-      <Field label="Customer access" hint={role?.side === 'customer' ? 'Customer staff see only the customers selected.' : undefined}>
+      <Field label="Customer access">
         <CustomerPicker side={role?.side ?? 'soc'} value={list} onChange={setList} customers={customers} idPrefix={id} />
       </Field>
     </Sheet>

@@ -146,7 +146,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
               ? invalid
                 ? `Fix ${plural(invalid, 'row')} first. Nothing has been saved.`
                 : toSave
-                  ? 'Saves the whole set at once. If any row fails, nothing is saved.'
+                  ? null
                   : 'No rows to save.'
               : (inputProblem ?? `${plural(input.length, 'name')} · ${actionText(values.action, values.severity, customer!)} · ${mailText(values, customer!)}`)}
           </p>
@@ -210,7 +210,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
                   className="max-h-[320px]"
                 />
                 <p className={cn('text-xs leading-[18px]', input.length > LIMIT ? 'text-bad' : 'text-muted-foreground')}>
-                  <span className="font-mono">{fmtCount(input.length)}</span> {input.length === 1 ? 'name' : 'names'} · up to <span className="font-mono">{fmtCount(LIMIT)}</span> at a time, blank lines not counted
+                  <span className="font-mono">{fmtCount(input.length)}</span> {input.length === 1 ? 'name' : 'names'}
                 </p>
               </>
             ) : !customer ? (
@@ -259,7 +259,7 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
 
           <div className="flex flex-col gap-5 border-t pt-5">
             <h3 className="text-base leading-6 font-medium">Settings for every name in this set</h3>
-            <RuleFields value={values} onChange={setValues} customer={customer} names={input.length} sample={customer ? { customerId: customer.id, names: input.slice(0, 50) } : undefined} />
+            <RuleFields value={values} onChange={setValues} customer={customer} sample={customer ? { customerId: customer.id, names: input.slice(0, 50) } : undefined} />
             <Field label="If a name already has a rule">
               <Segmented
                 label="If a name already has a rule"
@@ -367,9 +367,6 @@ export function BulkSheet({ customerId: initialCustomer, names: initialNames, on
             </Table>
             {!shownRows.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{rows.length ? 'No rows in this group' : 'No rows left. Go back and add names.'}</p>}
           </div>
-          <p className="text-xs leading-[18px] text-muted-foreground">
-            Edit names right in the table; each is checked again at once · A rule for a name not seen yet starts working when the SIEM first sends that name.
-          </p>
         </div>
       )}
     </Sheet>

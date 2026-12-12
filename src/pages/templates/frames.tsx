@@ -95,7 +95,7 @@ export function PlacementEditor({ draft, frame, onChange, error }: { draft: Temp
                     <KindBadge kind="fixed" />
                     {slot.name}
                   </span>
-                  <span className={cn(NOTE, 'line-clamp-2')}>{slot.text || 'Empty'} · set in the frame</span>
+                  <span className={cn(NOTE, 'line-clamp-2')}>{slot.text || 'Empty'}</span>
                 </div>
               );
             const keys = placedIn(draft, slot);
@@ -158,14 +158,13 @@ export function PlacementEditor({ draft, frame, onChange, error }: { draft: Temp
                     ))}
                   </ol>
                 ) : (
-                  <p className={NOTE}>No fields yet. The report leaves this slot out.</p>
+                  <p className={NOTE}>No fields yet</p>
                 )}
               </div>
             );
           })}
         </section>
       ))}
-      <p className={NOTE}>A name you type replaces the field's name in this template only. Leave it empty to use the dictionary's name.</p>
     </div>
   );
 }
@@ -295,11 +294,6 @@ export function FramesView() {
   );
 
   const preview = <ReportPages asKeys report={previewTpl} inc={inc} customer={customer} frame={frame} outline />;
-  const previewNote = (
-    <p className={NOTE}>
-      Dashed lines mark slots a template fills; a report leaves out slots with nothing in them. Fields show as their key in the incident, such as <span className="font-mono">{'{{incident_id}}'}</span>.
-    </p>
-  );
 
   return (
     <div className="page">
@@ -403,7 +397,7 @@ export function FramesView() {
                       <Input value={edit.draft.note} placeholder="Optional" onChange={(e) => set({ note: e.target.value })} />
                     </Field>
                   </div>
-                  <Field label={`Sections · ${edit.draft.sections.length}`} hint={emptyError ? <span className="text-bad">{emptyError}</span> : 'Top to bottom, as they appear in the report.'}>
+                  <Field label={`Sections · ${edit.draft.sections.length}`} hint={emptyError ? <span className="text-bad">{emptyError}</span> : undefined}>
                     <div className="flex flex-col gap-3">
                       {edit.draft.sections.map((section, si) => (
                         <section key={section.id} className="flex flex-col gap-2 rounded-lg border p-3" aria-label={`Section ${si + 1}`}>
@@ -449,7 +443,6 @@ export function FramesView() {
                                   <span className={NOTE}>Case data: {PLACEHOLDERS.map((p) => `{{${p.key}}}`).join(' ')}</span>
                                 </>
                               )}
-                              {slot.kind !== 'fixed' && slot.kind !== 'text' && <span className={NOTE}>{KIND_HINT[slot.kind]}. Templates pick the fields.</span>}
                             </div>
                           ))}
                           <div className="ml-7 flex flex-wrap items-center gap-1.5" role="group" aria-label={`Add a slot to ${section.title || `section ${si + 1}`}`}>
@@ -483,16 +476,12 @@ export function FramesView() {
                 <div className="tw-edit-preview" aria-live="polite">
                   {samplePicker}
                   {preview}
-                  {previewNote}
                 </div>
               </div>
             ) : (
               <>
                 {samplePicker && <div className="tw-context border-b px-4 pb-3.5">{samplePicker}</div>}
-                <div className={cn('tw-body', !samplePicker && 'border-t pt-4!')}>
-                  {preview}
-                  {previewNote}
-                </div>
+                <div className={cn('tw-body', !samplePicker && 'border-t pt-4!')}>{preview}</div>
               </>
             )}
           </Card>

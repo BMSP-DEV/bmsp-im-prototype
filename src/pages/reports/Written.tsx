@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 export type Kind = 'advice' | 'intel';
 
 type Item = Record<string, string>;
-const FIELDS: Record<Kind, { key: string; label: string; lines: number; hint?: string }[]> = {
+const FIELDS: Record<Kind, { key: string; label: string; lines: number }[]> = {
   advice: [
     { key: 'title', label: 'Topic', lines: 1 },
     { key: 'detail', label: 'What was seen', lines: 2 },
@@ -64,14 +64,11 @@ export function Written({
     <section className={cn('mt-4 border-t pt-4', 'border-[color:var(--line-2)]')} aria-label="Write this section">
       <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h3 className="text-[12.5px] leading-5 font-semibold text-[color:var(--text)]">Write this section</h3>
-        <p className="min-w-0 flex-1 text-[11px] leading-4 text-[color:var(--text-3)]">
-          Only what you write here goes to the customer. Nothing is filled in for you.
-        </p>
         {previous && previous.length > 0 && (
           <Button
             variant="outline"
             size="sm"
-            className="border-[color:var(--line-2)] bg-transparent text-[color:var(--text)] hover:bg-[var(--surface-2)] hover:text-[color:var(--text)] pointer-coarse:min-h-11"
+            className="ml-auto border-[color:var(--line-2)] bg-transparent text-[color:var(--text)] hover:bg-[var(--surface-2)] hover:text-[color:var(--text)] pointer-coarse:min-h-11"
             onClick={() => put(previous.map((x) => ({ ...x }) as unknown as Item))}
           >
             Start from last edition

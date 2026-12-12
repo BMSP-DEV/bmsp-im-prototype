@@ -74,7 +74,7 @@ export function GroupDetail({ g, now, onBind, onDismiss, onBack }: { g: Unmapped
           </dl>
         </section>
 
-        <Section title="Hosts Securonix sees in this group" aside={`${plural(g.hosts.length, 'host')}${onBind ? " · binding adds them as the customer's sources" : ''}`}>
+        <Section title="Hosts Securonix sees in this group" aside={plural(g.hosts.length, 'host')}>
           <ul className="flex flex-col gap-1">
             {g.hosts.map((h) => (
               <li key={h} className="font-mono text-[13px] leading-5">
@@ -144,7 +144,6 @@ function DismissButton({ primary, onDismiss }: { primary: boolean; onDismiss: (n
             Why it belongs to no customer
           </label>
           <Textarea id="src-dismiss" autoFocus rows={3} value={note} placeholder="e.g. SOC team test syslog" onChange={(e) => setNote(e.target.value)} />
-          <p className={NOTE}>No binding needed. It leaves Needs attention. Undo from the toast below.</p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={close}>
               Cancel

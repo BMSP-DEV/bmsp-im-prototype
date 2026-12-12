@@ -289,10 +289,6 @@ export function SourcesPage() {
         )}
       </PageBar>
 
-      <p className="flex-none border-b px-4 py-1.5 text-[13px] leading-5 text-ink-2">
-        Log sources are customer devices that send logs to Securonix. A device that stops sending leaves no alert to read, and nobody notices.
-      </p>
-
       <div className={cn('work', phoneDetail && 'has-case')}>
         <Card variant="pane" role="region" aria-label="Log source list" className="queue min-h-0 gap-0 overflow-hidden border-r py-0 max-md:border-r-0 max-md:in-[.has-case]:hidden">
           <h2 className="visually-hidden">{TABS.find((t) => t.id === tab)?.label}</h2>
@@ -629,7 +625,7 @@ function ThresholdForm({ current, sources, groups, onCancel, onSave }: { current
       <p className={cn('text-xs leading-[18px]', problem ? 'text-bad' : 'text-muted-foreground')} aria-live="polite">
         {problem ??
           (h === current
-            ? `No logs for longer than this counts as offline · ${plural(own, 'source')} with their own threshold will not change`
+            ? `${plural(own, 'source')} with their own threshold will not change`
             : `Offline ${silentAt(current)} → ${silentAt(h)} sources · Needs attention ${sourcesToHandle(sources, groups, current, now)} → ${sourcesToHandle(sources, groups, h, now)}`)}
       </p>
       <div className="flex justify-end gap-2">

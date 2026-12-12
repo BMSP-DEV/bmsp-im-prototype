@@ -47,9 +47,9 @@ export function Heatmap({ rows, from, live, now, selId, onPick }: { rows: HeatRo
 
   const readout = !at
     ? live
-      ? 'Point at a cell to read one hour · click a row for details and actions'
+      ? ''
       : /* The word on the right is live health, so on an old day say so rather than let it read as that day's. */
-        'Securonix day starts 07:00 · point at a cell to read one hour · the word on the right is the current status, not that day\'s'
+        'The word on the right is the current status, not that day\'s'
     : `${at.s.host} · ${hourText(at, cursor!.c, from, now)}`;
 
   /* The detail panel takes room from the map, so the row it belongs to is scrolled back into sight. */

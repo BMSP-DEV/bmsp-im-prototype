@@ -101,7 +101,6 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
           key={form}
           id={formId}
           label={form === 'notice' ? `What you told ${customer.name}, and how` : 'Reason for not monitoring'}
-          hint={form === 'notice' ? 'Still a blind spot and still shown as offline, but not counted in Needs attention. Clears itself when logs return.' : 'Stays in the list but is not counted or alerted on. History is kept. Monitor again any time.'}
           placeholder={form === 'notice' ? 'e.g. Called คุณสมชาย in customer IT, checking the cable' : 'e.g. Retired, or down for repair until Friday'}
           submit={form === 'notice' ? 'Mark as told' : 'Stop monitoring'}
           onCancel={() => setForm(null)}
@@ -128,7 +127,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
   );
 
   const checks = (
-    <Section title="Log checks" aside="Missing, reminder and logs-back alerts for this device">
+    <Section title="Log checks">
       <DeviceChecks s={s} now={now} onSimulate={act.simulate} />
     </Section>
   );
@@ -270,7 +269,7 @@ export function SourceDetail({ s, st, now, act, compact, onBack, onClose }: { s:
 
       <div className="@container min-h-0 flex-1 overflow-auto [scrollbar-gutter:var(--sb-gutter)]">
         <section className="flex flex-col gap-3 border-b p-4">{state}</section>
-        <Section title="Last 24 h" aside="Same row as on the customer's map">
+        <Section title="Last 24 h">
           <SourceHours s={s} now={now} />
         </Section>
         {checks}
@@ -361,7 +360,7 @@ function Banner({ s, st, now, seen, th, customer, canAct }: { s: LogSource; st: 
 }
 
 /* Both decisions here need words: who was told what, or why it is not watched. They are the only trace. */
-function NoteForm({ id, label, hint, placeholder, submit, onCancel, onSubmit }: { id: string; label: string; hint: string; placeholder: string; submit: string; onCancel: () => void; onSubmit: (note: string) => void }) {
+function NoteForm({ id, label, placeholder, submit, onCancel, onSubmit }: { id: string; label: string; placeholder: string; submit: string; onCancel: () => void; onSubmit: (note: string) => void }) {
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
   const empty = !note.trim();
@@ -387,16 +386,18 @@ function NoteForm({ id, label, hint, placeholder, submit, onCancel, onSubmit }: 
         value={note}
         placeholder={placeholder}
         aria-invalid={tried && empty}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={tried && empty ? `${id}-hint` : undefined}
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !note) onCancel();
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send();
         }}
       />
-      <p id={`${id}-hint`} className={cn(NOTE, tried && empty && 'text-bad')}>
-        {tried && empty ? 'Enter a note before saving.' : hint}
-      </p>
+      {tried && empty && (
+        <p id={`${id}-hint`} className={cn(NOTE, 'text-bad')}>
+          Enter a note before saving.
+        </p>
+      )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" className="pointer-coarse:min-h-11">
           {submit}

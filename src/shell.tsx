@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { Activity, AtSign, Building2, ChevronsUpDown, Eye, FileText, Gauge, Inbox, LayoutTemplate, LogOut, Moon, Search, Send, ShieldAlert, Siren, Sun, Table2, UserRound, Users, Zap } from 'lucide-react';
+import { Switch as SwitchPrimitive } from 'radix-ui';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import {
@@ -270,7 +271,7 @@ function NavMain({ page }: { page: string }) {
 }
 
 function NavUser() {
-  const { account, myRole, accounts, roles, switchAccount, signOut, theme, setTheme, shortcuts, setShortcuts } = useStore();
+  const { account, myRole, accounts, roles, switchAccount, signOut, shortcuts, setShortcuts } = useStore();
   const { isMobile } = useSidebar();
   const now = useNow(30000);
   /* Prototype only: anyone who could sign in right now. */
@@ -327,10 +328,6 @@ function NavUser() {
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-              {theme === 'dark' ? <Sun /> : <Moon />}
-              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            </DropdownMenuItem>
             <DropdownMenuCheckboxItem checked={shortcuts} onCheckedChange={setShortcuts} onSelect={(e) => e.preventDefault()}>
               Shortcuts J K A S /
             </DropdownMenuCheckboxItem>
@@ -366,6 +363,28 @@ export function AppSidebar({ page }: { page: string }) {
   );
 }
 
+
+/* Light or dark, at the bar's right end on every page, before the clock: a switch whose thumb carries the
+   sun or the moon, the other one faint in the track. On is dark. */
+function ThemeSwitch() {
+  const { theme, setTheme } = useStore();
+  const dark = theme === 'dark';
+  return (
+    <SwitchPrimitive.Root
+      checked={dark}
+      onCheckedChange={(on) => setTheme(on ? 'dark' : 'light')}
+      aria-label="Dark mode"
+      title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      className="relative inline-flex h-6 w-11 flex-none items-center rounded-full border border-line-2 bg-surface-2 p-0.5 transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
+      <Sun aria-hidden="true" className="absolute left-1.5 size-3 text-muted-foreground" />
+      <Moon aria-hidden="true" className="absolute right-1.5 size-3 text-muted-foreground" />
+      <SwitchPrimitive.Thumb className="relative z-10 grid size-[18px] place-items-center rounded-full bg-foreground text-background shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0">
+        {dark ? <Moon aria-hidden="true" className="size-3" /> : <Sun aria-hidden="true" className="size-3" />}
+      </SwitchPrimitive.Thumb>
+    </SwitchPrimitive.Root>
+  );
+}
 
 function LiveClock() {
   const now = useNow(1000);
@@ -427,7 +446,9 @@ export function PageBar({ title, crumbs, meta, children }: { title: ReactNode; c
       {meta}
       <ReadOnlyNote />
       {children && <div className="page-bar-tools">{children}</div>}
-      <span className="page-bar-bell">
+      {/* The bell slot, right before the clock: the light/dark switch, then the bell. */}
+      <span className="page-bar-bell gap-2">
+        <ThemeSwitch />
         <Bell />
       </span>
       <LiveClock />

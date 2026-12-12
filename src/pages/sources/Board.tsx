@@ -111,7 +111,7 @@ export function Board({
         <Kpi label="Average EPS" value={fmtEps(sum.avgEps)} note={unfinished ? `Up to ${fmtTime(now)}, not comparable yet` : epsCompare(sum.avgEps, base)} />
         <Kpi label="Peak EPS" value={fmtEps(sum.peakEps)} note={`At ${hourLabel(sum.peakAt)}`} />
         <Kpi label="Events" value={shortNum(sum.events)} note={num(sum.events)} />
-        <Kpi label="Size" value={fmtGb(sum.gb)} unit="GB" note="Estimated from size per event" />
+        <Kpi label="Size" value={fmtGb(sum.gb)} unit="GB" />
         <Kpi
           label="Sources sending"
           value={`${sent}/${held.length}`}
@@ -127,7 +127,7 @@ export function Board({
             <span className="ml-2 font-normal text-ink-2">{dayLabel(dayStart, now)}</span>
           </h3>
           <span className="min-w-0 flex-[1_1_240px] truncate text-xs leading-[18px] text-muted-foreground">
-            Securonix day runs 07:00 to 06:59 · dashed line is the 30-day average, <span className="font-mono">{fmtEps(base)}</span> EPS · click a bar to pick a day
+            30-day average <span className="font-mono">{fmtEps(base)}</span> EPS
           </span>
           {day !== null && dayStart !== lastFullDay(now) && (
             <Button variant="link" size="inline" className="ml-auto text-xs pointer-coarse:min-h-11" onClick={() => setDay(null)}>
@@ -142,12 +142,10 @@ export function Board({
         <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-[13px] leading-5 font-medium">Hourly source map</h3>
           <span className="mr-auto min-w-0 flex-1 truncate text-xs leading-[18px] text-muted-foreground max-xl:hidden">
-            {win === 'day' && !query ? (
+            {win === 'day' && !query && (
               <>
                 All rows total <span className="font-mono">{shortNum(map.reduce((a, b) => a + b.total, 0))}</span> events, the chosen day's total
               </>
-            ) : (
-              'One row per source, shaded against its busiest hour · hatched means never received'
             )}
           </span>
           <Segmented
@@ -180,7 +178,7 @@ export function Board({
   );
 }
 
-function Kpi({ label, value, unit, note, wide }: { label: string; value: string; unit?: string; note: ReactNode; wide?: boolean }) {
+function Kpi({ label, value, unit, note, wide }: { label: string; value: string; unit?: string; note?: ReactNode; wide?: boolean }) {
   return (
     <div className={cn('flex min-w-0 flex-col bg-card px-3 py-1.5', wide && 'col-span-2 @[860px]:col-span-1')}>
       <dt className="text-xs leading-[18px] text-ink-2">{label}</dt>

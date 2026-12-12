@@ -678,7 +678,7 @@ function ColumnMenu({ columns, setColumns }: { columns: string[]; setColumns: (c
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Shown columns · saved per user</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Shown columns</DropdownMenuLabel>
         {toggleable.map((c) => (
           <DropdownMenuCheckboxItem
             key={c.key}
@@ -702,7 +702,6 @@ function DeepFilter({ conditions, onApply }: { conditions: Condition[]; onApply:
   const set = (i: number, patch: Partial<Condition>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <section className="z-[11] flex flex-none flex-col gap-2 border-b bg-surface-2 px-4 py-3" aria-label="Advanced filters">
-      <p className="text-xs leading-[18px] text-muted-foreground">Search any field stored in the database. All conditions must match.</p>
       {rows.map((row, i) => (
         <div className="grid grid-cols-[200px_136px_minmax(0,360px)_32px] items-center gap-2 max-md:grid-cols-[minmax(0,1fr)_32px] max-md:[&>:nth-child(-n+2)]:col-span-full" key={i}>
           <NativeSelect wrapperClassName="w-full" aria-label="Field" value={row.field} onChange={(e) => set(i, { field: e.target.value })}>

@@ -156,7 +156,7 @@ export function DeviceSheet({ inc, customer, onClose }: { inc: Incident; custome
 
               {mode === 'isolate' && conn && (
                 <>
-                  <Field label={`Device · matched by ${MATCH_LABEL[conn.matchField].toLowerCase()}`} hint="Taken from the incident. Change it only if the incident has the wrong device.">
+                  <Field label={`Device · matched by ${MATCH_LABEL[conn.matchField].toLowerCase()}`}>
                     <Input
                       className="font-mono"
                       value={query}
@@ -226,7 +226,6 @@ export function DeviceSheet({ inc, customer, onClose }: { inc: Incident; custome
                       <AlertDescription>{block.reason}</AlertDescription>
                     </Alert>
                   )}
-                  <p className={NOTE}>The Block target is set per connection in Customers › Connections.</p>
                 </>
               )}
             </>

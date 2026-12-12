@@ -143,7 +143,6 @@ function Departments({ customer }: { customer: Customer }) {
     <Card variant="pane" role="region" aria-label="Departments and recipients" className="set-units gap-0 border-b py-0">
       <TableCardHeader
         title="Departments and recipients"
-        note="Departments that get every incident are preselected when sending, and you can add or remove them per incident. Each department sits on the To, CC or BCC line of the email."
         action={
           canEdit && (
             <Button variant="outline" size="sm" onClick={() => setEditing('new')}>
@@ -353,14 +352,14 @@ function GroupEditor({ customer, dept, onClose, onSave, onDelete }: { customer: 
             ]}
           />
         </Field>
-        <Field label="Line" hint="To is the main recipient, and every email needs someone on it. BCC recipients do not see each other.">
+        <Field label="Line">
           <Segmented label="Email line" value={line} onChange={setLine} options={LINES.map((id) => ({ id, label: LINE_LABEL[id] }))} />
         </Field>
         <Field
           label="Recipient emails"
           hint={
+            (parsed.valid.length > 0 || parsed.dupes > 0 || parsed.invalid.length > 0) && (
             <span className="flex flex-col gap-0.5">
-              <span>One address per line, or separated by commas, semicolons or spaces.</span>
               {(parsed.valid.length > 0 || parsed.dupes > 0) && (
                 <span className="text-ink-2">
                   {plural(parsed.valid.length, 'recipient')}{parsed.dupes > 0 && ` · removed ${plural(parsed.dupes, 'duplicate')}`}
@@ -372,6 +371,7 @@ function GroupEditor({ customer, dept, onClose, onSave, onDelete }: { customer: 
                 </span>
               )}
             </span>
+            )
           }
         >
           <Textarea className="font-mono" rows={6} value={emails} onChange={(e) => setEmails(e.target.value)} aria-invalid={parsed.invalid.length > 0 || undefined} />
@@ -458,7 +458,7 @@ function SlaTable({ customer }: { customer: Customer }) {
 
   return (
     <Card variant="pane" role="region" aria-label="SLA" className="set-sla gap-0 py-0">
-      <TableCardHeader title="SLA" note="MTTD runs from detection to the email going out. MTTR runs from the email to closing the incident, not counting time waiting for the customer." />
+      <TableCardHeader title="SLA" />
       <Table>
         <TableHeader>
           <TableRow>
@@ -552,7 +552,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
       <CardContent className="flex flex-col gap-3">
         {/* Who the mail comes from, and whether a person checks it first: the two things that decide if it leaves at all. */}
         <div className="flex flex-col gap-2">
-          <SettingRow title="Mail sender" note="All email to this customer, system-prepared or sent manually from an incident, goes through this sender.">
+          <SettingRow title="Mail sender">
             {canEdit ? (
               <NativeSelect wrapperClassName="w-[220px] max-md:w-[168px]" aria-label="Mail sender" value={customer.smtpId ?? 'default'} onChange={(e) => setSender(e.target.value)}>
                 <option value="default">{fallback.name} · Default</option>
@@ -600,14 +600,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <SettingRow
-            title="Review before sending"
-            note={
-              customer.reviewBeforeSend
-                ? 'Emails prepared by Auto Incident Policy wait for an analyst to review them. MTTD keeps running while they wait.'
-                : 'Emails prepared by Auto Incident Policy go out immediately with no review, so MTTD stops as early as possible.'
-            }
-          >
+          <SettingRow title="Review before sending">
             <Toggle checked={customer.reviewBeforeSend} label="Review before sending" onChange={setReview} disabled={!canEdit} />
           </SettingRow>
           {held > 0 && (
@@ -623,7 +616,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <SettingRow title="Encrypt PDF" note={customer.encryption.enabled ? 'Incidents go out as PDFs encrypted with the rule below.' : "This customer's PDFs are sent unencrypted."}>
+          <SettingRow title="Encrypt PDF">
             <Toggle checked={customer.encryption.enabled} label="Encrypt PDF" onChange={(enabled) => (enabled ? setEncryption(true) : setConfirmOff(true))} disabled={!canEdit} />
           </SettingRow>
           {customer.encryption.enabled && (
@@ -658,18 +651,7 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <SettingRow
-            title="Templates this customer gets"
-            note={
-              <>
-                The email template is picked by rule. Each policy in{' '}
-                <Button variant="link" size="inline" asChild>
-                  <a href="#/policy">Auto Incident Policy</a>
-                </Button>{' '}
-                picks the report template for the incidents it opens.
-              </>
-            }
-          >
+          <SettingRow title="Templates this customer gets">
             <Button variant="outline" size="sm" asChild>
               <a href="#/templates">{can('templates', 'edit') ? 'Manage templates' : 'View templates'}</a>
             </Button>

@@ -74,7 +74,7 @@ export function BindSheet({ g, onClose, onSaved }: { g: UnmappedGroup; onClose: 
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <p className={cn('mr-auto min-w-0 flex-[1_1_220px] text-[13px] leading-5', tried && bad ? 'text-bad' : 'text-ink-2')} aria-live="polite">
-            {tried && bad ? 'Some fields need fixing. Nothing has been saved.' : `Adds ${plural(rows.length, 'source')} at once · new alerts from this group will match the customer on their own`}
+            {tried && bad ? 'Some fields need fixing. Nothing has been saved.' : `Adds ${plural(rows.length, 'source')}`}
           </p>
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -89,7 +89,7 @@ export function BindSheet({ g, onClose, onSaved }: { g: UnmappedGroup; onClose: 
         <p className="text-[13px] leading-5 text-ink-2">
           Securonix sends <span className="font-mono text-foreground">{g.resourceGroup}</span> from tenant <span className="font-mono">{g.tenant}</span> · <span className="font-mono">{num(g.events24h)}</span> {g.events24h === 1 ? 'event' : 'events'} in 24 h
         </p>
-        <Field label="Customer" hint={tried && !customerId ? <span className={ERR}>Select a customer</span> : g.customerId ? "Filled in from the tenant's customer" : 'Shared tenant. Choose the customer.'}>
+        <Field label="Customer" hint={tried && !customerId ? <span className={ERR}>Select a customer</span> : undefined}>
           <NativeSelect wrapperClassName="w-full" value={customerId} aria-invalid={tried && !customerId} onChange={(ev) => setCustomerId(ev.target.value)}>
             <option value="" disabled>
               Select customer
@@ -142,7 +142,6 @@ export function BindSheet({ g, onClose, onSaved }: { g: UnmappedGroup; onClose: 
           ))}
           {!rows.length && <p className="text-[13px] text-bad">At least 1 host is needed. If it is not a customer's, close this and choose Not a customer group.</p>}
         </div>
-        <p className="text-xs leading-[18px] text-muted-foreground">Offline after uses the default; change it per source later · if control-room devices send in batches, set their own threshold after binding</p>
       </FieldGroup>
     </Sheet>
   );

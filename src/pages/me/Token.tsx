@@ -5,20 +5,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { fmtDate, plural, useNow } from '../../lib';
-import { daysLeft, securonixUser, TOKEN_STATE_LABEL, TOKEN_STATE_TONE, tokenState } from '../../securonix';
+import { daysLeft, TOKEN_STATE_LABEL, TOKEN_STATE_TONE, tokenState } from '../../securonix';
 import { useStore, type Done } from '../../store';
 import { ICON_SM, Pill, type Tone } from '../../ui';
-import { ago, Fact, fmtWhen, NOTE } from '../accounts/shared';
+import { ago, Fact, fmtWhen } from '../accounts/shared';
 
 /* Securonix token on My account, overview first: one line says whether closing on Securonix works for you, and the one
    thing to do about it; the facts and the other actions follow. Acts on the signed-in person only. */
 export function SecuronixTokenSection() {
-  const { myToken, account, saveMyToken, removeMyToken, testMyToken, toast } = useStore();
+  const { myToken, saveMyToken, removeMyToken, testMyToken, toast } = useStore();
   const now = useNow(30_000);
   const state = tokenState(myToken, now);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const user = securonixUser(account.email);
 
   const test = () => {
     const done = testMyToken();
@@ -51,9 +50,6 @@ export function SecuronixTokenSection() {
       <h2 id="me-securonix-title" className="text-base leading-6 font-medium">
         Token Securonix
       </h2>
-      <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
-        IM2 uses this token to close incidents on Securonix in your name (<span className="font-mono">{user}</span>), not a shared account. A saved token is never shown again; you can only replace it.
-      </p>
 
       <div className="mt-3 grid gap-3">
         {state === 'expired' && myToken ? (
@@ -61,9 +57,7 @@ export function SecuronixTokenSection() {
             You cannot close incidents on Securonix until you add a new token. Closing in IM2 works as usual.
           </Banner>
         ) : state === 'expiring' && myToken ? (
-          <Banner tone="amber" title={`Token expires in ${plural(daysLeft(myToken.expiresAt, now), 'day')} (${fmtDate(myToken.expiresAt)})`} action={replaceButton}>
-            Create a new token in Securonix and add it here before this one expires, so closing on Securonix never stops.
-          </Banner>
+          <Banner tone="amber" title={`Token expires in ${plural(daysLeft(myToken.expiresAt, now), 'day')} (${fmtDate(myToken.expiresAt)})`} action={replaceButton} />
         ) : state === 'none' ? (
           <Banner tone="gray" title="No token yet" action={replaceButton}>
             Until then you cannot close incidents on Securonix. Closing in IM2 works as usual.
@@ -79,9 +73,7 @@ export function SecuronixTokenSection() {
                   Test now
                 </Button>
               }
-            >
-              Test to confirm Securonix accepts this token.
-            </Banner>
+            />
           )
         )}
 
@@ -158,7 +150,6 @@ export function SecuronixTokenSection() {
             </div>
           )
         )}
-        <p className={NOTE}>The token is yours alone. Admins cannot see it or set it for you, and customers never see this section.</p>
       </div>
     </section>
   );
@@ -242,7 +233,7 @@ function TokenForm({ onSubmit, onCancel }: { onSubmit: (value: string, expiresAt
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
-        <p className="text-xs leading-[18px] text-muted-foreground">Create one in Securonix › your profile › API Token and paste it here. Once saved, IM2 never shows it again.</p>
+        <p className="text-xs leading-[18px] text-muted-foreground">Once saved, IM2 never shows it again.</p>
       </div>
       <div className="grid gap-1.5">
         <label htmlFor={`${ID}-day`} className="text-[13px] leading-5 font-medium text-ink-2">

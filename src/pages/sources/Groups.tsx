@@ -219,7 +219,7 @@ export function WatchBoard({ w, now, act, onBack }: { w: Watch; now: number; act
           <HealthBanner h={h} q={q} now={now} />
         </section>
 
-        <Section title={w.kind === 'group' ? 'Devices in this group' : 'Device'} aside={`Device ID binds on ${DEVICE_ID_FIELDS}`}>
+        <Section title={w.kind === 'group' ? 'Devices in this group' : 'Device'}>
           <ul className="flex flex-col overflow-hidden rounded-lg border">
             {h.rows.map((r) => (
               <li key={r.s.id} className="border-b last:border-b-0">
@@ -228,7 +228,6 @@ export function WatchBoard({ w, now, act, onBack }: { w: Watch; now: number; act
               </li>
             ))}
           </ul>
-          <p className={cn(NOTE, 'mt-2')}>Default until the customer confirms which device ID their data source uses. Tap a device for its alerts and the prototype's simulate controls.</p>
         </Section>
 
         <Section title="Check" aside={q ? (q.on ? undefined : 'Paused') : undefined}>

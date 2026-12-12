@@ -8,7 +8,7 @@ import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/native-select';
-import { CSV_COLUMNS, detect, downloadText, duplicateOf, normalize, parseCsv, parseTxt, parseType, problem, SAMPLE_CSV, SAMPLE_TXT, TYPE_LABEL, type FileRow } from './model';
+import { detect, downloadText, duplicateOf, normalize, parseCsv, parseTxt, parseType, problem, SAMPLE_CSV, SAMPLE_TXT, TYPE_LABEL, type FileRow } from './model';
 
 const LIMIT = 5000;
 const MAX_BYTES = 2 * 1048576;
@@ -112,13 +112,13 @@ export function ImportSheet({ onClose, onImported }: { onClose: () => void; onIm
       dirty={Boolean(file)}
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          <p className={cn('mr-auto min-w-0 flex-[1_1_240px] text-[13px] leading-5', 'text-ink-2')} aria-live="polite">
-            {file
-              ? toAdd
+          {file && (
+            <p className="mr-auto min-w-0 flex-[1_1_240px] text-[13px] leading-5 text-ink-2" aria-live="polite">
+              {toAdd
                 ? `Imports ${plural(toAdd, 'new IoC')}${count('skip') + count('invalid') ? `. Skips ${count('skip') + count('invalid')}: invalid, repeated or already in IoC.` : '.'}`
-                : 'Nothing new to import.'
-              : 'Choose a file to check it. Nothing is saved until you import.'}
-          </p>
+                : 'Nothing new to import.'}
+            </p>
+          )}
           {file && (
             <Button
               variant="outline"
@@ -151,7 +151,7 @@ export function ImportSheet({ onClose, onImported }: { onClose: () => void; onIm
       />
       {!file ? (
         <FieldGroup className="gap-5 pt-4">
-          <Field label="Site for rows without one" hint="A CSV row's own site column wins. Every Site keeps the value for all customers.">
+          <Field label="Site for rows without one">
             <NativeSelect wrapperClassName="w-full" className="pointer-coarse:min-h-11" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Every Site</option>
               {myCustomers.map((c) => (
@@ -194,7 +194,6 @@ export function ImportSheet({ onClose, onImported }: { onClose: () => void; onIm
           <div className="grid gap-3 rounded-lg bg-surface-2 p-3.5 text-[13px] leading-5 sm:grid-cols-2">
             <div className="min-w-0">
               <p className="font-medium">.txt</p>
-              <p className="text-ink-2">One value per line. The type is detected. Lines starting with # are skipped; text after “ #” becomes the note.</p>
               <Button variant="outline" size="sm" className="mt-2 pointer-coarse:min-h-11" onClick={() => downloadText('im2-ioc-sample.txt', SAMPLE_TXT, 'text/plain')}>
                 <Download />
                 Download sample (.txt)
@@ -202,16 +201,12 @@ export function ImportSheet({ onClose, onImported }: { onClose: () => void; onIm
             </div>
             <div className="min-w-0">
               <p className="font-medium">.csv</p>
-              <p className="text-ink-2">
-                Header row <span className="font-mono">{CSV_COLUMNS.join(',')}</span>. Only value is required. Site is a customer code; a blank type is detected.
-              </p>
               <Button variant="outline" size="sm" className="mt-2 pointer-coarse:min-h-11" onClick={() => downloadText('im2-ioc-sample.csv', SAMPLE_CSV, 'text/csv')}>
                 <Download />
                 Download sample (.csv)
               </Button>
             </div>
           </div>
-          <p className="text-xs leading-[18px] text-muted-foreground">Each IoC records when IM2 received it, who imported it, and the file name. Values already in IoC are skipped, not added twice.</p>
         </FieldGroup>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 pt-4 max-md:flex-none">
