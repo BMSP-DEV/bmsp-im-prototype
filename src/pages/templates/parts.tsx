@@ -78,27 +78,36 @@ export function ChipRadio<T extends string>({
 
 /* ---------- Pictures the user picks: read in the browser, kept as a data URL ---------- */
 
-const LOGO_MAX = 512 * 1024;
+const LOGO_MAX = { bytes: 512 * 1024, text: '512 KB' };
+const LOGO_TYPES = { 'image/png': 'PNG', 'image/jpeg': 'JPG', 'image/svg+xml': 'SVG', 'image/webp': 'WebP', 'image/gif': 'GIF' };
+
+/* Checks a picked picture against the accepted MIME types (mapped to their names) and a size limit, then reads it
+   as a data URL: the data, or a sentence saying why not. */
+export function readImage(file: File, types: Record<string, string>, max: { bytes: number; text: string }): Promise<{ data: string } | { problem: string }> {
+  const names = Object.values(types);
+  if (!(file.type in types)) return Promise.resolve({ problem: `${file.name} is not a ${names.slice(0, -1).join(', ')}${names.length > 1 ? ' or ' : ''}${names[names.length - 1]} image.` });
+  if (file.size > max.bytes) return Promise.resolve({ problem: `${file.name} is over ${max.text}. Use a smaller image.` });
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ data: String(reader.result) });
+    reader.onerror = () => resolve({ problem: `Couldn't read ${file.name}. Try another file.` });
+    reader.readAsDataURL(file);
+  });
+}
 
 function LogoUpload({ name, onPick, onClear, disabled }: { name: string | undefined; onPick: (data: string, name: string) => void; onClear: () => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const read = (file: File | undefined) => {
+  const read = async (file: File | undefined) => {
     if (!file) return;
-    if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(file.type)) return setError(`${file.name} is not a PNG, JPG, SVG, WebP or GIF image.`);
-    if (file.size > LOGO_MAX) return setError(`${file.name} is ${Math.ceil(file.size / 1024)} KB. Use an image up to 512 KB.`);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setError(null);
-      onPick(String(reader.result), file.name);
-    };
-    reader.onerror = () => setError(`Couldn't read ${file.name}. Try another file.`);
-    reader.readAsDataURL(file);
+    const result = await readImage(file, LOGO_TYPES, LOGO_MAX);
+    setError('problem' in result ? result.problem : null);
+    if ('data' in result) onPick(result.data, file.name);
   };
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        <input ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => (read(e.target.files?.[0]), (e.target.value = ''))} />
+        <input ref={input} type="file" accept={Object.keys(LOGO_TYPES).join(',')} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => (void read(e.target.files?.[0]), (e.target.value = ''))} />
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
           <ImageUp {...ICON_SM} />
           {name ? 'Replace image' : 'Upload image'}

@@ -19,7 +19,8 @@ const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
 /* A day between `from` and `to` days after T0 (negative is before), at a working hour. */
 const day = (from: number, to: number) => T0 + Math.round(from + rand() * (to - from)) * DAY + Math.floor(rand() * 9) * 3_600_000;
 
-/* What a report shows, as a frame and the fields in each of its slots (slot ids from REPORT_FRAMES in mock.ts). */
+/* What a report shows, as a frame, the fields in each of its slots and the text in its paragraph slots (slot ids from
+   REPORT_FRAMES in mock.ts). A table slot takes one table field. */
 const SHAPES = {
   base: {
     frameId: 'frm-standard',
@@ -27,8 +28,8 @@ const SHAPES = {
       'std-facts': ['incident_id', 'severity', 'rule_name', 'category', 'risk_score', 'log_source'],
       'std-network': ['src_ip'],
       'std-host': ['hostname', 'username'],
-      'std-analysis': ['sop_analysis', 'sop_recommendation'],
     },
+    texts: { 'std-analysis': '{{sop_analysis}}\n\n{{sop_recommendation}}' },
   },
   identity: {
     frameId: 'frm-standard',
@@ -36,8 +37,8 @@ const SHAPES = {
       'std-facts': ['incident_id', 'severity', 'rule_name', 'risk_score', 'event_count'],
       'std-network': ['src_ip', 'geo'],
       'std-host': ['username', 'user_dept'],
-      'std-analysis': ['sop_recommendation'],
     },
+    texts: { 'std-analysis': '{{sop_recommendation}}' },
   },
   full: {
     frameId: 'frm-standard',
@@ -45,9 +46,9 @@ const SHAPES = {
       'std-facts': ['violation_id', 'incident_id', 'severity', 'rule_name', 'category', 'risk_score', 'event_count', 'log_source'],
       'std-network': ['src_ip', 'dst_ip', 'dst_port', 'protocol', 'geo'],
       'std-host': ['hostname', 'os', 'username', 'user_dept', 'file_name', 'sha256'],
-      'std-analysis': ['sop_analysis', 'sop_recommendation'],
-      'std-evidence': ['iocs', 'sop_steps'],
+      'std-evidence': ['iocs'],
     },
+    texts: { 'std-analysis': '{{sop_analysis}}\n\n{{sop_recommendation}}' },
   },
   endpoint: {
     frameId: 'frm-technical',
@@ -56,6 +57,7 @@ const SHAPES = {
       'tec-ioc': ['iocs'],
       'tec-time': ['timeline'],
     },
+    texts: {},
   },
   network: {
     frameId: 'frm-technical',
@@ -63,22 +65,22 @@ const SHAPES = {
       'tec-detect': ['incident_id', 'rule_name', 'src_ip', 'dst_ip', 'dst_port', 'protocol', 'geo'],
       'tec-ioc': ['iocs'],
       'tec-time': ['timeline'],
-      'tec-log': ['raw_log'],
     },
+    texts: { 'tec-log': '{{raw_log}}' },
   },
   short: {
     frameId: 'frm-brief',
     placements: {
       'brf-facts': ['rule_name', 'category', 'risk_score', 'hostname'],
-      'brf-todo': ['sop_recommendation'],
     },
+    texts: { 'brf-todo': '{{sop_recommendation}}' },
   },
 } as const;
 type Shape = keyof typeof SHAPES;
 
 const EMAIL_BLOCKS: TemplateBlock[] = ['greeting', 'opening', 'table', 'closing', 'signature', 'footnote'];
-/* Two in five carry a look of their own; the rest use the default look. */
-const lookFor = (kind: 'report' | 'email'): TemplateLook | undefined =>
+/* Two in five emails carry a look of their own; the rest use the default look. A report's look is its frame's. */
+const lookFor = (): TemplateLook | undefined =>
   rand() < 0.4
     ? {
         accent: pick(ACCENTS),
@@ -87,14 +89,14 @@ const lookFor = (kind: 'report' | 'email'): TemplateLook | undefined =>
         align: pick(['left', 'center'] as const),
         table: pick(['lines', 'striped', 'boxed'] as const),
         density: pick(['compact', 'comfortable'] as const),
-        blocks: kind === 'email' ? EMAIL_BLOCKS.map((id) => ({ id, on: true })) : [],
+        blocks: EMAIL_BLOCKS.map((id) => ({ id, on: true })),
       }
     : undefined;
 
 let reportNo = 0;
 let mailNo = 0;
 const report = (name: string, note: string, shape: Shape, heading: string, when: number, id?: string): Template => {
-  const { frameId, placements } = SHAPES[shape];
+  const { frameId, placements, texts } = SHAPES[shape];
   return {
     id: id ?? `rpt-lib-${String(++reportNo).padStart(3, '0')}`,
     kind: 'report',
@@ -104,7 +106,7 @@ const report = (name: string, note: string, shape: Shape, heading: string, when:
     heading,
     frameId,
     placements: Object.fromEntries(Object.entries(placements).map(([slot, keys]) => [slot, [...keys]])),
-    look: lookFor('report'),
+    texts: { ...texts },
     updatedAt: when,
     updatedBy: pick(PEOPLE),
   };
@@ -123,7 +125,7 @@ const email = (name: string, note: string, subject: string, opening: string, whe
   closing: 'หากต้องการข้อมูลเพิ่มเติม ตอบกลับอีเมลนี้ได้ทันที',
   signature: 'ทีม SOC',
   footnote: rand() < 0.5 ? 'อีเมลนี้ส่งจากระบบ IM2 โดยอัตโนมัติ' : undefined,
-  look: lookFor('email'),
+  look: lookFor(),
   updatedAt: when,
   updatedBy: pick(PEOPLE),
 });

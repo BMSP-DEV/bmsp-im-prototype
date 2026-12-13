@@ -4,7 +4,8 @@ import { fmtDateTime, fmtTime, SEVERITY_LABEL, STATUS_LABEL } from './lib';
 import { INCIDENTS, SOPS } from './mock';
 import { useStore } from './store';
 import { effectiveRule } from './policies';
-import type { Customer, DictType, FrameSlot, Letterhead, Incident, PolicyDefaultUse, PolicyRule, ReportFrame, SlotKind, SmtpConfig, Template, TemplateBlock, TemplateKind, TemplateLook, TemplateRule } from './types';
+import { bandVars, logoVars, textVars } from './reportStyle';
+import type { Customer, DictType, FrameSlot, Letterhead, Incident, PolicyDefaultUse, PolicyRule, ReportFrame, ReportHeaderStyle, ReportTextStyle, SlotKind, SmtpConfig, Template, TemplateBlock, TemplateKind, TemplateLook, TemplateRule } from './types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -86,7 +87,15 @@ export const DICTIONARY: DictField[] = [
 export const DICT: Record<string, DictField> = Object.fromEntries(DICTIONARY.map((f) => [f.key, f]));
 export const DICT_GROUPS = [...new Set(DICTIONARY.map((f) => f.group))].map((title) => ({ title, items: DICTIONARY.filter((f) => f.group === title) }));
 export const FIELD_LABEL: Record<string, string> = Object.fromEntries(DICTIONARY.map((f) => [f.key, f.label]));
-export const TYPE_LABEL: Record<SlotKind, string> = { text: 'Short values', longtext: 'Paragraphs', table: 'Table', fixed: 'Fixed text' };
+export const TYPE_LABEL: Record<SlotKind, string> = { text: 'Short values', longtext: 'Paragraphs', table: 'Table', markdown: 'Markdown', image: 'Image', fixed: 'Fixed text' };
+
+/* What fills a slot of each kind: the frame's own text, case fields the template picks, text the template writes,
+   or a picture it uploads. */
+export const SLOT_FILL: Record<SlotKind, 'frame' | 'fields' | 'text' | 'image'> = { fixed: 'frame', text: 'fields', table: 'fields', longtext: 'text', markdown: 'text', image: 'image' };
+/* The most a longtext or markdown slot's text may hold. */
+export const TEXT_MAX = 8000;
+/* How many columns a table slot may show, and what a new one starts at. */
+export const TABLE_COLUMNS = { min: 1, max: 8, start: 3 } as const;
 
 export const PLACEHOLDERS = [
   { key: 'incident_id', label: 'Incident no.' },
@@ -97,16 +106,24 @@ export const PLACEHOLDERS = [
   { key: 'detected_at', label: 'Detected at' },
 ];
 
+const caseValues = (inc: Incident, customer: Customer): Record<string, string> => ({
+  incident_id: inc.id,
+  title: inc.title,
+  customer_code: customer.code,
+  customer_name: customer.name,
+  severity: SEVERITY_LABEL[inc.severity],
+  detected_at: fmtDateTime(inc.detectedAt),
+});
+
 export function fill(text: string | undefined, inc: Incident, customer: Customer) {
-  const values: Record<string, string> = {
-    incident_id: inc.id,
-    title: inc.title,
-    customer_code: customer.code,
-    customer_name: customer.name,
-    severity: SEVERITY_LABEL[inc.severity],
-    detected_at: fmtDateTime(inc.detectedAt),
-  };
+  const values = caseValues(inc, customer);
   return (text ?? '').replace(/\{\{(\w+)\}\}/g, (m, key: string) => values[key] ?? m);
+}
+
+/* A template's own text in a slot: the placeholders above, and any text or paragraph field of the dictionary. */
+function fillFields(text: string, inc: Incident, customer: Customer) {
+  const values = caseValues(inc, customer);
+  return text.replace(/\{\{(\w+)\}\}/g, (m, key: string) => values[key] ?? (DICT[key] && DICT[key].type !== 'table' ? fieldText(key, inc, customer) : m));
 }
 
 const NO_DATA = 'ไม่มีข้อมูล';
@@ -168,8 +185,29 @@ export function fieldRows(key: string, inc: Incident): string[][] {
 /* The frame a report template is laid out on; a template whose frame is gone falls back to the system frame. */
 export const frameOf = (report: Template, frames: ReportFrame[]) => frames.find((f) => f.id === report.frameId) ?? frames.find((f) => f.builtIn) ?? frames[0];
 
-/* The fields placed in one slot, in order, keeping only keys the dictionary has and of the slot's type. */
-export const placedIn = (report: Template, slot: FrameSlot) => (slot.kind === 'fixed' ? [] : (report.placements?.[slot.id] ?? []).filter((k) => DICT[k]?.type === slot.kind));
+/* The fields placed in one slot, in order, keeping only keys the dictionary has and of the slot's type. A table slot keeps one. */
+export function placedIn(report: Template, slot: FrameSlot) {
+  if (SLOT_FILL[slot.kind] !== 'fields') return [];
+  const keys = (report.placements?.[slot.id] ?? []).filter((k) => DICT[k]?.type === slot.kind);
+  return slot.kind === 'table' ? keys.slice(0, 1) : keys;
+}
+
+/* Whether a template puts anything into a slot. A fixed slot is the frame's, never the template's. */
+export function fills(report: Template, slot: FrameSlot) {
+  switch (SLOT_FILL[slot.kind]) {
+    case 'fields':
+      return placedIn(report, slot).length > 0;
+    case 'text':
+      return !!report.texts?.[slot.id]?.trim();
+    case 'image':
+      return !!report.images?.[slot.id];
+    case 'frame':
+      return false;
+  }
+}
+
+/* The slots a template fills, in page order. */
+export const filledSlots = (report: Template, frame: ReportFrame) => frame.sections.flatMap((s) => s.slots.filter((slot) => fills(report, slot)));
 
 /* Every field a template shows, in page order; a field placed twice is listed once. */
 export function placedKeys(report: Template, frame: ReportFrame) {
@@ -180,32 +218,45 @@ export function placedKeys(report: Template, frame: ReportFrame) {
 /* What the report calls a field: the template's own name for it when it has one. */
 export const fieldName = (report: Template, key: string) => report.fieldLabels?.[key]?.trim() || FIELD_LABEL[key] || key;
 
-/* Moving a template to another frame keeps its fields: each slot's fields go to the slot of the same type at the
-   same position in the new frame, else the first slot of that type; fields with no slot of their type are dropped. */
-export function movePlacements(report: Template, from: ReportFrame, to: ReportFrame) {
+/* Moving a template to another frame keeps what it put in: each slot's fields, text or image go to the slot of the
+   same kind at the same position in the new frame, else the first slot of that kind. Texts meeting in one slot are
+   joined by a blank line; a table slot keeps one field and an image slot one image. What finds no slot is dropped,
+   named for the message: a field by its name, a text or image by the slot it was in. */
+export function moveToFrame(report: Template, from: ReportFrame, to: ReportFrame) {
   const slotsOf = (f: ReportFrame) => f.sections.flatMap((s) => s.slots);
-  const next: Record<string, string[]> = {};
+  const placements: Record<string, string[]> = {};
+  const texts: Record<string, string> = {};
+  const images: Record<string, string> = {};
   const dropped: string[] = [];
   const counts: Partial<Record<SlotKind, number>> = {};
   for (const slot of slotsOf(from)) {
-    const keys = placedIn(report, slot);
     const nth = counts[slot.kind] ?? 0;
     counts[slot.kind] = nth + 1;
-    if (!keys.length) continue;
+    if (!fills(report, slot)) continue;
     const same = slotsOf(to).filter((s) => s.kind === slot.kind);
     const target = same[nth] ?? same[0];
-    if (!target) {
-      dropped.push(...keys);
-      continue;
+    const by = SLOT_FILL[slot.kind];
+    if (by === 'fields') {
+      const keys = placedIn(report, slot);
+      const merged = [...new Set([...(target ? (placements[target.id] ?? []) : []), ...keys])];
+      const kept = slot.kind === 'table' ? merged.slice(0, 1) : merged;
+      if (target) placements[target.id] = kept;
+      dropped.push(...keys.filter((k) => !kept.includes(k)).map((k) => fieldName(report, k)));
+    } else if (by === 'text') {
+      const text = report.texts?.[slot.id] ?? '';
+      if (target) texts[target.id] = texts[target.id] ? `${texts[target.id]}\n\n${text}`.slice(0, TEXT_MAX) : text;
+      else dropped.push(`${slot.name} text`);
+    } else if (by === 'image') {
+      if (target && !images[target.id]) images[target.id] = report.images?.[slot.id] ?? '';
+      else dropped.push(`${slot.name} image`);
     }
-    next[target.id] = [...new Set([...(next[target.id] ?? []), ...keys])];
   }
-  return { placements: next, dropped: [...new Set(dropped)] };
+  return { placements, texts, images, dropped: [...new Set(dropped)] };
 }
 
-/* Which templates have fields in the given slots: what removing those slots from a frame would cut. */
+/* Which templates put anything into the given slots: what removing those slots from a frame would cut. */
 export function templatesUsingSlots(templates: Template[], frameId: string, slotIds: string[]) {
-  return templates.filter((t) => t.kind === 'report' && t.frameId === frameId && slotIds.some((id) => (t.placements?.[id] ?? []).length));
+  return templates.filter((t) => t.kind === 'report' && t.frameId === frameId && slotIds.some((id) => t.placements?.[id]?.length || t.texts?.[id]?.trim() || t.images?.[id]));
 }
 
 /* ---------- Preview: the same rendering for the template page, the send sheet and the Outbox ---------- */
@@ -246,16 +297,127 @@ export function ReportTable({ report, inc, customer, title }: { report: Template
   );
 }
 
-/* One slot of a report, drawn with the case's data. With `outline` an empty slot shows where fields would go. */
-function SlotBody({ slot, report, inc, customer, outline }: { slot: FrameSlot; report: Template; inc: Incident; customer: Customer; outline: boolean }) {
+/* ---------- Markdown: the small part a markdown slot takes, drawn as React elements, never as HTML ---------- */
+
+type MdBlock = { kind: 'h'; level: number; text: string } | { kind: 'p'; text: string } | { kind: 'ul' | 'ol'; items: string[] };
+
+/* Headings #, ## and ###, list items after -, * or 1., and paragraphs, which a blank line ends. */
+export function parseMarkdown(src: string): MdBlock[] {
+  const blocks: MdBlock[] = [];
+  let para: string[] = [];
+  const flush = () => {
+    if (para.length) blocks.push({ kind: 'p', text: para.join('\n') });
+    para = [];
+  };
+  for (const line of src.split(/\r?\n/)) {
+    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    const item = /^\s*(?:([-*])|\d+\.)\s+(.*)$/.exec(line);
+    if (!line.trim()) flush();
+    else if (heading) {
+      flush();
+      blocks.push({ kind: 'h', level: heading[1].length, text: heading[2] });
+    } else if (item) {
+      flush();
+      const kind = item[1] ? 'ul' : 'ol';
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === kind) last.items.push(item[2]);
+      else blocks.push({ kind, items: [item[2]] });
+    } else para.push(line);
+  }
+  flush();
+  return blocks;
+}
+
+const INLINE = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]*\]\([^)]*\))/g;
+/* **bold**, *italic*, and a link drawn as its text. `plain` draws each run of text, so placeholders in it are filled or shown as keys. */
+function inline(src: string, plain: (s: string) => ReactNode): ReactNode {
+  return src
+    .split(INLINE)
+    .map((part, i) =>
+      i % 2 === 0 ? (
+        <Fragment key={i}>{plain(part)}</Fragment>
+      ) : part.startsWith('**') ? (
+        <strong key={i}>{plain(part.slice(2, -2))}</strong>
+      ) : part.startsWith('*') ? (
+        <em key={i}>{plain(part.slice(1, -1))}</em>
+      ) : (
+        <Fragment key={i}>{plain(part.slice(1, part.indexOf('](')))}</Fragment>
+      ),
+    );
+}
+
+/* Under a section title (an h3), so # is an h4. */
+const MD_HEADINGS = [
+  ['h4', 'text-[17px]'],
+  ['h5', 'text-[15px]'],
+  ['h6', 'text-[13px]'],
+] as const;
+function Markdown({ src, plain }: { src: string; plain: (s: string) => ReactNode }) {
+  return (
+    <div className="rpt-long gap-1.5">
+      {parseMarkdown(src).map((b, i) => {
+        if (b.kind === 'h') {
+          const [Tag, size] = MD_HEADINGS[b.level - 1];
+          return (
+            <Tag key={i} className={cn(size, 'leading-snug font-semibold')}>
+              {inline(b.text, plain)}
+            </Tag>
+          );
+        }
+        if (b.kind === 'p')
+          return (
+            <p key={i} className="mail-text">
+              {inline(b.text, plain)}
+            </p>
+          );
+        const List = b.kind;
+        return (
+          <List key={i} className={cn('pl-5 text-[13px] leading-5', List === 'ul' ? 'list-disc' : 'list-decimal')}>
+            {b.items.map((item, j) => (
+              <li key={j}>{inline(item, plain)}</li>
+            ))}
+          </List>
+        );
+      })}
+    </div>
+  );
+}
+
+/* One slot of a report, drawn with the case's data. With `outline` an empty slot shows what would go there. */
+function SlotBody({ slot, report, inc, customer, outline, label }: { slot: FrameSlot; report: Template; inc: Incident; customer: Customer; outline: boolean; label: ReportTextStyle }) {
   const asKeys = useContext(FieldKeys);
   const value = (k: string): ReactNode => (asKeys ? <Key k={k} /> : fieldText(k, inc, customer));
+  const plain = (s: string): ReactNode => (asKeys ? keyed(s) : fillFields(s, inc, customer));
   if (slot.kind === 'fixed') {
     const text = asKeys ? keyed(slot.text) : fill(slot.text, inc, customer);
     return text ? <p className="mail-text rpt-fixed">{text}</p> : outline ? <p className="rpt-empty">{slot.name} · no text yet</p> : null;
   }
+  if (!fills(report, slot)) {
+    const missing = slot.kind === 'text' ? 'no fields yet' : slot.kind === 'table' ? 'no field yet' : slot.kind === 'image' ? 'no image yet' : 'no text yet';
+    return outline ? (
+      <p className="rpt-empty">
+        {slot.name} · {TYPE_LABEL[slot.kind].toLowerCase()}, {missing}
+      </p>
+    ) : null;
+  }
+  if (slot.kind === 'image') return <img className="block h-auto w-full" src={report.images?.[slot.id]} alt={slot.name} />;
+  const text = report.texts?.[slot.id] ?? '';
+  if (slot.kind === 'markdown') return <Markdown src={text} plain={plain} />;
+  if (slot.kind === 'longtext') {
+    return (
+      <div className="rpt-long gap-1.5">
+        {text
+          .split(/\n\s*\n/)
+          .filter((p) => p.trim())
+          .map((p, i) => (
+            <p key={i} className="mail-text">
+              {plain(p.trim())}
+            </p>
+          ))}
+      </div>
+    );
+  }
   const keys = placedIn(report, slot);
-  if (!keys.length) return outline ? <p className="rpt-empty">{slot.name} · {TYPE_LABEL[slot.kind].toLowerCase()}, no fields yet</p> : null;
   if (slot.kind === 'text') {
     const pairs = keys.map((k) => [fieldName(report, k), value(k)] as const);
     const cols = slot.columns ?? 1;
@@ -277,78 +439,73 @@ function SlotBody({ slot, report, inc, customer, outline }: { slot: FrameSlot; r
       </table>
     );
   }
-  if (slot.kind === 'longtext') {
-    return (
-      <>
-        {keys.map((k) => (
-          <div key={k} className="rpt-long">
-            <p className="rpt-label">{fieldName(report, k)}</p>
-            <p className={cn('mail-text', k === 'raw_log' && !asKeys && 'rpt-code')}>{value(k)}</p>
-          </div>
-        ))}
-      </>
-    );
-  }
+  /* A table: its one field, cut to the slot's first columns. */
+  const k = keys[0];
+  const columns = (DICT[k].columns ?? []).slice(0, slot.columns);
+  const rows = asKeys ? [] : fieldRows(k, inc).map((r) => r.slice(0, columns.length));
   return (
-    <>
-      {keys.map((k) => {
-        const rows = asKeys ? [] : fieldRows(k, inc);
-        return (
-          <div key={k} className="rpt-long">
-            <p className="rpt-label">{fieldName(report, k)}</p>
-            <table className="tbl tbl-plain rpt-rows">
-              <thead>
-                <tr>
-                  {DICT[k].columns?.map((c) => (
-                    <th key={c.key}>{c.label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length ? (
-                  rows.map((r, i) => (
-                    <tr key={i}>
-                      {r.map((cell, j) => (
-                        <td key={j} className={j === r.length - 1 ? undefined : 'muted'}>
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    {/* As a key: one row stands for every row the incident has. */}
-                    <td colSpan={DICT[k].columns?.length ?? 1} className="muted">
-                      {asKeys ? <Key k={k} /> : NO_DATA}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        );
-      })}
-    </>
+    <div className="rpt-long">
+      <p className="rpt-label rpt-txt" style={textVars(label)}>
+        {fieldName(report, k)}
+      </p>
+      <table className="tbl tbl-plain rpt-rows">
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c.key}>{c.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length ? (
+            rows.map((r, i) => (
+              <tr key={i}>
+                {r.map((cell, j) => (
+                  <td key={j} className={j === r.length - 1 ? undefined : 'muted'}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))
+          ) : (
+            <tr>
+              {/* As a key: one row stands for every row the incident has. */}
+              <td colSpan={columns.length || 1} className="muted">
+                {asKeys ? <Key k={k} /> : NO_DATA}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 /* A report's body: the frame's sections in order, each slot filled with the fields the template put there.
-   A section with nothing to show is left out of the real report; `outline` keeps it, for editing. */
+   A section with nothing to show is left out of the real report; `outline` keeps it, for editing. Section titles
+   and labels take the frame's style; a section with a style of its own uses that for its title. */
 export function ReportSections({ report, frame, inc, customer, outline = false }: { report: Template; frame: ReportFrame; inc: Incident; customer: Customer; outline?: boolean }) {
-  const shows = (slot: FrameSlot) => (slot.kind === 'fixed' ? !!slot.text?.trim() : placedIn(report, slot).length > 0);
+  const shows = (slot: FrameSlot) => (slot.kind === 'fixed' ? !!slot.text?.trim() : fills(report, slot));
   return (
     <div className="rpt">
       {frame.sections
         .filter((s) => outline || s.slots.some(shows))
-        .map((s) => (
-          <section key={s.id} className="rpt-sec">
-            <h3 className="rpt-sec-title">{s.title || 'Untitled section'}</h3>
-            {s.slots.map((slot) => (
-              <SlotBody key={slot.id} slot={slot} report={report} inc={inc} customer={customer} outline={outline} />
-            ))}
-            {outline && !s.slots.length && <p className="rpt-empty">No slots in this section yet</p>}
-          </section>
-        ))}
+        .map((s) => {
+          const band = s.style ?? frame.style.section;
+          return (
+            <section key={s.id} className="rpt-sec">
+              <h3 className="rpt-sec-title rpt-band" data-border={band.border} style={bandVars(band)}>
+                <span className="rpt-txt rpt-band-text" style={textVars(band.text)}>
+                  {s.title || 'Untitled section'}
+                </span>
+              </h3>
+              {s.slots.map((slot) => (
+                <SlotBody key={slot.id} slot={slot} report={report} inc={inc} customer={customer} outline={outline} label={frame.style.label} />
+              ))}
+              {outline && !s.slots.length && <p className="rpt-empty">No slots in this section yet</p>}
+            </section>
+          );
+        })}
     </div>
   );
 }
@@ -416,6 +573,24 @@ function Logo({ look, customer, letterhead }: { look: TemplateLook; customer: Cu
   );
 }
 
+/* A report's page header as its frame draws it: from the lead side the logo, the mark, then the heading in the
+   width left, placed by its own align. */
+function ReportHead({ style, heading }: { style: ReportHeaderStyle; heading: string | undefined }) {
+  return (
+    <div className="rpt-head rpt-band" data-border={style.border} data-lead={style.leadSide} data-line={style.lineBelow ? '' : undefined} style={bandVars(style)}>
+      {style.logo && <img className="rpt-logo" src={style.logo} alt="Logo" style={logoVars(style)} />}
+      {style.mark && (
+        <span className="rpt-txt" style={textVars(style.markText)}>
+          {style.mark}
+        </span>
+      )}
+      <span className="rpt-txt rpt-band-text" style={textVars(style.text)}>
+        {heading}
+      </span>
+    </div>
+  );
+}
+
 /* Text for one send that differs from the template: the analyst's edit, already filled in. */
 export interface LetterText {
   opening?: string;
@@ -423,7 +598,7 @@ export interface LetterText {
 }
 
 /* The message itself: header, the blocks in the order and on/off the look says, the customer's letterhead around it.
-   Email or report alike; a report shows its heading in the header. */
+   Email or report alike. A report's header, section titles and labels are its frame's; the template gives the heading. */
 export function Letter({
   tpl,
   report,
@@ -450,10 +625,10 @@ export function Letter({
 }) {
   const { frames } = useStore();
   const asKeys = useContext(FieldKeys);
-  const look = lookOf(tpl);
-  const f = (s: string | undefined): ReactNode => (asKeys ? keyed(s) : fill(s, inc, customer));
   const email = tpl.kind === 'email';
-  const headText = email ? f(tpl.banner) : report.heading;
+  const look = lookOf(email ? tpl : { ...tpl, look: undefined });
+  const reportFrame = frame ?? frameOf(report, frames);
+  const f = (s: string | undefined): ReactNode => (asKeys ? keyed(s) : fill(s, inc, customer));
   const block = (id: TemplateBlock): ReactNode => {
     switch (id) {
       case 'greeting':
@@ -472,7 +647,7 @@ export function Letter({
             <ReportTable report={report} inc={inc} customer={customer} title={f(tpl.tableTitle) || report.heading} />
           </div>
         ) : (
-          <ReportSections report={report} frame={frame ?? frameOf(report, frames)} inc={inc} customer={customer} outline={outline} />
+          <ReportSections report={report} frame={reportFrame} inc={inc} customer={customer} outline={outline} />
         );
     }
   };
@@ -480,11 +655,15 @@ export function Letter({
   const offNote = email && !look.blocks.find((b) => b.id === 'table')?.on && <p className="letter-note">No table in the email body. Details are in the attached PDF.</p>;
   const body = (
     <div className="letter-body">
-      {look.header !== 'none' && (
-        <div className="letter-head">
-          <Logo look={look} customer={customer} letterhead={letterhead} />
-          {headText && <span className="letter-head-text">{headText}</span>}
-        </div>
+      {!email ? (
+        <ReportHead style={reportFrame.style.header} heading={report.heading} />
+      ) : (
+        look.header !== 'none' && (
+          <div className="letter-head">
+            <Logo look={look} customer={customer} letterhead={letterhead} />
+            {tpl.banner && <span className="letter-head-text">{f(tpl.banner)}</span>}
+          </div>
+        )
       )}
       {look.blocks.filter((b) => b.on).map((b) => (
         <Fragment key={b.id}>{block(b.id)}</Fragment>
@@ -674,8 +853,8 @@ export function InboxMail({
 export const A4 = { w: 794, h: 1123 } as const;
 
 /* Where a page may end: before any of these, never inside one. A heading is kept with what follows it. */
-const BREAK_BEFORE = '.letter-body > *, .rpt-sec, .rpt-sec > *, .rpt-long, .rpt-long > *, .rpt-pairs tr, .rpt-rows tbody tr, .tbl-plain tbody tr';
-const KEEP_WITH_NEXT = '.rpt-sec-title, .rpt-label, .mail-report-head, .letter-head';
+const BREAK_BEFORE = '.letter-body > *, .rpt-sec, .rpt-sec > *, .rpt-long, .rpt-long > *, .rpt-long > :is(ul, ol) > li, .rpt-pairs tr, .rpt-rows tbody tr, .tbl-plain tbody tr';
+const KEEP_WITH_NEXT = '.rpt-sec-title, .rpt-label, .rpt-long > :is(h4, h5, h6), .mail-report-head, .letter-head, .rpt-head';
 
 const topIn = (el: HTMLElement, root: HTMLElement) => {
   let y = 0;
