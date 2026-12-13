@@ -1,5 +1,6 @@
 import { plural } from './lib';
 import { LIBRARY_RULES, LIBRARY_TEMPLATES } from './mockLibrary';
+import { DEFAULT_REPORT_STYLE } from './reportStyle';
 import type {
   Letterhead,
   ReportFrame,
@@ -45,6 +46,10 @@ export const ENCRYPTION_RULES = [
 const T0 = Date.UTC(2026, 9, 2, 3, 0);
 
 /* Report frames: the layouts report templates are built on. Slot ids are what templates place fields into. */
+/* A small PNG for the brief's image slot: what a template uploads, kept as a data URL as the prototype keeps pictures. */
+const BRIEF_DIAGRAM =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAtAAAADcBAMAAACrJIv9AAAAFVBMVEX////19/vIztgVgD1rcoAdX9HCQQwHzBp5AAAEiUlEQVR42u3dTY6jMBCGYTQI9ihJH2BOQJQToEGzThbZ05vc/wjT9KR78sc4+KPKSXi/A7SbRyUL7HKc7YlLMgiABpoADTTQxAe6Ii4BGmigCdBAAw0B0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgD92tAr4Sex5H/r7RAfefDFJj7jobUfH9tpj3qQ8q4NvpGyHgm9En/mLVk9yzW90KA346BX8g/qJXSWpFXnIelscOLYZvHRJo8PqU4YXJs8PqRqYfDBySMbKmjF+VNaKehOGlwp6YXm/Ck9DloaLSs0aG3wUoPWBs9HQasF3Zf0Ln7m6MTBhblDLei+pNd3Q8sFrZS0XNBKScsFPVjSA9BqQfclHQ3dyYML0LU8ONCPB63PHP3csYudovXBy9hJWp85+rljDTTQQAMNNNBAAw000EAnhN6H16vtoA/h9Wo76E14vXo66OLrVqIU0OVxEyUJdH7cRPGBLv7d/+QPXX5vVyWAzr+3qzygi9Obtryhy5ONQXfo/GRj0AH6dAd26w19ugPbeUOf7sDW5tDF+eVxvtDl2V63M3R+ttdtDn3eVLD1hT5vKuh8oc+bCmpj6OLyPkRP6PKifcMVOr9o3zCGvuyT2XpCX/bJdJ7Ql30ytSl0cX3Fpx90edWR5AidX3UkAf0K0Nc9dls/6Oseu84P+rrHrgb6+aGLW/cwe0GXN9pG3aDzG22jQAMN9J3QtzrOt17QtzrOOy/oWx3nNdBA/yfLlNDLOUE3KaGbGUG3TULo4+DzgG5TQrdzgm5TQrdzgm5SQjczgm5TQrcPBG35Zfj5rG2iL8OvwefwCf73WZuU0M2MoNsmIXTbPAp0zHr08RnuzqTr0WMHf+aF/7HP2qaEbh8FOmLPcPSz/p5wz3D04L+ed3N2uor2gH6UzdmIvo7p5uiIvo7p5mjnvg7DTqXgW4dlp1LwrcO9U8mu9y74Hm3Zexd8j3bvvbPrJg1+GVp2kwa/DP27Sc36o4NrHZb90cG1Dv/+aLOO/+DqnWXHf3D1LkHHv9UZluB6tOUZluB6dIIzLFansoI7LJansoI7LClOZRmdMwzuGVqeMwzuGSY5Z5iZnJwN7oJnhidng7vg2escUV6mPKK85Cw4h+6BBhpooIEGGmigp4f+8TMcM+iIwaeDjhgcaKCBBhpooIEGGmiggQYaaKBZ62BRCWiggQYaaKCBBhpooJ8fmvsMMy6OfDFo7px1uXOWW5SdblHmXnCve8G56d7ppvtqr0nvhZmjnzsk6YMwc/RzhyS9GZg5hqBXezXxj9qXtBhh8MVGTTUGWpauqoTS0uALE+dB6Epz3knPWmnO79rgmvN6LLRU05Wat1T1rNb04B/NKuISoIEGmgANNNAQAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00uRf6D5eYWuSmDKKVAAAAAElFTkSuQmCC';
+
 export const REPORT_FRAMES: ReportFrame[] = [
   {
     id: 'frm-standard',
@@ -82,6 +87,7 @@ export const REPORT_FRAMES: ReportFrame[] = [
         slots: [{ id: 'std-note', kind: 'fixed', name: 'End note', text: 'เอกสารนี้จัดทำโดยศูนย์ปฏิบัติการความปลอดภัย (SOC) สำหรับผู้รับที่ระบุเท่านั้น' }],
       },
     ],
+    style: DEFAULT_REPORT_STYLE,
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
@@ -96,7 +102,9 @@ export const REPORT_FRAMES: ReportFrame[] = [
         title: 'What happened',
         slots: [
           { id: 'brf-lead', kind: 'fixed', name: 'Lead', text: '{{title}}' },
+          { id: 'brf-summary', kind: 'markdown', name: 'Summary' },
           { id: 'brf-facts', kind: 'text', name: 'Facts', columns: 1 },
+          { id: 'brf-picture', kind: 'image', name: 'Picture' },
         ],
       },
       {
@@ -108,6 +116,7 @@ export const REPORT_FRAMES: ReportFrame[] = [
         ],
       },
     ],
+    style: DEFAULT_REPORT_STYLE,
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
   },
@@ -136,6 +145,7 @@ export const REPORT_FRAMES: ReportFrame[] = [
         slots: [{ id: 'tec-log', kind: 'longtext', name: 'Log' }],
       },
     ],
+    style: DEFAULT_REPORT_STYLE,
     updatedAt: T0 + 2 * 86_400_000,
     updatedBy: 'กร ว.',
   },
@@ -155,9 +165,9 @@ export const TEMPLATES: Template[] = [
       'std-facts': ['incident_id', 'severity', 'rule_name', 'category', 'risk_score', 'log_source'],
       'std-network': ['src_ip', 'dst_ip'],
       'std-host': ['hostname', 'username', 'sha256'],
-      'std-analysis': ['sop_analysis', 'sop_recommendation'],
       'std-evidence': ['iocs'],
     },
+    texts: { 'std-analysis': '{{sop_analysis}}\n\n{{sop_recommendation}}' },
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
@@ -173,10 +183,9 @@ export const TEMPLATES: Template[] = [
       'std-facts': ['violation_id', 'incident_id', 'severity', 'rule_name', 'risk_score', 'event_count'],
       'std-network': ['src_ip', 'dst_ip'],
       'std-host': ['hostname', 'username', 'user_dept'],
-      'std-analysis': ['sop_recommendation'],
     },
+    texts: { 'std-analysis': '{{sop_recommendation}}' },
     fieldLabels: { violation_id: 'Sinority ref.' },
-    look: { accent: '#0f766e', logo: 'soc', header: 'line', align: 'left', table: 'striped', density: 'compact', blocks: [] },
     updatedAt: T0 + 86_400_000,
     updatedBy: 'นิดา ส.',
   },
@@ -192,8 +201,8 @@ export const TEMPLATES: Template[] = [
       'tec-detect': ['incident_id', 'rule_name', 'src_ip', 'dst_ip', 'dst_port', 'protocol', 'geo'],
       'tec-ioc': ['iocs'],
       'tec-time': ['timeline'],
-      'tec-log': ['raw_log'],
     },
+    texts: { 'tec-log': '{{raw_log}}' },
     updatedAt: T0 + 2 * 86_400_000,
     updatedBy: 'กร ว.',
   },
@@ -207,10 +216,13 @@ export const TEMPLATES: Template[] = [
     frameId: 'frm-brief',
     placements: {
       'brf-facts': ['rule_name', 'category', 'risk_score', 'hostname'],
-      'brf-todo': ['sop_recommendation'],
     },
+    texts: {
+      'brf-summary': '## สรุปสำหรับผู้บริหาร\nSOC ตรวจพบ **{{rule_name}}** ที่เครื่อง {{hostname}} และกำลัง*ติดตามอย่างใกล้ชิด*\n\n- ระดับความเสี่ยง {{risk_score}}\n- ไม่ต้องดำเนินการเพิ่ม เว้นแต่ทีม SOC แจ้ง',
+      'brf-todo': '{{sop_recommendation}}',
+    },
+    images: { 'brf-picture': BRIEF_DIAGRAM },
     fieldLabels: { rule_name: 'สิ่งที่ตรวจพบ', category: 'ประเภท', risk_score: 'ระดับความเสี่ยง', hostname: 'เครื่องที่เกี่ยวข้อง' },
-    look: { accent: '#7c2d12', logo: 'customer', header: 'band', align: 'center', table: 'boxed', density: 'comfortable', blocks: [] },
     updatedAt: T0 + 3 * 86_400_000,
     updatedBy: 'อรทัย ม.',
   },

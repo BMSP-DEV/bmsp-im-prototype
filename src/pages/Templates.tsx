@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ChevronLeft, Copy, Eye, ListChecks, Pencil, Plus,
 import { fmtDate, plural, useMemory } from '../lib';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
-import { FIELD_LABEL, frameOf, InboxMail, movePlacements, placedKeys, PLACEHOLDERS, ReportPages } from '../templates';
+import { filledSlots, frameOf, InboxMail, moveToFrame, PLACEHOLDERS, ReportPages } from '../templates';
 import { defaultSmtp } from '../sends';
 import { ChipRadio, DASHED, LetterheadsView, LookForm, NOTE, PreviewDialog, sampleCase } from './templates/parts';
 import { FramesView, frameSummary, PlacementEditor } from './templates/frames';
@@ -199,7 +199,7 @@ export function TemplatesPage() {
   const draft = edit?.draft;
   const nameClash = !!draft && templates.some((t) => t.kind === draft.kind && t.id !== draft.id && t.name.trim() === draft.name.trim());
   const nameError = !draft ? null : !draft.name.trim() ? 'Enter a name.' : nameClash ? 'A template with this name already exists.' : null;
-  const fieldError = draft?.kind === 'report' && !placedKeys(draft, frameOf(draft, frames)).length ? 'Put at least 1 field into a slot.' : null;
+  const fieldError = draft?.kind === 'report' && !filledSlots(draft, frameOf(draft, frames)).length ? 'Fill at least 1 slot.' : null;
   const canSave = !!edit && (edit.isNew || dirty) && !nameError && !fieldError;
   const previewed = draft ?? shown;
   /* An email shows the default report's table; which report a customer really gets is chosen in Auto Incident. */
@@ -567,7 +567,24 @@ export function TemplatesPage() {
 type TextKey = 'subject' | 'banner' | 'greeting' | 'opening' | 'tableTitle' | 'closing' | 'signature' | 'footnote';
 
 /* Everything one template says and how it looks: starting from another template copies all of it, never the name. */
-const COPIED = ['heading', 'frameId', 'placements', 'fieldLabels', 'subject', 'banner', 'greeting', 'opening', 'includeReport', 'tableTitle', 'closing', 'signature', 'footnote', 'look'] as const;
+const COPIED = [
+  'heading',
+  'frameId',
+  'placements',
+  'texts',
+  'images',
+  'fieldLabels',
+  'subject',
+  'banner',
+  'greeting',
+  'opening',
+  'includeReport',
+  'tableTitle',
+  'closing',
+  'signature',
+  'footnote',
+  'look',
+] as const;
 
 function TemplateForm({
   editing,
@@ -587,7 +604,7 @@ function TemplateForm({
   const [named, setNamed] = useState(!isNew);
   const [tab, setTab] = useMemory<'content' | 'look'>('templates:form-tab', 'content');
   const [target, setTarget] = useState<TextKey>('subject');
-  /* Fields the last frame change had no slot for, said once under the frame picker. */
+  /* Fields, texts and images the last frame change had no slot for, said once under the frame picker. */
   const [dropped, setDropped] = useState<string[]>([]);
   const inputs = useRef<Partial<Record<TextKey, HTMLInputElement | HTMLTextAreaElement | null>>>({});
   const bases = templates.filter((t) => t.kind === draft.kind);
@@ -601,9 +618,9 @@ function TemplateForm({
   const pickFrame = (id: string) => {
     const to = frames.find((f) => f.id === id);
     if (!to || to.id === frame.id) return;
-    const moved = movePlacements(draft, frame, to);
-    setDropped(moved.dropped);
-    onChange({ frameId: to.id, placements: moved.placements });
+    const { dropped: lost, ...moved } = moveToFrame(draft, frame, to);
+    setDropped(lost);
+    onChange({ frameId: to.id, ...moved });
   };
   /* Case data goes in where the cursor is, in the box that was last typed in. */
   const insert = (key: string) => {
@@ -669,15 +686,18 @@ function TemplateForm({
 
   return (
     <div className="form flex min-w-0 flex-col gap-4">
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'content', label: 'Content' },
-          { id: 'look', label: 'Look' },
-        ]}
-      />
-      {tab === 'look' ? (
+      {/* A report's look is its frame's, set under Report frames; only an email has a look of its own. */}
+      {draft.kind === 'email' && (
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'content', label: 'Content' },
+            { id: 'look', label: 'Look' },
+          ]}
+        />
+      )}
+      {draft.kind === 'email' && tab === 'look' ? (
         <LookForm draft={draft} onChange={onChange} />
       ) : (
         <FieldGroup className="form">
@@ -718,7 +738,7 @@ function TemplateForm({
                 label="1. Frame"
                 hint={
                   dropped.length ? (
-                    <span className="text-warn">The new frame has no slot for {dropped.map((k) => FIELD_LABEL[k] ?? k).join(', ')}, so they were taken out.</span>
+                    <span className="text-warn">The new frame has no slot for {dropped.join(', ')}, so they were taken out.</span>
                   ) : (
                     frame.note || undefined
                   )
@@ -726,7 +746,7 @@ function TemplateForm({
               >
                 <ChipRadio label="Frame" value={frame.id} onChange={pickFrame} options={frames.map((f) => ({ id: f.id, label: f.name }))} />
               </Field>
-              <Field label={`2. Fields · ${placedKeys(draft, frame).length}`}>
+              <Field label={`2. Slots · ${filledSlots(draft, frame).length} filled`}>
                 <PlacementEditor draft={draft} frame={frame} onChange={onChange} error={fieldError} />
               </Field>
             </>

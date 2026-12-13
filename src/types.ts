@@ -124,11 +124,15 @@ export interface Template {
   /* The system default for its kind: always exists, can be edited, cannot be deleted. */
   builtIn: boolean;
   note: string;
-  /* Report: its heading, the frame it is laid out on, and which case fields go into which of the frame's slots,
-     in order (slot id to field keys). A field may sit in more than one slot. */
+  /* Report: its heading, the frame it is laid out on, and what fills the frame's slots, each by slot id.
+     placements: the case fields in a text slot, in order, or the one field of a table slot. A field may sit in more than one slot.
+     texts: what a longtext or markdown slot says, with {{placeholders}}, up to 8000 characters.
+     images: the picture in an image slot. The api keeps an uploaded image's id; the prototype keeps a data URL. */
   heading?: string;
   frameId?: string;
   placements?: Record<string, string[]>;
+  texts?: Record<string, string>;
+  images?: Record<string, string>;
   /* Email: text with {{placeholders}}, and whether the report table goes into the body. */
   subject?: string;
   opening?: string;
@@ -170,21 +174,59 @@ export interface TemplateLook {
 /* What a field from the dictionary is: a short value, a paragraph, or rows. Set in code, never by a template. */
 export type DictType = 'text' | 'longtext' | 'table';
 
-/* A place in a frame section. text, longtext and table take case fields of that type, which the template picks;
-   fixed is text typed into the frame itself, with {{placeholders}}. A text slot lays its fields out in 1 or 2 columns. */
-export type SlotKind = DictType | 'fixed';
+/* A place in a frame section. The frame only shapes it; the template fills it. fixed is text typed into the frame
+   itself, with {{placeholders}}. text takes case fields, which the template picks, and lays them out in 1 or 2
+   columns. table takes one table field and shows its first `columns` columns (1 to 8), or every column when unset.
+   longtext and markdown take text the template writes, image a picture it uploads. */
+export type SlotKind = 'fixed' | 'text' | 'longtext' | 'table' | 'markdown' | 'image';
 export interface FrameSlot {
   id: string;
   kind: SlotKind;
   name: string;
   text?: string;
-  columns?: 1 | 2;
+  columns?: number;
 }
 
 export interface FrameSection {
   id: string;
   title: string;
   slots: FrameSlot[];
+  /* This section's own title band; absent means the frame's style.section. Replaces it whole, no merging. */
+  style?: ReportBandStyle;
+}
+
+/* How a frame draws the report (the api's ReportStyle): sizes in pt and mm, colours #rrggbb. Defaults in reportStyle.ts. */
+export type TextAlign = 'left' | 'center' | 'right';
+export interface ReportTextStyle {
+  size: number;
+  bold: boolean;
+  color: string;
+  align: TextAlign;
+}
+/* A band: the page header or a section title. Height 0 fits the text and cannot carry an image. The api keeps an
+   image as an uploaded image's id; the prototype keeps the picture itself as a data URL. "" is none. */
+export interface ReportBandStyle {
+  height: number;
+  fill: string;
+  image: string;
+  border: 'none' | 'bottom' | 'box';
+  borderColor: string;
+  padding: number;
+  text: ReportTextStyle;
+}
+/* The page header: from the lead side, the logo, the mark, then the template's heading in the width left. */
+export interface ReportHeaderStyle extends ReportBandStyle {
+  mark: string;
+  markText: ReportTextStyle;
+  logo: string;
+  leadSide: 'left' | 'right';
+  lineBelow: boolean;
+}
+export interface ReportStyle {
+  header: ReportHeaderStyle;
+  section: ReportBandStyle;
+  /* The small bold names over tables. */
+  label: ReportTextStyle;
 }
 
 /* A report frame: the page layout and sections a report template is built on. Templates on one frame
@@ -196,6 +238,8 @@ export interface ReportFrame {
   /* The system's own frame: can be edited, cannot be deleted. */
   builtIn: boolean;
   sections: FrameSection[];
+  /* The look of every report on this frame; the template gives only the heading text. */
+  style: ReportStyle;
   updatedAt: number;
   updatedBy: string;
 }

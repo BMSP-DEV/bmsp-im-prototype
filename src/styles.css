@@ -2414,13 +2414,54 @@ html[data-shortcuts='off'] .queue-foot {
   gap: var(--letter-gap);
   min-width: 0;
 }
-.rpt-sec-title {
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--letter-accent);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
+/* The frame's look (reportStyle.ts): the page header and each section title are bands, their text and the labels
+   take a text style. Values come as custom properties set on the element; height auto fits the text. */
+.rpt-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--band-h);
+  padding: 0 var(--band-pad);
+  background: var(--band-image) center / cover no-repeat, var(--band-fill);
+}
+.rpt-band[data-border='bottom'] {
+  border-bottom: 1px solid var(--band-line);
+}
+.rpt-band[data-border='box'] {
+  border: 1px solid var(--band-line);
+}
+.rpt-head[data-lead='right'] {
+  flex-direction: row-reverse;
+}
+/* The thin grey line a little under the page header. */
+.rpt-head[data-line] {
+  position: relative;
+  margin-bottom: 7px;
+}
+.rpt-head[data-line]::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 11px);
+  inset-inline: 0;
+  border-top: 1px solid #c8c8c8;
+}
+.rpt-logo {
+  flex: none;
+  height: var(--logo-h);
+  max-width: 40%;
+  object-fit: contain;
+}
+.rpt-txt {
+  color: var(--txt-color);
+  font-size: var(--txt-size);
+  font-weight: var(--txt-weight);
+  line-height: 1.3;
+  text-align: var(--txt-align);
+}
+.rpt-band-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .rpt-sec .mail-text {
   margin-top: 0;
@@ -2433,11 +2474,6 @@ html[data-shortcuts='off'] .queue-foot {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-.rpt-label {
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 18px;
 }
 /* A field shown by its key on the Templates page: the name it has in the incident, filled in when sent. Tinted
    in the template's accent so keys stand out from the template's own words. */
