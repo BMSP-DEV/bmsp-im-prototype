@@ -90,7 +90,7 @@ export function TemplateSelect({
     /* Modal, so the list scrolls with the wheel when it opens inside a sheet. */
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" role="combobox" aria-expanded={open} aria-label={`${label}: ${chosen?.name ?? 'none'}`} className={cn('w-full justify-between gap-2 font-normal pointer-coarse:min-h-11', className)}>
+        <Button variant="outline" role="combobox" aria-expanded={open} aria-label={`${label}: ${chosen?.name ?? none ?? 'none'}`} className={cn('w-full justify-between gap-2 font-normal pointer-coarse:min-h-11', className)}>
           <span className="min-w-0 truncate">{chosen?.name ?? none ?? 'Pick a template'}</span>
           {mark && mark.id === value && <span className="ml-auto flex-none text-xs text-muted-foreground">{mark.text}</span>}
           <ChevronsUpDown className={cn('flex-none text-muted-foreground', !(mark && mark.id === value) && 'ml-auto')} />
