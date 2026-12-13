@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileDown,
   FileLock2,
   Hourglass,
   Loader2,
@@ -59,7 +60,7 @@ import { deviceStatus } from '../devices';
 import { caseValue, defaultLabel, fieldLabel, riskHidden, statOf } from '../caseView';
 import { ViewSettingsSheet } from './ViewSettings';
 import { SlidersHorizontal } from 'lucide-react';
-import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Words, type Tone } from '../ui';
+import { ActorMark, EmptyState, Field, ICON, ICON_SM, IconTile, Modal, Person, Pill, Popover, SevTag, Sheet, StatusTag, Tabs, TenantStrip, Words, type Tone } from '../ui';
 import { EventWave, HeroAmbient, SlaDial } from '../viz';
 import type { Attachment, Customer, FieldItem, Incident, IocType, SendAttempt, SendCause, SendState, Status } from '../types';
 import { cn } from '@/components/lib/utils';
@@ -258,6 +259,9 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
   const canStep = closed ? canManage : canEdit;
   const canPdf = canEdit;
   const canResend = canEdit && inc.sentAt !== null && !closed;
+  /* The report download needs the templates it draws with. On a phone, with every tool on the row, Add to IoC
+     becomes an icon too, so More actions stays beside them. */
+  const canReport = can('templates');
 
   const panel = (t: Tab) => {
     switch (t) {
@@ -335,7 +339,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             </Button>
           )}
           {canIsolate && (
-            <Button variant="outline" title="Add values to this customer's IoC list" onClick={() => setSheet({ kind: 'isolate', preset: [] })}>
+            <Button variant="outline" title="Add values to this customer's IoC list" onClick={() => setSheet({ kind: 'isolate', preset: [] })} data-compact={canEdit && canDevice && canReport ? '' : undefined}>
               <ListPlus {...ICON} className="text-muted-foreground" />
               <span className="tool-label">Add to IoC</span>
             </Button>
@@ -346,6 +350,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
               <span className="tool-label">Contain</span>
             </Button>
           )}
+          {canReport && <ReportDownload inc={inc} />}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon" aria-label="More actions">
@@ -1667,6 +1672,58 @@ function HeldMailSheet({ id, inc, customer, now, canAct, onClose }: { id: string
       )}
       <MailPreview attempt={live} />
     </Sheet>
+  );
+}
+
+/* ---------- Report: the incident as a PDF, drawn with a report template ---------- */
+
+/* The mock renderer is busy on every third download, so its notice can be seen; trying again works. */
+let reportDownloads = 0;
+
+/* The incident as a PDF with a report template: the built-in one unless another is picked. The api answers the
+   file itself (GET /v1/tickets/{id}/report); this prototype only says what it would save. On a phone it is an icon. */
+function ReportDownload({ inc }: { inc: Incident }) {
+  const { templates, toast } = useStore();
+  const builtIn = templates.find((t) => t.kind === 'report' && t.builtIn);
+  /* '' is the built-in template, as the api reads a download with no template named. */
+  const [templateId, setTemplateId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const download = (close: () => void) => {
+    setBusy(true);
+    window.setTimeout(() => {
+      setBusy(false);
+      reportDownloads += 1;
+      if (reportDownloads % 3 === 0) {
+        toast('The report renderer is busy. Try again in a moment.');
+        return;
+      }
+      const name = templates.find((t) => t.id === templateId)?.name ?? builtIn?.name ?? 'the built-in template';
+      toast(`Prepared ${inc.id}.pdf with ${name}. This prototype does not create real files yet.`);
+      close();
+    }, 900);
+  };
+  return (
+    <Popover
+      align="right"
+      trigger={
+        <Button variant="outline" aria-label="Download report" title="Download this incident as a PDF" aria-busy={busy} data-compact="">
+          {busy ? <Loader2 {...ICON} className="animate-spin" /> : <FileDown {...ICON} className="text-muted-foreground" />}
+          <span className="tool-label">Report</span>
+        </Button>
+      }
+    >
+      {(close) => (
+        <div className="flex flex-col gap-3 p-2">
+          <Field label="Report template" hint="Filled with this incident's data. Each download is logged.">
+            <TemplateSelect kind="report" label="Report template" value={templateId} onChange={setTemplateId} none={builtIn?.name ?? 'Built-in template'} only={(t) => !t.builtIn} />
+          </Field>
+          <Button onClick={() => download(close)} disabled={busy} aria-busy={busy}>
+            {busy ? <Loader2 {...ICON} className="animate-spin" /> : <FileDown {...ICON} />}
+            {busy ? 'Preparing PDF' : 'Download PDF'}
+          </Button>
+        </div>
+      )}
+    </Popover>
   );
 }
 
