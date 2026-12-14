@@ -141,7 +141,7 @@ export const RESOURCES: ResourceDef[] = [
     label: 'Templates',
     group: 'Customer delivery',
     levels: ['none', 'view', 'edit', 'manage'],
-    adds: { view: 'View email and report templates', edit: 'Create and edit templates', manage: 'Delete templates and edit the template selection rules' },
+    adds: { view: 'View email and report templates', edit: 'Create and edit templates', manage: 'Delete templates, and edit report frames and letterheads' },
     customerMax: 'none',
     scoped: false,
   },

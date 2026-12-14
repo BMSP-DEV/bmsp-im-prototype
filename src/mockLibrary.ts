@@ -1,14 +1,14 @@
-import type { Template, TemplateBlock, TemplateLook, TemplateRule } from './types';
+import type { Template } from './types';
 
-/* The template library after a few years of service: about 210 report and 50 email templates, so the
-   Templates page and every template picker are seen at the size they have to handle. Most are old versions,
-   copies, drafts and one-off formats that no policy sends with; a handful are in use. Names, notes and dates
+/* The report template library after a few years of service: about 210 templates, so the Templates page and
+   every template picker are seen at the size they have to handle. Most are old versions, copies, drafts and
+   one-off formats that no policy sends with; a handful are in use. Email templates start clean: the only one
+   is the Default in mock.ts. Names, notes and dates
    are made up, and the same every load (a fixed seed). */
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 9, 2, 3, 0);
 const PEOPLE = ['นิดา ส.', 'กร ว.', 'ภาคิน ท.', 'อรทัย ม.', 'ธนพล ร.'];
-const ACCENTS = ['#1d5fd1', '#1e3a8a', '#0f766e', '#15803d', '#7c2d12', '#c2410c', '#b91c1c', '#6d28d9', '#374151'];
 
 let seed = 20261002;
 const rand = () => {
@@ -78,23 +78,7 @@ const SHAPES = {
 } as const;
 type Shape = keyof typeof SHAPES;
 
-const EMAIL_BLOCKS: TemplateBlock[] = ['greeting', 'opening', 'table', 'closing', 'signature', 'footnote'];
-/* Two in five emails carry a look of their own; the rest use the default look. A report's look is its frame's. */
-const lookFor = (): TemplateLook | undefined =>
-  rand() < 0.4
-    ? {
-        accent: pick(ACCENTS),
-        logo: pick(['soc', 'customer', 'none'] as const),
-        header: pick(['band', 'line', 'plain'] as const),
-        align: pick(['left', 'center'] as const),
-        table: pick(['lines', 'striped', 'boxed'] as const),
-        density: pick(['compact', 'comfortable'] as const),
-        blocks: EMAIL_BLOCKS.map((id) => ({ id, on: true })),
-      }
-    : undefined;
-
 let reportNo = 0;
-let mailNo = 0;
 const report = (name: string, note: string, shape: Shape, heading: string, when: number, id?: string): Template => {
   const { frameId, placements, texts } = SHAPES[shape];
   return {
@@ -111,32 +95,11 @@ const report = (name: string, note: string, shape: Shape, heading: string, when:
     updatedBy: pick(PEOPLE),
   };
 };
-const email = (name: string, note: string, subject: string, opening: string, when: number, id?: string): Template => ({
-  id: id ?? `mail-lib-${String(++mailNo).padStart(3, '0')}`,
-  kind: 'email',
-  name,
-  builtIn: false,
-  note,
-  subject,
-  banner: 'แจ้งเหตุการณ์ความปลอดภัย',
-  greeting: 'เรียน ทีมงาน {{customer_name}}',
-  opening,
-  includeReport: rand() < 0.8,
-  closing: 'หากต้องการข้อมูลเพิ่มเติม ตอบกลับอีเมลนี้ได้ทันที',
-  signature: 'ทีม SOC',
-  footnote: rand() < 0.5 ? 'อีเมลนี้ส่งจากระบบ IM2 โดยอัตโนมัติ' : undefined,
-  look: lookFor(),
-  updatedAt: when,
-  updatedBy: pick(PEOPLE),
-});
-
-/* Library templates that seed policies (policies.ts) and email rules send with, so their ids stay put. */
+/* Library templates that seed policies (policies.ts) send with, so their ids stay put. */
 export const LIB = {
   defender: 'rpt-lib-defender',
   securonix: 'rpt-lib-securonix',
   windows: 'rpt-lib-windows',
-  directMail: 'mail-lib-direct',
-  kkfMail: 'mail-lib-kkf',
 } as const;
 
 /* ---------- Reports ---------- */
@@ -272,34 +235,4 @@ for (let i = 0; i < 20; i++) {
   reports.push({ ...from, id: `rpt-lib-${String(++reportNo).padStart(3, '0')}`, name, note: i % 3 === 0 ? 'ยังไม่เสร็จ' : '', updatedAt: day(-90, 60), updatedBy: pick(PEOPLE) });
 }
 
-/* ---------- Emails ---------- */
-
-const mails: Template[] = [];
-for (const [code] of CUSTOMER_SOURCES)
-  for (const [variant, note] of [
-    ['formal', 'ถ้อยคำตามสัญญาบริการ'],
-    ['short', ''],
-    ['EN', 'ภาษาอังกฤษ'],
-  ])
-    mails.push(email(`${code} – notice ${variant}`, note, `[${code}] {{incident_id}} {{title}}`, 'SOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง', day(-400, 50), code === 'KKF' && variant === 'formal' ? LIB.kkfMail : undefined));
-for (const [cat, note] of CATEGORIES) mails.push(email(`${cat} notice`, note, `แจ้งเหตุ ${cat} {{incident_id}}`, `SOC ตรวจพบเหตุการณ์ประเภท ${cat} เมื่อ {{detected_at}}`, day(-300, 40)));
-for (const name of ['Escalation to on-call', 'Closing notice', 'Follow-up reminder', 'Weekly digest', 'Maintenance window', 'False positive notice', 'Request for information', 'Containment confirmation'])
-  mails.push(email(name, '', `${name} {{incident_id}}`, 'รายละเอียดตามด้านล่าง', day(-200, 55)));
-mails.push(email('Partner Sinority – notice', 'รูปแบบที่ Sinority กำหนด', '[Sinority] {{incident_id}} {{title}}', 'Sinority SOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง', day(-500, -100)));
-mails.push(email('Partner Sinority – notice EN', '', '[Sinority] {{incident_id}} {{title}}', 'Sinority SOC detected the incident below.', day(-500, -100)));
-mails.push(email('Partner Direct – notice', 'สำหรับลูกค้าที่ทำสัญญากับเราโดยตรง', '[{{customer_code}}] {{incident_id}} {{title}}', 'SOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง', day(-120, 20), LIB.directMail));
-for (let i = 0; i < 6; i++) {
-  let from = pick(mails);
-  const nameOf = (t: Template) => (i % 2 ? `${t.name} copy` : `Draft – ${t.name}`);
-  while (taken(mails, nameOf(from))) from = pick(mails);
-  mails.push({ ...from, id: `mail-lib-${String(++mailNo).padStart(3, '0')}`, name: nameOf(from), note: '', updatedAt: day(-60, 60), updatedBy: pick(PEOPLE) });
-}
-
-export const LIBRARY_TEMPLATES: Template[] = [...reports, ...mails];
-
-/* Email rules into the library: Direct customers get the Direct notice, except where their own rule wins
-   (PPE and MNR keep the formal mail), and KKF has its own. */
-export const LIBRARY_RULES: TemplateRule[] = [
-  { id: 'rule-lib-1', kind: 'email', customerId: null, partner: 'Direct', logSource: null, templateId: LIB.directMail },
-  { id: 'rule-lib-2', kind: 'email', customerId: 'kkf', partner: null, logSource: null, templateId: LIB.kkfMail },
-];
+export const LIBRARY_TEMPLATES: Template[] = reports;

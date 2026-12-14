@@ -4,7 +4,8 @@ import { fmtMinutes, navigate, plural, SEVERITY_LABEL, SEVERITY_ORDER, useRoute 
 import { ENCRYPTION_RULES } from '../mock';
 import { defaultSmtp, LINE_LABEL, LINES, needsAction, SMTP_KIND_LABEL, smtpOf, smtpProblem } from '../sends';
 import { siteRules } from '../policies';
-import { resolveTemplate } from '../templates';
+import { emailTemplateFor } from '../templates';
+import { TemplateSelect } from './templates/TemplateSelect';
 import { templateOf } from './policy/shared';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
@@ -516,9 +517,19 @@ function DeliverySettings({ customer }: { customer: Customer }) {
   const save = useSaveCustomer(customer);
   const [confirmOff, setConfirmOff] = useState(false);
   const setEncryption = (enabled: boolean) => save(enabled ? 'Turned on PDF encryption' : 'Turned off PDF encryption', (c) => ({ ...c, encryption: { ...c.encryption, enabled } }));
-  const { templates, rules, customers, smtps, sends, can, policies, policyDefaults, policyDefaultUse } = useStore();
+  const { templates, smtps, sends, can, policies, policyDefaults, policyDefaultUse } = useStore();
   const canEdit = can('customers', 'edit');
-  const mailTpl = resolveTemplate('email', customer, null, templates, rules, customers);
+  const mailTpl = emailTemplateFor(customer, templates);
+  /* No choice ("") means no automatic email: the customer is mailed only once an email template is picked. */
+  const setMailTemplate = (id: string) => {
+    if (!id) {
+      if (customer.emailTemplateId) save('Automatic incident email is off until an email template is picked', (c) => ({ ...c, emailTemplateId: null }));
+      return;
+    }
+    const picked = templates.find((t) => t.id === id && t.kind === 'email');
+    if (!picked || picked.id === customer.emailTemplateId) return;
+    save(`Incident email now uses ${picked.name}`, (c) => ({ ...c, emailTemplateId: picked.id }));
+  };
   /* Report templates by how many of this Site's policies pick each one; the Default also covers incidents opened by hand. */
   const reportUse = [
     ...siteRules(policies, policyDefaults, policyDefaultUse, customer.id)
@@ -651,14 +662,25 @@ function DeliverySettings({ customer }: { customer: Customer }) {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <SettingRow title="Templates this customer gets">
+          <SettingRow title="Email template" value={mailTpl.reason}>
+            {canEdit ? (
+              <TemplateSelect kind="email" label="Email template" none="Not set" className="w-[220px] max-md:w-[168px]" value={customer.emailTemplateId ?? ''} onChange={setMailTemplate} />
+            ) : (
+              <span className="text-[13px] leading-5">{customer.emailTemplateId ? mailTpl.template.name : 'Not set'}</span>
+            )}
+          </SettingRow>
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-2">
+          <SettingRow title="Report templates" value="Picked per policy in Auto Incident Policy">
             <Button variant="outline" size="sm" asChild>
               <a href="#/templates">{can('templates', 'edit') ? 'Manage templates' : 'View templates'}</a>
             </Button>
           </SettingRow>
           <Table>
             <TableBody>
-              <EffectiveRow label="Email" name={mailTpl.template.name} reason={mailTpl.reason} />
               {reportUse.map(({ template, count }) => (
                 <EffectiveRow
                   key={template.id}

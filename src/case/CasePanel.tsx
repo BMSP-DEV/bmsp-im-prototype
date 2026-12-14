@@ -9,6 +9,7 @@ import {
   FileLock2,
   Hourglass,
   Loader2,
+  Mail,
   MailQuestion,
   MailX,
   MoreHorizontal,
@@ -53,7 +54,7 @@ import { SecuronixMeta } from './SecuronixLink';
 import { ENCRYPTION_RULES, SOPS } from '../mock';
 import { MailPreview } from '../mail';
 import { judge, LINE_LABEL, LINES, needsAction, recipientsFor, SEND_CAUSE_FIX, SEND_CAUSE_LABEL, SEND_STATE_LABEL, smtpOf, smtpProblem } from '../sends';
-import { fill, letterheadFor, Letter, reportTemplateFor, resolveTemplate, type Resolved } from '../templates';
+import { emailTemplateFor, fill, InboxMail, letterheadFor, Letter, reportTemplateFor, type Resolved } from '../templates';
 import { useStore } from '../store';
 import { DeviceSheet } from '../pages/customers/DeviceSheet';
 import { deviceStatus } from '../devices';
@@ -90,7 +91,7 @@ const TAB_STRIP =
   'overflow-x-auto overflow-y-hidden border-b-0 bg-[linear-gradient(var(--line),var(--line))] bg-[length:100%_1px] bg-bottom bg-no-repeat px-4 pb-px [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-[43px]';
 
 type Tab = 'overview' | 'data' | 'sla' | 'timeline' | 'chat' | 'people' | 'log';
-type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] } | { kind: 'device' };
+type SheetState = null | { kind: 'send' } | { kind: 'review'; id: string } | { kind: 'close' } | { kind: 'isolate'; preset: string[] } | { kind: 'device' } | { kind: 'email' };
 
 export function CasePanel({ id, mode }: { id: string; mode: 'pane' | 'page' }) {
   const { incidents, seesCustomer, customerOf } = useStore();
@@ -351,6 +352,12 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
             </Button>
           )}
           {canReport && <ReportDownload inc={inc} />}
+          {canReport && (
+            <Button variant="outline" aria-label="Preview email" title="Preview this incident's email, filled with its data" data-compact="" onClick={() => setSheet({ kind: 'email' })}>
+              <Mail {...ICON} className="text-muted-foreground" />
+              <span className="tool-label">Email</span>
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon" aria-label="More actions">
@@ -466,6 +473,7 @@ function CaseBody({ inc, customer, mode }: { inc: Incident; customer: Customer; 
         />
       )}
       {sheet?.kind === 'device' && <DeviceSheet inc={inc} customer={customer} onClose={closeSheet} />}
+      {sheet?.kind === 'email' && <EmailPreviewSheet inc={inc} customer={customer} onClose={closeSheet} />}
       {customizing && <ViewSettingsSheet customer={customer} inc={inc} onClose={() => setCustomizing(false)} />}
     </article>
   );
@@ -1167,10 +1175,10 @@ function CauseAlert({ cause, detail, lead, tone, smtpId, customerId }: { cause: 
 }
 
 function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
-  const { updateIncident, toast, templates, rules, customers, smtps, sendCase, can, letterheads, policies, policyDefaults, policyDefaultUse } = useStore();
+  const { updateIncident, toast, templates, smtps, sendCase, can, letterheads, policies, policyDefaults, policyDefaultUse } = useStore();
   const [picked, setPicked] = useState(() => customer.departments.filter((d) => d.autoSend || d.id === inc.departmentId).map((d) => d.id));
   const autoReport = reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse);
-  const autoMail = resolveTemplate('email', customer, null, templates, rules, customers);
+  const autoMail = emailTemplateFor(customer, templates);
   const [reportId, setReportId] = useState(autoReport.template.id);
   const [mailId, setMailId] = useState(autoMail.template.id);
   const report = templates.find((t) => t.id === reportId) ?? autoReport.template;
@@ -1184,16 +1192,15 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
   const rule = ENCRYPTION_RULES.find((r) => r.id === customer.encryption.rule);
   const smtp = smtpOf(customer, smtps);
   const senderDown = smtpProblem(smtp);
-  /* The mail's wording for this one send. Null means exactly what the template says. */
-  const [custom, setCustom] = useState<{ subject: string; opening: string; closing: string } | null>(null);
+  /* The subject for this one send. Null means exactly what the template says; the body is always the template's. */
+  const [custom, setCustom] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const written = { subject: fill(mail.subject, inc, customer), opening: fill(mail.opening, inc, customer), closing: fill(mail.closing, inc, customer) };
-  const text = custom ?? written;
-  const edited = custom !== null && (custom.subject !== written.subject || custom.opening !== written.opening || custom.closing !== written.closing);
+  const written = fill(mail.subject, inc, customer);
+  const subject = custom ?? written;
+  const edited = custom !== null && custom !== written;
   const chosen = customer.departments.filter((d) => picked.includes(d.id));
   const lines = LINES.map((line) => ({ line, contacts: chosen.filter((d) => d.line === line).flatMap((d) => d.contacts) }));
   const hasTo = lines[0].contacts.length > 0;
-  const write = (patch: Partial<typeof written>) => setCustom({ ...text, ...patch });
   const backToTemplate = () => {
     setCustom(null);
     setEditing(false);
@@ -1212,8 +1219,8 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         departmentIds: picked,
         emailTemplateId: mail.id,
         reportTemplateId: report.id,
-        subject: text.subject,
-        mailEdit: edited ? text : undefined,
+        subject,
+        subjectEdit: edited ? subject : undefined,
         pdfByHand: manual.current,
       });
       setSending(false);
@@ -1233,7 +1240,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
       dirty={edited}
       footer={
         <>
-          <Button size="lg" disabled={!hasTo || !pdfReady || sending || !text.subject.trim()} aria-busy={sending} onClick={send}>
+          <Button size="lg" disabled={!hasTo || !pdfReady || sending || !subject.trim()} aria-busy={sending} onClick={send}>
             {sending ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
             Send to {plural(picked.length, 'department')}
           </Button>
@@ -1332,7 +1339,7 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
         </Field>
 
         {/* The mail as the customer will receive it: sender, the three recipient lines, subject, body, attachment.
-            The button on its top right opens the wording for this one send; the template stays as it is. */}
+            The button on its top right opens the subject for this one send; the template stays as it is. */}
         <FieldRoot aria-labelledby={`mail-${inc.id}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <FieldTitle className="text-[13px] leading-5 text-ink-2" id={`mail-${inc.id}`}>
@@ -1344,9 +1351,9 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
                 Revert to template
               </Button>
             )}
-            <Button variant="outline" size="sm" className="ml-auto" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : (setCustom(text), setEditing(true)))}>
+            <Button variant="outline" size="sm" className="ml-auto" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : (setCustom(subject), setEditing(true)))}>
               {editing ? <Check {...ICON_SM} /> : <Pencil {...ICON_SM} className="text-muted-foreground" />}
-              {editing ? 'Done' : 'Edit'}
+              {editing ? 'Done' : 'Edit subject'}
             </Button>
           </div>
           <article className={`paper mailmsg ${editing ? 'is-editing' : ''}`} aria-labelledby={`mail-${inc.id}`}>
@@ -1379,26 +1386,11 @@ function SendSheet({ inc, customer, onClose }: { inc: Incident; customer: Custom
                 ))}
               <div>
                 <dt>Subject</dt>
-                <dd>{editing ? <Input aria-label="Email subject" value={text.subject} onChange={(e) => write({ subject: e.target.value })} /> : <b className="mailmsg-subject">{text.subject}</b>}</dd>
+                <dd>{editing ? <Input aria-label="Email subject" value={subject} onChange={(e) => setCustom(e.target.value)} /> : <b className="mailmsg-subject">{subject}</b>}</dd>
               </div>
             </dl>
             <div className="mailmsg-body">
-              <Letter
-                tpl={mail}
-                report={report}
-                inc={inc}
-                customer={customer}
-                letterhead={letterheadFor(customer, letterheads)}
-                text={text}
-                slots={
-                  editing
-                    ? {
-                        opening: <Textarea aria-label="Opening" rows={3} value={text.opening} onChange={(e) => write({ opening: e.target.value })} />,
-                        closing: <Textarea aria-label="Closing" rows={2} value={text.closing} onChange={(e) => write({ closing: e.target.value })} />,
-                      }
-                    : undefined
-                }
-              />
+              <Letter tpl={mail} inc={inc} customer={customer} letterhead={letterheadFor(customer, letterheads)} />
             </div>
             {pdfReady && (
               <div className="mailmsg-attach">
@@ -1727,8 +1719,34 @@ function ReportDownload({ inc }: { inc: Incident }) {
   );
 }
 
-/* Shows the template picked automatically and why; a change applies to this send only. */
-function TemplatePick({ label, kind, value, auto, onChange }: { label: string; kind: 'report' | 'email'; value: string; auto: Resolved; onChange: (id: string) => void }) {
+/* This incident's email as the customer would get it now: the customer's email template (or another, to compare)
+   filled with the incident's data, in their letterhead, from their mail sender to their auto-send departments. */
+function EmailPreviewSheet({ inc, customer, onClose }: { inc: Incident; customer: Customer; onClose: () => void }) {
+  const { templates, letterheads, smtps } = useStore();
+  const auto = emailTemplateFor(customer, templates);
+  const [mailId, setMailId] = useState(auto.template.id);
+  const mail = templates.find((t) => t.id === mailId && t.kind === 'email') ?? auto.template;
+  const line = (l: 'to' | 'cc') => customer.departments.filter((d) => d.autoSend && d.line === l).flatMap((d) => d.contacts.map((c) => c.email));
+  return (
+    <Sheet
+      title="Email preview"
+      width={720}
+      onClose={onClose}
+      footer={
+        <Button variant="outline" size="lg" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <TenantStrip customer={customer} />
+      <TemplatePick label="Email template" kind="email" value={mail.id} auto={auto} onChange={setMailId} preview />
+      <InboxMail mail={mail} inc={inc} customer={customer} letterhead={letterheadFor(customer, letterheads)} smtp={smtpOf(customer, smtps)} to={line('to')} cc={line('cc')} encrypted={customer.encryption.enabled} />
+    </Sheet>
+  );
+}
+
+/* Shows the template picked automatically and why; a change applies to this send (or this preview) only. */
+function TemplatePick({ label, kind, value, auto, onChange, preview }: { label: string; kind: 'report' | 'email'; value: string; auto: Resolved; onChange: (id: string) => void; preview?: boolean }) {
   const changed = value !== auto.template.id;
   return (
     <Field
@@ -1736,7 +1754,7 @@ function TemplatePick({ label, kind, value, auto, onChange }: { label: string; k
       hint={
         changed ? (
           <>
-            Changed for this send. The automatic choice is {auto.template.name}.{' '}
+            Changed for this {preview ? 'preview' : 'send'}. The automatic choice is {auto.template.name}.{' '}
             <Button variant="link" size="inline" onClick={() => onChange(auto.template.id)}>
               Use it
             </Button>

@@ -127,7 +127,7 @@ export function NumberField({
 
 /* A colour in one box: the browser's colour picker as a swatch at the start, then the hex. With `none`, empty means
    no colour: the swatch shows a slash and an × at the end clears the colour. `bare` is for a cell of a joined toolbar. */
-function ColorField({ label, value, onChange, none, bare, className }: { label: string; value: string; onChange: (hex: string) => void; none?: boolean; bare?: boolean; className?: string }) {
+export function ColorField({ label, value, onChange, none, bare, className }: { label: string; value: string; onChange: (hex: string) => void; none?: boolean; bare?: boolean; className?: string }) {
   const [typed, setTyped] = useState<string | null>(null);
   const shown = typed ?? value;
   return (

@@ -1,11 +1,10 @@
 import { plural } from './lib';
-import { LIBRARY_RULES, LIBRARY_TEMPLATES } from './mockLibrary';
+import { LIBRARY_TEMPLATES } from './mockLibrary';
 import { DEFAULT_REPORT_STYLE } from './reportStyle';
 import type {
   Letterhead,
   ReportFrame,
   Template,
-  TemplateRule,
   Activity,
   Comment,
   Contact,
@@ -45,7 +44,7 @@ export const ENCRYPTION_RULES = [
 
 const T0 = Date.UTC(2026, 9, 2, 3, 0);
 
-/* Report frames: the layouts report templates are built on. Slot ids are what templates place fields into. */
+/* Frames: the layouts templates are built on, each for report or email templates, with one built-in per kind. Slot ids are what templates place fields into. */
 /* A small PNG for the brief's image slot: what a template uploads, kept as a data URL as the prototype keeps pictures. */
 const BRIEF_DIAGRAM =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAtAAAADcBAMAAACrJIv9AAAAFVBMVEX////19/vIztgVgD1rcoAdX9HCQQwHzBp5AAAEiUlEQVR42u3dTY6jMBCGYTQI9ihJH2BOQJQToEGzThbZ05vc/wjT9KR78sc4+KPKSXi/A7SbRyUL7HKc7YlLMgiABpoADTTQxAe6Ii4BGmigCdBAAw0B0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgANNAEaaKAJ0EAToIEGmgD92tAr4Sex5H/r7RAfefDFJj7jobUfH9tpj3qQ8q4NvpGyHgm9En/mLVk9yzW90KA346BX8g/qJXSWpFXnIelscOLYZvHRJo8PqU4YXJs8PqRqYfDBySMbKmjF+VNaKehOGlwp6YXm/Ck9DloaLSs0aG3wUoPWBs9HQasF3Zf0Ln7m6MTBhblDLei+pNd3Q8sFrZS0XNBKScsFPVjSA9BqQfclHQ3dyYML0LU8ONCPB63PHP3csYudovXBy9hJWp85+rljDTTQQAMNNNBAAw000EAnhN6H16vtoA/h9Wo76E14vXo66OLrVqIU0OVxEyUJdH7cRPGBLv7d/+QPXX5vVyWAzr+3qzygi9Obtryhy5ONQXfo/GRj0AH6dAd26w19ugPbeUOf7sDW5tDF+eVxvtDl2V63M3R+ttdtDn3eVLD1hT5vKuh8oc+bCmpj6OLyPkRP6PKifcMVOr9o3zCGvuyT2XpCX/bJdJ7Ql30ytSl0cX3Fpx90edWR5AidX3UkAf0K0Nc9dls/6Oseu84P+rrHrgb6+aGLW/cwe0GXN9pG3aDzG22jQAMN9J3QtzrOt17QtzrOOy/oWx3nNdBA/yfLlNDLOUE3KaGbGUG3TULo4+DzgG5TQrdzgm5TQrdzgm5SQjczgm5TQrcPBG35Zfj5rG2iL8OvwefwCf73WZuU0M2MoNsmIXTbPAp0zHr08RnuzqTr0WMHf+aF/7HP2qaEbh8FOmLPcPSz/p5wz3D04L+ed3N2uor2gH6UzdmIvo7p5uiIvo7p5mjnvg7DTqXgW4dlp1LwrcO9U8mu9y74Hm3Zexd8j3bvvbPrJg1+GVp2kwa/DP27Sc36o4NrHZb90cG1Dv/+aLOO/+DqnWXHf3D1LkHHv9UZluB6tOUZluB6dIIzLFansoI7LJansoI7LClOZRmdMwzuGVqeMwzuGSY5Z5iZnJwN7oJnhidng7vg2escUV6mPKK85Cw4h+6BBhpooIEGGmigp4f+8TMcM+iIwaeDjhgcaKCBBhpooIEGGmiggQYaaKBZ62BRCWiggQYaaKCBBhpooJ8fmvsMMy6OfDFo7px1uXOWW5SdblHmXnCve8G56d7ppvtqr0nvhZmjnzsk6YMwc/RzhyS9GZg5hqBXezXxj9qXtBhh8MVGTTUGWpauqoTS0uALE+dB6Epz3knPWmnO79rgmvN6LLRU05Wat1T1rNb04B/NKuISoIEGmgANNNAQAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00ARpooAnQQBOggQaaAA00uRf6D5eYWuSmDKKVAAAAAElFTkSuQmCC';
@@ -53,6 +52,7 @@ const BRIEF_DIAGRAM =
 export const REPORT_FRAMES: ReportFrame[] = [
   {
     id: 'frm-standard',
+    kind: 'report',
     name: 'Standard incident report',
     builtIn: true,
     note: 'Summary, details, analysis and evidence. Fits most incidents.',
@@ -93,6 +93,7 @@ export const REPORT_FRAMES: ReportFrame[] = [
   },
   {
     id: 'frm-brief',
+    kind: 'report',
     name: 'One-page brief',
     builtIn: false,
     note: 'Short, for management. One list of facts and what to do.',
@@ -122,6 +123,7 @@ export const REPORT_FRAMES: ReportFrame[] = [
   },
   {
     id: 'frm-technical',
+    kind: 'report',
     name: 'Technical detail',
     builtIn: false,
     note: 'For the customer\'s IT team: indicators, timeline and the raw log.',
@@ -149,9 +151,44 @@ export const REPORT_FRAMES: ReportFrame[] = [
     updatedAt: T0 + 2 * 86_400_000,
     updatedBy: 'กร ว.',
   },
+  {
+    id: 'frm-email',
+    kind: 'email',
+    name: 'Incident email',
+    builtIn: true,
+    note: 'Short enough to read in a mail app: a summary, key facts, analysis and next steps. The PDF carries the rest.',
+    /* One section, its slots the email's blocks top to bottom. */
+    sections: [
+      {
+        id: 'body',
+        title: '',
+        slots: [
+          { id: 'eml-greeting', kind: 'fixed', name: 'Greeting', text: 'เรียน ผู้เกี่ยวข้อง' },
+          { id: 'eml-summary', kind: 'longtext', name: 'Summary' },
+          { id: 'eml-facts', kind: 'text', name: 'Key facts', columns: 2 },
+          { id: 'eml-analysis', kind: 'longtext', name: 'Analysis' },
+          { id: 'eml-next-steps', kind: 'longtext', name: 'Next steps' },
+          { id: 'eml-iocs', kind: 'table', name: 'Indicators' },
+          { id: 'eml-divider', kind: 'divider', name: '' },
+          { id: 'eml-signature', kind: 'fixed', name: 'Signature', text: 'ศูนย์ปฏิบัติการความปลอดภัย (SOC)' },
+          {
+            id: 'eml-footer',
+            kind: 'fixed',
+            name: 'Confidentiality note',
+            tone: 'muted',
+            text: 'อีเมลนี้ส่งโดยศูนย์ปฏิบัติการความปลอดภัย (SOC) สำหรับผู้รับที่ระบุเท่านั้น หากมีข้อสงสัยเกี่ยวกับเหตุการณ์ {{incident_id}} โปรดติดต่อทีม SOC',
+          },
+        ],
+      },
+    ],
+    style: DEFAULT_REPORT_STYLE,
+    updatedAt: T0 + 3 * 86_400_000,
+    updatedBy: 'อรทัย ม.',
+  },
 ];
 
-/* One library of templates for every customer. Which customer gets which is chosen in Auto Incident. */
+/* One library of templates for every customer. A report template is picked per policy in Auto Incident Policy,
+   an email template per customer in Customers > Incident delivery. */
 export const TEMPLATES: Template[] = [
   {
     id: 'rpt-default',
@@ -231,38 +268,23 @@ export const TEMPLATES: Template[] = [
     kind: 'email',
     name: 'Default',
     builtIn: true,
-    note: 'ใส่ตารางจาก template รายงานให้อัตโนมัติ ไม่ต้องตั้งต่อลูกค้า',
-    subject: '[{{customer_code}}] {{incident_id}} {{title}}',
-    banner: 'แจ้งเหตุการณ์ความปลอดภัย',
-    greeting: 'เรียน ทีมงาน {{customer_name}}',
-    opening: 'SOC ตรวจพบเหตุการณ์ตามรายละเอียดด้านล่าง',
-    includeReport: true,
-    closing: 'หากต้องการข้อมูลเพิ่มเติม ตอบกลับอีเมลนี้ได้ทันที',
-    signature: 'ทีม SOC',
-    footnote: 'อีเมลนี้ส่งจากระบบ IM2 โดยอัตโนมัติ',
+    note: 'Built-in email template. A customer gets automatic email only after picking an email template',
+    subject: '{{incident_id}} {{title}}',
+    heading: 'Security incident notice',
+    frameId: 'frm-email',
+    placements: {
+      'eml-facts': ['title', 'priority', 'severity', 'status', 'rule_name', 'hostname', 'src_ip', 'dst_ip', 'username', 'assignee'],
+      'eml-iocs': ['iocs'],
+    },
+    texts: {
+      'eml-summary': 'ศูนย์ปฏิบัติการความปลอดภัย (SOC) ตรวจพบเหตุการณ์ {{incident_id}} ของ {{customer_name}} เมื่อ {{detected_at}} รายละเอียดดังนี้',
+      'eml-analysis': '{{root_cause}}',
+      'eml-next-steps': '{{resolution_summary}}',
+    },
     updatedAt: T0,
     updatedBy: 'อรทัย ม.',
   },
-  {
-    id: 'mail-formal',
-    kind: 'email',
-    name: 'เมลแบบทางการ',
-    builtIn: false,
-    note: 'สำหรับลูกค้าที่ต้องการถ้อยคำตามสัญญาบริการ',
-    subject: 'แจ้งเหตุการณ์ความปลอดภัย {{incident_id}} ระดับ{{severity}}',
-    banner: 'หนังสือแจ้งเหตุการณ์ความปลอดภัย',
-    greeting: 'เรียน ผู้รับผิดชอบระบบสารสนเทศ {{customer_name}}',
-    opening: 'ตามสัญญาบริการเฝ้าระวังความปลอดภัย SOC ขอแจ้งเหตุการณ์ที่ตรวจพบเมื่อ {{detected_at}} ดังนี้',
-    includeReport: true,
-    tableTitle: 'รายละเอียดเหตุการณ์ {{incident_id}}',
-    closing: 'ขอแสดงความนับถือ',
-    signature: 'ศูนย์ปฏิบัติการความปลอดภัย (SOC)',
-    footnote: 'โปรดอย่าส่งต่ออีเมลนี้นอกองค์กร',
-    look: { accent: '#1e3a8a', logo: 'soc', header: 'line', align: 'center', table: 'boxed', density: 'comfortable', blocks: [{ id: 'greeting', on: true }, { id: 'opening', on: true }, { id: 'table', on: true }, { id: 'closing', on: true }, { id: 'signature', on: true }, { id: 'footnote', on: true }] },
-    updatedAt: T0 + 86_400_000,
-    updatedBy: 'นิดา ส.',
-  },
-  /* About 260 more, as a library that has been in use for a few years (mockLibrary.ts). */
+  /* About 210 more report templates, as a library that has been in use for a few years (mockLibrary.ts). */
   ...LIBRARY_TEMPLATES,
 ];
 
@@ -309,13 +331,6 @@ export const LETTERHEADS: Letterhead[] = [
   },
 ];
 
-/* Email templates only: the report template is picked per policy in Auto Incident Policy (policies.ts). */
-export const TEMPLATE_RULES: TemplateRule[] = [
-  { id: 'rule-5', kind: 'email', customerId: 'ppe', partner: null, logSource: null, templateId: 'mail-formal' },
-  { id: 'rule-6', kind: 'email', customerId: 'mnr', partner: null, logSource: null, templateId: 'mail-formal' },
-  ...LIBRARY_RULES,
-];
-
 function dept(id: string, name: string, type: Department['type'], autoSend: boolean, contacts: [string, string][], line: RecipientLine = 'to'): Department {
   return { id, name, type, autoSend, line, contacts: contacts.map(([n, email]): Contact => ({ name: n, email })) };
 }
@@ -340,6 +355,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([15, 240], [30, 480], [60, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'customer-date' },
     smtpId: null,
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: true,
     logSources: ['Securonix', 'Microsoft Defender', 'Windows Security', 'Proofpoint'],
     kpi: { closed: 212, mttd: 11.4, mttdWithin: 97.2, mttr: 176, mttrWithin: 94.8 },
@@ -361,6 +377,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([10, 120], [20, 240], [60, 720], [240, 2880]),
     encryption: { enabled: true, rule: 'fixed' },
     smtpId: 'smtp-ppe',
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: true,
     logSources: ['Microsoft Defender', 'FortiGate'],
     kpi: { closed: 148, mttd: 8.2, mttdWithin: 98.6, mttr: 104, mttrWithin: 92.1 },
@@ -380,6 +397,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([30, 480], [60, 960], [120, 2880], [480, 7200]),
     encryption: { enabled: true, rule: 'customer-date' },
     smtpId: 'smtp-o365',
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: true,
     logSources: ['Securonix', 'Proofpoint'],
     kpi: { closed: 96, mttd: 24.7, mttdWithin: 93.4, mttr: 412, mttrWithin: 90.3 },
@@ -398,6 +416,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([15, 240], [30, 480], [90, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'case-customer' },
     smtpId: 'smtp-wri',
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: false,
     logSources: ['Securonix', 'Palo Alto'],
     kpi: { closed: 131, mttd: 12.9, mttdWithin: 95.5, mttr: 203, mttrWithin: 93.7 },
@@ -419,6 +438,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([10, 180], [30, 360], [60, 1440], [240, 4320]),
     encryption: { enabled: true, rule: 'fixed' },
     smtpId: 'smtp-o365',
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: true,
     logSources: ['Palo Alto', 'Windows Security'],
     kpi: { closed: 87, mttd: 9.8, mttdWithin: 96.1, mttr: 158, mttrWithin: 91.2 },
@@ -437,6 +457,7 @@ export const CUSTOMERS: Customer[] = [
     sla: sla([30, 480], [60, 960], [120, 2880], [480, 7200]),
     encryption: { enabled: false, rule: 'customer-date' },
     smtpId: null,
+    emailTemplateId: 'mail-default',
     reviewBeforeSend: false,
     logSources: ['Microsoft Defender'],
     kpi: { closed: 54, mttd: 21.3, mttdWithin: 94.4, mttr: 365, mttrWithin: 95.0 },

@@ -39,7 +39,10 @@ export interface Customer {
   smtpId: string | null;
   /* Mail that the Auto Incident Policy prepares waits for an analyst to check it before it goes out. */
   reviewBeforeSend: boolean;
-  /* The log sources this customer sends; templates are chosen per case, not stored here. */
+  /* The email template this customer's incident mail is drawn with; null is the Default email template.
+     The report template is chosen per policy in Auto Incident Policy. */
+  emailTemplateId: string | null;
+  /* The log sources this customer sends. */
   logSources: string[];
   kpi: { closed: number; mttd: number; mttdWithin: number; mttr: number; mttrWithin: number };
   /* How this Site numbers new incidents, e.g. TRCS-INC-000001. Incidents made before keep their numbers. */
@@ -111,8 +114,8 @@ export interface Delivery {
   /* Which templates this send used, so a report can be traced back later. */
   reportTemplateId?: string;
   emailTemplateId?: string;
-  /* Set only when the analyst changed the mail's wording for this one send: what was actually sent. */
-  mailEdit?: { subject: string; opening: string; closing: string };
+  /* Set only when the analyst changed the subject for this one send: the subject actually sent. */
+  subjectEdit?: string;
 }
 
 export type TemplateKind = 'report' | 'email';
@@ -124,7 +127,8 @@ export interface Template {
   /* The system default for its kind: always exists, can be edited, cannot be deleted. */
   builtIn: boolean;
   note: string;
-  /* Report: its heading, the frame it is laid out on, and what fills the frame's slots, each by slot id.
+  /* Report and email alike: a heading, the frame it is laid out on, and what fills the frame's slots, each by slot id.
+     A report is drawn as PDF pages, an email as an HTML message; both from the same frame.
      placements: the case fields in a text slot, in order, or the one field of a table slot. A field may sit in more than one slot.
      texts: what a longtext or markdown slot says, with {{placeholders}}, up to 8000 characters.
      images: the picture in an image slot. The api keeps an uploaded image's id; the prototype keeps a data URL. */
@@ -133,43 +137,15 @@ export interface Template {
   placements?: Record<string, string[]>;
   texts?: Record<string, string>;
   images?: Record<string, string>;
-  /* Email: text with {{placeholders}}, and whether the report table goes into the body. */
+  /* Email only: the subject line, with {{placeholders}} of text fields from the field dictionary. */
   subject?: string;
-  opening?: string;
-  includeReport?: boolean;
-  closing?: string;
-  /* Email text blocks set on the Templates page; every one takes {{placeholders}}: the line in the header,
-     the greeting, the title over the table, the signature and a small note at the end. A report's fixed
-     text lives in its frame instead. */
-  banner?: string;
-  greeting?: string;
-  tableTitle?: string;
-  signature?: string;
-  footnote?: string;
-  /* Report: the names the report shows for fields, by field key, where they differ from the dictionary's. */
+  /* The names the template shows for fields, by field key, where they differ from the dictionary's. */
   fieldLabels?: Record<string, string>;
-  /* How it looks; missing means the default look (see templates.tsx lookOf). */
-  look?: TemplateLook;
   updatedAt: number;
   updatedBy: string;
 }
 
-export type TemplateBlock = 'greeting' | 'opening' | 'table' | 'closing' | 'signature' | 'footnote';
-
-/* A template's look, set with plain controls (no drag and drop). Blocks are listed in the order they render. */
-export interface TemplateLook {
-  accent: string;
-  logo: 'soc' | 'customer' | 'none' | 'upload';
-  logoData?: string;
-  logoName?: string;
-  header: 'band' | 'line' | 'plain' | 'none';
-  align: 'left' | 'center';
-  table: 'lines' | 'striped' | 'boxed';
-  density: 'compact' | 'comfortable';
-  blocks: { id: TemplateBlock; on: boolean }[];
-}
-
-/* ---------- Report frames ---------- */
+/* ---------- Frames (report and email) ---------- */
 
 /* What a field from the dictionary is: a short value, a paragraph, or rows. Set in code, never by a template. */
 export type DictType = 'text' | 'longtext' | 'table';
@@ -177,16 +153,23 @@ export type DictType = 'text' | 'longtext' | 'table';
 /* A place in a frame section. The frame only shapes it; the template fills it. fixed is text typed into the frame
    itself, with {{placeholders}}. text takes case fields, which the template picks, and lays them out in 1 or 2
    columns. table takes one table field and shows its first `columns` columns (1 to 8), or every column when unset.
-   longtext and markdown take text the template writes, image a picture it uploads. */
-export type SlotKind = 'fixed' | 'text' | 'longtext' | 'table' | 'markdown' | 'image';
+   longtext and markdown take text the template writes, image a picture it uploads. divider is a line across an
+   email, and only an email frame has it. */
+export type SlotKind = 'fixed' | 'text' | 'longtext' | 'table' | 'markdown' | 'image' | 'divider';
+/* How a fixed slot of an email frame draws its text: as the message, or small and grey, for a footer. */
+export type SlotTone = 'normal' | 'muted';
 export interface FrameSlot {
   id: string;
   kind: SlotKind;
   name: string;
   text?: string;
   columns?: number;
+  /* Email frames, fixed slots only. Absent is normal. */
+  tone?: SlotTone;
 }
 
+/* A report frame's sections are its page's sections. An email frame has exactly one, id 'body', with no title and
+   no style of its own: its slots are the email's blocks, top to bottom. */
 export interface FrameSection {
   id: string;
   title: string;
@@ -229,16 +212,19 @@ export interface ReportStyle {
   label: ReportTextStyle;
 }
 
-/* A report frame: the page layout and sections a report template is built on. Templates on one frame
-   look alike and differ in the fields they put into its slots. Editing a frame changes every template on it. */
+/* A frame: the layout and sections templates are built on. Templates on one frame look alike and differ in the
+   fields they put into its slots. Editing a frame changes every template on it. */
 export interface ReportFrame {
   id: string;
+  /* Which templates it is for, set when it is made and never changed: a report frame carries only report
+     templates, an email frame only email templates. */
+  kind: TemplateKind;
   name: string;
   note: string;
-  /* The system's own frame: can be edited, cannot be deleted. */
+  /* The system's own frame of its kind: one per kind, can be edited, cannot be deleted. */
   builtIn: boolean;
   sections: FrameSection[];
-  /* The look of every report on this frame; the template gives only the heading text. */
+  /* The look of every report and email on this frame; the template gives only the heading text. */
   style: ReportStyle;
   updatedAt: number;
   updatedBy: string;
@@ -260,16 +246,6 @@ export interface Letterhead {
   border: 'none' | 'line' | 'double';
   updatedAt: number;
   updatedBy: string;
-}
-
-/* Empty conditions mean "any". The most specific matching rule wins: customer, then Partner, then log source. */
-export interface TemplateRule {
-  id: string;
-  kind: TemplateKind;
-  customerId: string | null;
-  partner: string | null;
-  logSource: string | null;
-  templateId: string;
 }
 
 export type SopKind = 'auth' | 'malware' | 'network' | 'phish' | 'priv' | 'web' | 'policy';
@@ -550,7 +526,7 @@ export interface LogSource {
   /* OS or platform, e.g. PAN-OS 11.1. */
   platform: string;
   category: SourceCategory;
-  /* Log Source Name. The same names template rules use (Palo Alto, FortiGate, Microsoft Defender ...). */
+  /* Log Source Name (Palo Alto, FortiGate, Microsoft Defender ...), as the SIEM names it. */
   product: string;
   /* false: kept in the list but not watched, with the reason (retired, under maintenance). */
   watch: boolean;

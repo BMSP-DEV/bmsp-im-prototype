@@ -1,11 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, ImageUp, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, Eye, ImageUp, Trash2, X } from 'lucide-react';
 import { fmtDate, plural } from '../../lib';
 import { smtpOf } from '../../sends';
 import { useStore } from '../../store';
-import { ACCENTS, BLOCK_LABEL, contrastOnWhite, fill, InboxMail, letterheadFor, HEX, Letter, lookOf, ReportPages, reportTemplateFor, resolveTemplate } from '../../templates';
+import { ACCENTS, contrastOnWhite, emailTemplateFor, fill, InboxMail, letterheadFor, HEX, Letter, ReportPages, reportTemplateFor } from '../../templates';
 import { EmptyState, Field, ICON_SM, Pill, Segmented, Toggle } from '../../ui';
-import type { Customer, Letterhead, Incident, Template, TemplateKind, TemplateLook } from '../../types';
+import type { Customer, Letterhead, Incident, Template, TemplateKind } from '../../types';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -183,135 +183,14 @@ function ColorPicker({ label, value, onChange, disabled }: { label: string; valu
   );
 }
 
-/* ---------- Look (IM-25): every choice is a plain control, saved with the template ---------- */
-
-export function LookForm({ draft, onChange }: { draft: Template; onChange: (patch: Partial<Template>) => void }) {
-  const look = lookOf(draft);
-  const set = (patch: Partial<TemplateLook>) => {
-    const next = { ...look, ...patch };
-    /* The table switch in an email is the same value as "Report table" in the content. */
-    const table = next.blocks.find((b) => b.id === 'table');
-    onChange(draft.kind === 'email' && table ? { look: next, includeReport: table.on } : { look: next });
-  };
-  const move = (i: number, by: -1 | 1) => {
-    const blocks = [...look.blocks];
-    [blocks[i], blocks[i + by]] = [blocks[i + by], blocks[i]];
-    set({ blocks });
-  };
-  return (
-    <FieldGroup className="form">
-      <Field label="Accent colour">
-        <ColorPicker label="Accent colour" value={look.accent} onChange={(accent) => set({ accent })} />
-      </Field>
-      <Field label="Logo">
-        <div className="flex flex-col gap-2">
-          <ChipRadio
-            label="Logo"
-            value={look.logo}
-            onChange={(logo) => set({ logo })}
-            options={[
-              { id: 'soc', label: 'SOC mark' },
-              { id: 'customer', label: "Customer's logo" },
-              { id: 'upload', label: 'Own image' },
-              { id: 'none', label: 'No logo' },
-            ]}
-          />
-          {look.logo === 'upload' && (
-            <LogoUpload name={look.logoData ? look.logoName : undefined} onPick={(logoData, logoName) => set({ logoData, logoName })} onClear={() => set({ logoData: undefined, logoName: undefined })} />
-          )}
-        </div>
-      </Field>
-      <div className="form-2">
-        <Field label="Header">
-          <ChipRadio
-            label="Header style"
-            small
-            value={look.header}
-            onChange={(header) => set({ header })}
-            options={[
-              { id: 'band', label: 'Colour band' },
-              { id: 'line', label: 'Underline' },
-              { id: 'plain', label: 'Plain' },
-              { id: 'none', label: 'None' },
-            ]}
-          />
-        </Field>
-        <Field label="Header and sign-off">
-          <ChipRadio
-            label="Alignment"
-            small
-            value={look.align}
-            onChange={(align) => set({ align })}
-            options={[
-              { id: 'left', label: 'Left' },
-              { id: 'center', label: 'Centre' },
-            ]}
-          />
-        </Field>
-        <Field label="Table">
-          <ChipRadio
-            label="Table style"
-            small
-            value={look.table}
-            onChange={(table) => set({ table })}
-            options={[
-              { id: 'lines', label: 'Lines' },
-              { id: 'striped', label: 'Striped' },
-              { id: 'boxed', label: 'Boxed' },
-            ]}
-          />
-        </Field>
-        <Field label="Spacing">
-          <ChipRadio
-            label="Spacing"
-            small
-            value={look.density}
-            onChange={(density) => set({ density })}
-            options={[
-              { id: 'comfortable', label: 'Comfortable' },
-              { id: 'compact', label: 'Compact' },
-            ]}
-          />
-        </Field>
-      </div>
-      {/* A report's body is its frame's sections; only an email has blocks to order. */}
-      {draft.kind === 'email' && (
-        <Field label="Blocks, top to bottom">
-          <ol className="flex flex-col divide-y rounded-lg border" aria-label="Blocks in order">
-            <li className="flex min-h-11 items-center gap-2 px-3 text-[13px] text-muted-foreground">Header {look.header === 'none' ? '(off)' : ''}</li>
-            {look.blocks.map((b, i) => (
-              <li key={b.id} className="flex min-h-11 items-center gap-2 py-1 pr-1.5 pl-3">
-                <Toggle checked={b.on} label={`Show ${BLOCK_LABEL[b.id]}`} onChange={(on) => set({ blocks: look.blocks.map((x) => (x.id === b.id ? { ...x, on } : x)) })} />
-                <span className={cn('min-w-0 flex-1 text-[13px]', !b.on && 'text-muted-foreground line-through')}>{BLOCK_LABEL[b.id]}</span>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-                  <ArrowUp {...ICON_SM} />
-                </Button>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${BLOCK_LABEL[b.id]} down`} disabled={i === look.blocks.length - 1} onClick={() => move(i, 1)}>
-                  <ArrowDown {...ICON_SM} />
-                </Button>
-              </li>
-            ))}
-          </ol>
-        </Field>
-      )}
-      <div>
-        <Button type="button" variant="link" size="inline" disabled={!draft.look} onClick={() => onChange(draft.kind === 'email' ? { look: undefined, includeReport: true } : { look: undefined })}>
-          <RotateCcw {...ICON_SM} />
-          Reset to the default look
-        </Button>
-      </div>
-    </FieldGroup>
-  );
-}
-
 /* ---------- Preview (IM-28): what the customer gets, with the unsaved draft, one or two customers at a time ---------- */
 
 /* One customer's copy: the mail as it arrives (sender, To, subject, body, attachment), or the report page. */
 function PreviewCopy({ kind, draft, letterheadDraft, customer }: { kind: TemplateKind; draft: Template | null; letterheadDraft: Letterhead | null; customer: Customer }) {
-  const { incidents, templates, rules, customers, letterheads, smtps, policies, policyDefaults, policyDefaultUse } = useStore();
+  const { incidents, templates, letterheads, smtps, policies, policyDefaults, policyDefaultUse } = useStore();
   const inc = sampleCase(incidents, customer, null);
   const report = kind === 'report' && draft ? draft : reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse).template;
-  const mail = kind === 'email' ? (draft ?? resolveTemplate('email', customer, null, templates, rules, customers).template) : null;
+  const mail = kind === 'email' ? (draft ?? emailTemplateFor(customer, templates).template) : null;
   const letterhead = letterheadDraft && letterheadDraft.customerId === customer.id ? (letterheadDraft.on ? letterheadDraft : null) : letterheadFor(customer, letterheads);
   const smtp = smtpOf(customer, smtps);
   const line = (l: 'to' | 'cc') => customer.departments.filter((d) => d.autoSend && d.line === l).flatMap((d) => d.contacts.map((c) => c.email));
@@ -328,7 +207,7 @@ function PreviewCopy({ kind, draft, letterheadDraft, customer }: { kind: Templat
     <section className="flex min-w-0 flex-col gap-2" aria-label={`Preview for ${customer.name}`}>
       {head}
       {mail ? (
-        <InboxMail mail={mail} report={report} inc={inc} customer={customer} letterhead={letterhead} smtp={smtp} to={line('to')} cc={line('cc')} encrypted={customer.encryption.enabled} />
+        <InboxMail mail={mail} inc={inc} customer={customer} letterhead={letterhead} smtp={smtp} to={line('to')} cc={line('cc')} encrypted={customer.encryption.enabled} />
       ) : (
         <ReportPages report={report} inc={inc} customer={customer} letterhead={letterhead} />
       )}
@@ -449,7 +328,7 @@ const blankLetterhead = (c: Customer, by: string): Letterhead => ({
 });
 
 export function LetterheadsView() {
-  const { customers, letterheads, saveLetterhead, removeLetterhead, toast, me, can, incidents, templates, rules, policies, policyDefaults, policyDefaultUse } = useStore();
+  const { customers, letterheads, saveLetterhead, removeLetterhead, toast, me, can, incidents, templates } = useStore();
   const canManage = can('templates', 'manage');
   const [picked, setPicked] = useState(customers[0].id);
   const customer = customers.find((c) => c.id === picked) ?? customers[0];
@@ -480,8 +359,7 @@ export function LetterheadsView() {
     toast(`Removed the letterhead for ${customer.name}`, () => saveLetterhead(saved));
   };
   const inc = sampleCase(incidents, customer, null);
-  const mail = resolveTemplate('email', customer, null, templates, rules, customers).template;
-  const report = reportTemplateFor(inc, templates, policies, policyDefaults, policyDefaultUse).template;
+  const mail = emailTemplateFor(customer, templates).template;
   const statusOf = (c: Customer) => {
     const f = letterheads.find((x) => x.customerId === c.id);
     return !f ? 'none' : f.on ? 'on' : 'off';
@@ -633,7 +511,7 @@ export function LetterheadsView() {
                 <div className="paper">
                   <div className="mail">
                     <p className="mail-subject">{fill(mail.subject, inc, customer)}</p>
-                    <Letter tpl={mail} report={report} inc={inc} customer={customer} letterhead={draft?.on ? draft : null} />
+                    <Letter tpl={mail} inc={inc} customer={customer} letterhead={draft?.on ? draft : null} />
                   </div>
                 </div>
               </div>

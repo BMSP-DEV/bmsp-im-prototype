@@ -5,53 +5,34 @@ import { INCIDENTS, SOPS } from './mock';
 import { useStore } from './store';
 import { effectiveRule } from './policies';
 import { bandVars, logoVars, textVars } from './reportStyle';
-import type { Customer, DictType, FrameSlot, Letterhead, Incident, PolicyDefaultUse, PolicyRule, ReportFrame, ReportHeaderStyle, ReportTextStyle, SlotKind, SmtpConfig, Template, TemplateBlock, TemplateKind, TemplateLook, TemplateRule } from './types';
+import type { Customer, DictType, FrameSlot, Letterhead, Incident, PolicyDefaultUse, PolicyRule, ReportFrame, ReportHeaderStyle, ReportTextStyle, SlotKind, SmtpConfig, Template, TemplateKind } from './types';
 import { cn } from '@/components/lib/utils';
 import { Button } from '@/components/ui/button';
 
 /* ---------- Which template a case gets, and why ---------- */
 
-/* Customer beats Partner beats log source; a rule naming two of them beats either one alone. */
-export const ruleWeight = (r: TemplateRule) => (r.customerId ? 4 : 0) + (r.partner ? 2 : 0) + (r.logSource ? 1 : 0);
-
-export function ruleMatches(r: TemplateRule, customer: Customer, logSource: string | null) {
-  return (!r.customerId || r.customerId === customer.id) && (!r.partner || r.partner === customer.partner) && (!r.logSource || r.logSource === logSource);
-}
-
-export function matchingRules(kind: TemplateKind, customer: Customer, logSource: string | null, rules: TemplateRule[]) {
-  return rules.filter((r) => r.kind === kind && ruleMatches(r, customer, logSource)).sort((a, b) => ruleWeight(b) - ruleWeight(a));
-}
-
-export function ruleLabel(r: Pick<TemplateRule, 'customerId' | 'partner' | 'logSource'>, customers: Customer[]) {
-  const parts: string[] = [];
-  if (r.customerId) parts.push(`Customer ${customers.find((c) => c.id === r.customerId)?.code ?? r.customerId}`);
-  if (r.partner) parts.push(`Partner ${r.partner}`);
-  if (r.logSource) parts.push(`Log source ${r.logSource}`);
-  return parts.join(' + ');
-}
-
 export interface Resolved {
   template: Template;
-  rule: TemplateRule | null;
   reason: string;
 }
 
-export function resolveTemplate(kind: TemplateKind, customer: Customer, logSource: string | null, templates: Template[], rules: TemplateRule[], customers: Customer[]): Resolved {
-  const fallback = templates.find((t) => t.kind === kind && t.builtIn) as Template;
-  const rule = matchingRules(kind, customer, logSource, rules)[0] ?? null;
-  const template = (rule && templates.find((t) => t.id === rule.templateId)) || fallback;
-  return { template, rule, reason: rule ? `By rule ${ruleLabel(rule, customers)}` : 'Default, no rule matches' };
+/* The email template a customer's incident mail is drawn with: the one picked in their delivery settings. With none
+   picked, the customer gets no automatic email, and mail prepared by hand uses the Default email template. */
+export function emailTemplateFor(customer: Customer, templates: Template[]): Resolved {
+  const fallback = templates.find((t) => t.kind === 'email' && t.builtIn) as Template;
+  const picked = customer.emailTemplateId ? templates.find((t) => t.id === customer.emailTemplateId && t.kind === 'email') : undefined;
+  return picked ? { template: picked, reason: "Picked in this customer's incident delivery" } : { template: fallback, reason: 'Not set. No automatic email; mail sent by hand uses the Default' };
 }
 
 /* The report template an incident goes out with: the one its Auto Incident Policy rule picks (the Site's own
    rule, else the default policy in effect there), or the Default when nothing picks one. */
 export function reportTemplateFor(inc: Pick<Incident, 'customerId' | 'policy'>, templates: Template[], policies: PolicyRule[], defaults: PolicyRule[], use: PolicyDefaultUse[]): Resolved {
   const fallback = templates.find((t) => t.kind === 'report' && t.builtIn) as Template;
-  if (!inc.policy) return { template: fallback, rule: null, reason: 'Default. No Auto Incident Policy opened this incident' };
+  if (!inc.policy) return { template: fallback, reason: 'Default. No Auto Incident Policy opened this incident' };
   const { rule, from } = effectiveRule(policies, defaults, use, inc.customerId, inc.policy);
   const picked = rule?.templateId ? templates.find((t) => t.id === rule.templateId && t.kind === 'report') : undefined;
-  if (picked) return { template: picked, rule: null, reason: `Picked by the ${from === 'default' ? 'default policy' : 'Auto Incident Policy'} for "${inc.policy}"` };
-  return { template: fallback, rule: null, reason: rule ? `Default. The policy for "${inc.policy}" picks no template` : `Default. "${inc.policy}" has no Auto Incident Policy` };
+  if (picked) return { template: picked, reason: `Picked by the ${from === 'default' ? 'default policy' : 'Auto Incident Policy'} for "${inc.policy}"` };
+  return { template: fallback, reason: rule ? `Default. The policy for "${inc.policy}" picks no template` : `Default. "${inc.policy}" has no Auto Incident Policy` };
 }
 
 /* ---------- Field dictionary: every case field a report can show, and what kind of thing it is ---------- */
@@ -72,6 +53,7 @@ export const DICTIONARY: DictField[] = [
   { key: 'incident_id', label: 'Incident no.', type: 'text', group: 'Case' },
   { key: 'title', label: 'Title', type: 'text', group: 'Case' },
   { key: 'severity', label: 'Severity', type: 'text', group: 'Case' },
+  { key: 'priority', label: 'Priority', type: 'text', group: 'Case' },
   { key: 'status', label: 'Status', type: 'text', group: 'Case' },
   { key: 'assignee', label: 'Assignee', type: 'text', group: 'Case' },
   { key: 'customer_name', label: 'Customer', type: 'text', group: 'Case' },
@@ -79,6 +61,8 @@ export const DICTIONARY: DictField[] = [
   ...INCIDENTS[0].groups.flatMap((g) => g.items.map((i): DictField => ({ key: i.key, label: i.label, type: 'text', group: g.title }))),
   { key: 'sop_analysis', label: 'Analysis', type: 'longtext', group: 'Analysis' },
   { key: 'sop_recommendation', label: 'Recommendation', type: 'longtext', group: 'Analysis' },
+  { key: 'root_cause', label: 'Root cause', type: 'longtext', group: 'Analysis' },
+  { key: 'resolution_summary', label: 'Resolution summary', type: 'longtext', group: 'Analysis' },
   { key: 'raw_log', label: 'Raw log', type: 'longtext', group: 'Analysis' },
   { key: 'iocs', label: 'Indicators', type: 'table', group: 'Tables', columns: [{ key: 'type', label: 'Type' }, { key: 'value', label: 'Value' }] },
   { key: 'sop_steps', label: 'Response steps', type: 'table', group: 'Tables', columns: [{ key: 'no', label: 'No.' }, { key: 'step', label: 'Step' }] },
@@ -87,11 +71,15 @@ export const DICTIONARY: DictField[] = [
 export const DICT: Record<string, DictField> = Object.fromEntries(DICTIONARY.map((f) => [f.key, f]));
 export const DICT_GROUPS = [...new Set(DICTIONARY.map((f) => f.group))].map((title) => ({ title, items: DICTIONARY.filter((f) => f.group === title) }));
 export const FIELD_LABEL: Record<string, string> = Object.fromEntries(DICTIONARY.map((f) => [f.key, f.label]));
-export const TYPE_LABEL: Record<SlotKind, string> = { text: 'Short values', longtext: 'Paragraphs', table: 'Table', markdown: 'Markdown', image: 'Image', fixed: 'Fixed text' };
+export const TYPE_LABEL: Record<SlotKind, string> = { text: 'Short values', longtext: 'Paragraphs', table: 'Table', markdown: 'Markdown', image: 'Image', fixed: 'Fixed text', divider: 'Divider' };
+/* What an email frame calls its blocks: the same slot kinds, named as parts of a message. */
+export const BLOCK_LABEL: Record<SlotKind, string> = { longtext: 'Text', fixed: 'Fixed text', text: 'Key facts', table: 'Table', markdown: 'Formatted text', image: 'Image', divider: 'Divider' };
+/* The one section of an email frame, which holds its blocks. */
+export const EMAIL_SECTION = 'body';
 
 /* What fills a slot of each kind: the frame's own text, case fields the template picks, text the template writes,
    or a picture it uploads. */
-export const SLOT_FILL: Record<SlotKind, 'frame' | 'fields' | 'text' | 'image'> = { fixed: 'frame', text: 'fields', table: 'fields', longtext: 'text', markdown: 'text', image: 'image' };
+export const SLOT_FILL: Record<SlotKind, 'frame' | 'fields' | 'text' | 'image'> = { fixed: 'frame', divider: 'frame', text: 'fields', table: 'fields', longtext: 'text', markdown: 'text', image: 'image' };
 /* The most a longtext or markdown slot's text may hold. */
 export const TEXT_MAX = 8000;
 /* How many columns a table slot may show, and what a new one starts at. */
@@ -106,31 +94,18 @@ export const PLACEHOLDERS = [
   { key: 'detected_at', label: 'Detected at' },
 ];
 
-const caseValues = (inc: Incident, customer: Customer): Record<string, string> => ({
-  incident_id: inc.id,
-  title: inc.title,
-  customer_code: customer.code,
-  customer_name: customer.name,
-  severity: SEVERITY_LABEL[inc.severity],
-  detected_at: fmtDateTime(inc.detectedAt),
-});
-
+/* Text with {{placeholders}}, filled for one case: the placeholders above, and any text or paragraph field of the
+   dictionary. A key that is neither stays as typed. */
 export function fill(text: string | undefined, inc: Incident, customer: Customer) {
-  const values = caseValues(inc, customer);
-  return (text ?? '').replace(/\{\{(\w+)\}\}/g, (m, key: string) => values[key] ?? m);
-}
-
-/* A template's own text in a slot: the placeholders above, and any text or paragraph field of the dictionary. */
-function fillFields(text: string, inc: Incident, customer: Customer) {
-  const values = caseValues(inc, customer);
-  return text.replace(/\{\{(\w+)\}\}/g, (m, key: string) => values[key] ?? (DICT[key] && DICT[key].type !== 'table' ? fieldText(key, inc, customer) : m));
+  return (text ?? '').replace(/\{\{(\w+)\}\}/g, (m, key: string) => (key === 'customer_code' ? customer.code : DICT[key] && DICT[key].type !== 'table' ? fieldText(key, inc, customer) : m));
 }
 
 const NO_DATA = 'ไม่มีข้อมูล';
+const PRIORITY: Record<Incident['severity'], string> = { critical: 'P1', high: 'P2', medium: 'P3', low: 'P4' };
 
 /* The template page draws a template with each field as its key, {{incident_id}}, instead of one case's value:
    a template belongs to no customer, and the key says exactly which field of the incident goes there. */
-const FieldKeys = createContext(false);
+export const FieldKeys = createContext(false);
 const Key = ({ k }: { k: string }) => <span className="fld">{`{{${k}}}`}</span>;
 /* Text with placeholders, the placeholders marked as keys. Empty text stays falsy. */
 function keyed(text: string | undefined): ReactNode {
@@ -149,6 +124,9 @@ export function fieldText(key: string, inc: Incident, customer: Customer): strin
       return inc.title;
     case 'severity':
       return SEVERITY_LABEL[inc.severity];
+    /* The prototype keeps no priority, root cause or resolution of its own: they stand in from the severity and the SOP. */
+    case 'priority':
+      return PRIORITY[inc.severity];
     case 'status':
       return STATUS_LABEL[inc.status];
     case 'assignee':
@@ -158,8 +136,10 @@ export function fieldText(key: string, inc: Incident, customer: Customer): strin
     case 'detected_at':
       return fmtDateTime(inc.detectedAt);
     case 'sop_analysis':
+    case 'root_cause':
       return sop.analysis;
     case 'sop_recommendation':
+    case 'resolution_summary':
       return sop.recommendation;
     case 'raw_log':
       return inc.rawLog.length > 420 ? `${inc.rawLog.slice(0, 420)}…` : inc.rawLog;
@@ -180,10 +160,17 @@ export function fieldRows(key: string, inc: Incident): string[][] {
   return [];
 }
 
-/* ---------- Report frames and where a template's fields go ---------- */
+/* ---------- Frames and where a template's fields go ---------- */
 
-/* The frame a report template is laid out on; a template whose frame is gone falls back to the system frame. */
-export const frameOf = (report: Template, frames: ReportFrame[]) => frames.find((f) => f.id === report.frameId) ?? frames.find((f) => f.builtIn) ?? frames[0];
+/* The frames a kind of template may use, the built-in one first. */
+export const framesFor = (kind: TemplateKind, frames: ReportFrame[]) => frames.filter((f) => f.kind === kind).sort((a, b) => Number(b.builtIn) - Number(a.builtIn));
+
+/* The frame a template is laid out on: one of its own kind. A template whose frame is gone, or is of the other
+   kind, falls back to the built-in frame of its kind. */
+export const frameOf = (report: Template, frames: ReportFrame[]) => {
+  const own = framesFor(report.kind, frames);
+  return own.find((f) => f.id === report.frameId) ?? own[0] ?? frames[0];
+};
 
 /* The fields placed in one slot, in order, keeping only keys the dictionary has and of the slot's type. A table slot keeps one. */
 export function placedIn(report: Template, slot: FrameSlot) {
@@ -256,45 +243,7 @@ export function moveToFrame(report: Template, from: ReportFrame, to: ReportFrame
 
 /* Which templates put anything into the given slots: what removing those slots from a frame would cut. */
 export function templatesUsingSlots(templates: Template[], frameId: string, slotIds: string[]) {
-  return templates.filter((t) => t.kind === 'report' && t.frameId === frameId && slotIds.some((id) => t.placements?.[id]?.length || t.texts?.[id]?.trim() || t.images?.[id]));
-}
-
-/* ---------- Preview: the same rendering for the template page, the send sheet and the Outbox ---------- */
-
-/* The email's table: the report's short fields in one table, with the incident number and detection time. */
-export function ReportTable({ report, inc, customer, title }: { report: Template; inc: Incident; customer: Customer; title?: ReactNode | null }) {
-  const { frames } = useStore();
-  const asKeys = useContext(FieldKeys);
-  const value = (k: string, v: () => string): ReactNode => (asKeys ? <Key k={k} /> : v());
-  const keys = placedKeys(report, frameOf(report, frames)).filter((k) => DICT[k].type === 'text');
-  const rows: [string, ReactNode][] = [
-    ...(keys.includes('incident_id') ? [] : [['Incident', value('incident_id', () => inc.id)] as [string, ReactNode]]),
-    ...keys.map((k): [string, ReactNode] => [fieldName(report, k), value(k, () => fieldText(k, inc, customer))]),
-    ...(keys.includes('detected_at') ? [] : [['Detect', value('detected_at', () => fmtDateTime(inc.detectedAt))] as [string, ReactNode]]),
-  ];
-  return (
-    <>
-      {title !== null && (
-        <p className="mail-report-head">
-          {title ?? (
-            <>
-              {report.heading} <span className="sub">· {report.name}</span>
-            </>
-          )}
-        </p>
-      )}
-      <table className="tbl tbl-plain">
-        <tbody>
-          {rows.map(([k, v], i) => (
-            <tr key={`${k}-${i}`}>
-              <td className="muted">{k}</td>
-              <td className="mono">{v}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
+  return templates.filter((t) => t.frameId === frameId && slotIds.some((id) => t.placements?.[id]?.length || t.texts?.[id]?.trim() || t.images?.[id]));
 }
 
 /* ---------- Markdown: the small part a markdown slot takes, drawn as React elements, never as HTML ---------- */
@@ -383,14 +332,23 @@ function Markdown({ src, plain }: { src: string; plain: (s: string) => ReactNode
   );
 }
 
-/* One slot of a report, drawn with the case's data. With `outline` an empty slot shows what would go there. */
-function SlotBody({ slot, report, inc, customer, outline, label }: { slot: FrameSlot; report: Template; inc: Incident; customer: Customer; outline: boolean; label: ReportTextStyle }) {
+/* One slot of a report or block of an email, drawn with the case's data. With `outline` an empty slot shows what
+   would go there. A table names its field over it in the `label` style; an email's table has its block's title
+   instead, so no label. */
+function SlotBody({ slot, report, inc, customer, outline, label }: { slot: FrameSlot; report: Template; inc: Incident; customer: Customer; outline: boolean; label: ReportTextStyle | null }) {
   const asKeys = useContext(FieldKeys);
   const value = (k: string): ReactNode => (asKeys ? <Key k={k} /> : fieldText(k, inc, customer));
-  const plain = (s: string): ReactNode => (asKeys ? keyed(s) : fillFields(s, inc, customer));
+  const plain = (s: string): ReactNode => (asKeys ? keyed(s) : fill(s, inc, customer));
+  if (slot.kind === 'divider') return <hr className="eml-divider" />;
   if (slot.kind === 'fixed') {
     const text = asKeys ? keyed(slot.text) : fill(slot.text, inc, customer);
-    return text ? <p className="mail-text rpt-fixed">{text}</p> : outline ? <p className="rpt-empty">{slot.name} · no text yet</p> : null;
+    return text ? (
+      <p className="mail-text rpt-fixed" data-tone={slot.tone}>
+        {text}
+      </p>
+    ) : outline ? (
+      <p className="rpt-empty">{slot.name} · no text yet</p>
+    ) : null;
   }
   if (!fills(report, slot)) {
     const missing = slot.kind === 'text' ? 'no fields yet' : slot.kind === 'table' ? 'no field yet' : slot.kind === 'image' ? 'no image yet' : 'no text yet';
@@ -445,9 +403,11 @@ function SlotBody({ slot, report, inc, customer, outline, label }: { slot: Frame
   const rows = asKeys ? [] : fieldRows(k, inc).map((r) => r.slice(0, columns.length));
   return (
     <div className="rpt-long">
-      <p className="rpt-label rpt-txt" style={textVars(label)}>
-        {fieldName(report, k)}
-      </p>
+      {label && (
+        <p className="rpt-label rpt-txt" style={textVars(label)}>
+          {fieldName(report, k)}
+        </p>
+      )}
       <table className="tbl tbl-plain rpt-rows">
         <thead>
           <tr>
@@ -510,31 +470,78 @@ export function ReportSections({ report, frame, inc, customer, outline = false }
   );
 }
 
-/* ---------- Look: set with plain controls, read back the same way everywhere ---------- */
+/* ---------- An email's body: the header band, then the blocks ---------- */
 
-export const EMAIL_BLOCKS: TemplateBlock[] = ['greeting', 'opening', 'table', 'closing', 'signature', 'footnote'];
-export const REPORT_BLOCKS: TemplateBlock[] = ['table'];
-export const BLOCK_LABEL: Record<TemplateBlock, string> = {
-  greeting: 'Greeting',
-  opening: 'Opening text',
-  table: 'Incident table',
-  closing: 'Closing text',
-  signature: 'Signature',
-  footnote: 'End note',
-};
+/* Whether an email block draws anything: a divider always, fixed text when it has some, any other block when the
+   template fills it. */
+export const blockShows = (report: Template, slot: FrameSlot) => slot.kind === 'divider' || (slot.kind === 'fixed' ? !!slot.text?.trim() : fills(report, slot));
+
+/* What an empty email block says while its frame is edited. */
+export function blockEmpty(slot: FrameSlot) {
+  const name = slot.name.trim() || BLOCK_LABEL[slot.kind];
+  switch (SLOT_FILL[slot.kind]) {
+    case 'fields':
+      return `${name} · ${slot.kind === 'table' ? 'a table' : 'fields'} picked by each template`;
+    case 'text':
+      return `${name} · filled by each template`;
+    case 'image':
+      return `${name} · a picture picked by each template`;
+    case 'frame':
+      return `${name} · no text yet`;
+  }
+}
+
+/* The top of an email: the frame's header band, its fill, logo and mark, and the template's heading in the band's
+   text colour. Only these parts of the frame's header style apply to an email; its sizes, borders and the section
+   style do not. */
+export function EmailHead({ style, heading }: { style: ReportHeaderStyle; heading: ReactNode }) {
+  return (
+    <div className="eml-head" style={{ '--eml-fill': style.fill || 'transparent', '--eml-ink': style.text.color } as CSSProperties}>
+      {style.logo && <img className="eml-logo" src={style.logo} alt="Logo" />}
+      {style.mark && (
+        <span className="eml-mark" style={{ color: style.markText.color }}>
+          {style.mark}
+        </span>
+      )}
+      <span className="eml-heading">{heading}</span>
+    </div>
+  );
+}
+
+/* One block of an email. Key facts and Table blocks show their name, when they have one, as a small title in the
+   frame's label style; other blocks show no title. With `outline` an empty block says what goes there. */
+export function EmailBlock({ slot, report, inc, customer, label, outline = false }: { slot: FrameSlot; report: Template; inc: Incident; customer: Customer; label: ReportTextStyle; outline?: boolean }) {
+  if (!blockShows(report, slot)) return outline ? <p className="rpt-empty">{blockEmpty(slot)}</p> : null;
+  const body = <SlotBody slot={slot} report={report} inc={inc} customer={customer} outline={false} label={null} />;
+  if (SLOT_FILL[slot.kind] !== 'fields' || !slot.name.trim()) return body;
+  return (
+    <div className="rpt-long">
+      <p className="rpt-label rpt-txt" style={textVars(label)}>
+        {slot.name}
+      </p>
+      {body}
+    </div>
+  );
+}
+
+/* An email frame's blocks top to bottom, filled from the case; a block with nothing to show is left out unless
+   `outline`. */
+function EmailBlocks({ report, frame, inc, customer, outline }: { report: Template; frame: ReportFrame; inc: Incident; customer: Customer; outline: boolean }) {
+  return (
+    <div className="eml">
+      {frame.sections
+        .flatMap((s) => s.slots)
+        .map((slot) => (
+          <EmailBlock key={slot.id} slot={slot} report={report} inc={inc} customer={customer} label={frame.style.label} outline={outline} />
+        ))}
+    </div>
+  );
+}
+
+/* ---------- Colour and letterhead ---------- */
+
 /* Colours that keep white text on them and read as text on white paper (contrast 4.5:1 or more). */
 export const ACCENTS = ['#1d5fd1', '#1e3a8a', '#0f766e', '#15803d', '#7c2d12', '#c2410c', '#b91c1c', '#6d28d9', '#374151'];
-export const DEFAULT_ACCENT = ACCENTS[0];
-
-/* A template's look with every gap filled, so an older template and a new one read the same way. */
-export function lookOf(t: Template): TemplateLook {
-  const ids = t.kind === 'email' ? EMAIL_BLOCKS : REPORT_BLOCKS;
-  const look: TemplateLook = { accent: DEFAULT_ACCENT, logo: 'soc', header: 'band', align: 'left', table: 'lines', density: 'comfortable', blocks: [], ...t.look };
-  const listed = look.blocks.filter((b) => ids.includes(b.id));
-  const blocks = [...listed, ...ids.filter((id) => !listed.some((b) => b.id === id)).map((id) => ({ id, on: true }))];
-  /* In an email the table block is the same switch as "Report table" in the content. */
-  return { ...look, blocks: t.kind === 'email' ? blocks.map((b) => (b.id === 'table' ? { ...b, on: !!t.includeReport } : b)) : blocks };
-}
 
 export const HEX = /^#[0-9a-f]{6}$/i;
 /* WCAG contrast of a colour against white paper. */
@@ -561,19 +568,7 @@ function CustomerMark({ customer, letterhead, color }: { customer: Customer; let
   );
 }
 
-function Logo({ look, customer, letterhead }: { look: TemplateLook; customer: Customer; letterhead: Letterhead | null }) {
-  if (look.logo === 'none') return null;
-  if (look.logo === 'upload' && look.logoData) return <img className="letter-logo-img" src={look.logoData} alt={look.logoName ?? 'Logo'} />;
-  if (look.logo === 'customer') return <CustomerMark customer={customer} letterhead={letterhead} color={look.header === 'band' ? 'rgba(255,255,255,0.18)' : look.accent} />;
-  return (
-    <span className="letter-soc">
-      <ShieldCheck size={18} strokeWidth={1.75} aria-hidden />
-      SOC
-    </span>
-  );
-}
-
-/* A report's page header as its frame draws it: from the lead side the logo, the mark, then the heading in the
+/* A template's page header as its frame draws it: from the lead side the logo, the mark, then the heading in the
    width left, placed by its own align. */
 function ReportHead({ style, heading }: { style: ReportHeaderStyle; heading: string | undefined }) {
   return (
@@ -591,96 +586,45 @@ function ReportHead({ style, heading }: { style: ReportHeaderStyle; heading: str
   );
 }
 
-/* Text for one send that differs from the template: the analyst's edit, already filled in. */
-export interface LetterText {
-  opening?: string;
-  closing?: string;
-}
-
-/* The message itself: header, the blocks in the order and on/off the look says, the customer's letterhead around it.
-   Email or report alike. A report's header, section titles and labels are its frame's; the template gives the heading. */
+/* A template's body inside the customer's letterhead. A report: its frame's page header with the template's heading,
+   then the sections filled from the case, cut into A4 pages around it. An email: the header band with the heading,
+   then the blocks, as HTML. */
 export function Letter({
   tpl,
-  report,
   inc,
   customer,
   letterhead,
-  text,
-  slots,
   frame,
   outline = false,
 }: {
   tpl: Template;
-  report: Template;
   inc: Incident;
   customer: Customer;
   letterhead: Letterhead | null;
-  text?: LetterText;
-  /* Controls to show in place of a block, for editing one send. */
-  slots?: Partial<Record<'opening' | 'closing', ReactNode>>;
-  /* A report frame to draw on instead of the template's saved one: the draft being edited. */
+  /* A frame to draw on instead of the template's saved one: the draft being edited. */
   frame?: ReportFrame;
   /* Show empty sections and slots, for editing a template or a frame. */
   outline?: boolean;
 }) {
   const { frames } = useStore();
-  const asKeys = useContext(FieldKeys);
-  const email = tpl.kind === 'email';
-  const look = lookOf(email ? tpl : { ...tpl, look: undefined });
-  const reportFrame = frame ?? frameOf(report, frames);
-  const f = (s: string | undefined): ReactNode => (asKeys ? keyed(s) : fill(s, inc, customer));
-  const block = (id: TemplateBlock): ReactNode => {
-    switch (id) {
-      case 'greeting':
-        return tpl.greeting && <p className="mail-text">{f(tpl.greeting)}</p>;
-      case 'opening':
-        return slots?.opening ?? ((text?.opening ?? f(tpl.opening)) && <p className="mail-text">{text?.opening ?? f(tpl.opening)}</p>);
-      case 'closing':
-        return slots?.closing ?? ((text?.closing ?? f(tpl.closing)) && <p className="mail-text">{text?.closing ?? f(tpl.closing)}</p>);
-      case 'signature':
-        return tpl.signature && <p className="mail-text letter-sign">{f(tpl.signature)}</p>;
-      case 'footnote':
-        return tpl.footnote && <p className="letter-note">{f(tpl.footnote)}</p>;
-      case 'table':
-        return email ? (
-          <div className="letter-table">
-            <ReportTable report={report} inc={inc} customer={customer} title={f(tpl.tableTitle) || report.heading} />
-          </div>
-        ) : (
-          <ReportSections report={report} frame={reportFrame} inc={inc} customer={customer} outline={outline} />
-        );
-    }
-  };
-  /* A switched-off table in an email still says where the details went. */
-  const offNote = email && !look.blocks.find((b) => b.id === 'table')?.on && <p className="letter-note">No table in the email body. Details are in the attached PDF.</p>;
+  const drawn = frame ?? frameOf(tpl, frames);
   const body = (
     <div className="letter-body">
-      {!email ? (
-        <ReportHead style={reportFrame.style.header} heading={report.heading} />
+      {drawn.kind === 'email' ? (
+        <>
+          <EmailHead style={drawn.style.header} heading={tpl.heading} />
+          <EmailBlocks report={tpl} frame={drawn} inc={inc} customer={customer} outline={outline} />
+        </>
       ) : (
-        look.header !== 'none' && (
-          <div className="letter-head">
-            <Logo look={look} customer={customer} letterhead={letterhead} />
-            {tpl.banner && <span className="letter-head-text">{f(tpl.banner)}</span>}
-          </div>
-        )
+        <>
+          <ReportHead style={drawn.style.header} heading={tpl.heading} />
+          <ReportSections report={tpl} frame={drawn} inc={inc} customer={customer} outline={outline} />
+        </>
       )}
-      {look.blocks.filter((b) => b.on).map((b) => (
-        <Fragment key={b.id}>{block(b.id)}</Fragment>
-      ))}
-      {offNote}
     </div>
   );
   return (
-    <div
-      className="letter"
-      data-header={look.header}
-      data-align={look.align}
-      data-table={look.table}
-      data-density={look.density}
-      data-frame={letterhead ? letterhead.border : undefined}
-      style={{ '--letter-accent': look.accent, '--frame-color': letterhead?.color } as CSSProperties}
-    >
+    <div className="letter" data-frame={letterhead ? letterhead.border : undefined} style={{ '--frame-color': letterhead?.color } as CSSProperties}>
       {letterhead ? (
         <>
           <LetterheadTop customer={customer} letterhead={letterhead} />
@@ -718,12 +662,22 @@ function LetterheadBottom({ letterhead }: { letterhead: Letterhead }) {
 
 /* ---------- An email as the customer's mail app shows it ---------- */
 
-/* The email as it reaches the customer: its line in the inbox (sender, subject, the first words, the time), then
-   the message opened: subject, sender, To and Cc, the attached PDF and the body. With asKeys the fields show as
-   keys and the recipients as which of the customer's contacts they are. */
+/* The words a mail app shows under the subject: the first text the email's frame and template write, markdown marks
+   taken out. */
+function firstWords(mail: Template, frame: ReportFrame) {
+  const texts = frame.sections.flatMap((s) => s.slots.map((slot) => (slot.kind === 'fixed' ? slot.text : SLOT_FILL[slot.kind] === 'text' && fills(mail, slot) ? mail.texts?.[slot.id] : undefined)));
+  return texts
+    .filter((t): t is string => !!t?.trim())
+    .slice(0, 2)
+    .map((t) => t.replace(/[#*>`]+/g, '').replace(/\s+/g, ' ').trim());
+}
+
+/* The email as it reaches the customer, at most 640 px wide as mail apps show HTML mail: its line in the inbox
+   (sender, subject, the first words, the time), then the message opened: subject, sender, To and Cc, the attached
+   PDF report and the body drawn from the email template's frame. With asKeys the fields show as keys and the
+   recipients as which of the customer's contacts they are. */
 export function InboxMail({
   mail,
-  report,
   inc,
   customer,
   letterhead = null,
@@ -732,9 +686,10 @@ export function InboxMail({
   cc = null,
   encrypted = false,
   asKeys = false,
+  outline = false,
+  frame,
 }: {
   mail: Template;
-  report: Template;
   inc: Incident;
   customer: Customer;
   letterhead?: Letterhead | null;
@@ -745,19 +700,18 @@ export function InboxMail({
   cc?: string[] | null;
   encrypted?: boolean;
   asKeys?: boolean;
+  /* Show the frame's empty sections and slots, for editing the template. */
+  outline?: boolean;
+  /* A frame to draw on instead of the template's saved one: the email frame being edited. */
+  frame?: ReportFrame;
 }) {
-  const look = lookOf(mail);
-  const on = (id: TemplateBlock) => look.blocks.find((b) => b.id === id)?.on;
+  const { frames } = useStore();
+  const drawn = frame ?? frameOf(mail, frames);
   const f = (s: string | undefined): ReactNode => (asKeys ? keyed(s) : fill(s, inc, customer));
   const at = Date.now();
   const subject = mail.subject?.trim() ? f(mail.subject) : '(no subject)';
-  /* The inbox shows the first words of the body: the letterhead, the banner, then the greeting and the opening. */
-  const first = [
-    letterhead && (letterhead.title || customer.name),
-    look.header !== 'none' && mail.banner,
-    on('greeting') && mail.greeting,
-    on('opening') && mail.opening,
-  ].filter((s): s is string => !!s);
+  /* The inbox shows the first words of the body: the letterhead, the heading, then the first text. */
+  const first = [letterhead && (letterhead.title || customer.name), mail.heading, ...firstWords(mail, drawn)].filter((s): s is string => !!s);
   const addresses = (list: string[] | null, who: string) =>
     list === null ? (
       <span className="inbox-who">{who}</span>
@@ -771,7 +725,7 @@ export function InboxMail({
     );
 
   return (
-    <article className="paper inbox" aria-label="The email as the customer's mail app shows it">
+    <article className="paper inbox mx-auto w-full max-w-[640px]" aria-label="The email as the customer's mail app shows it">
       <div className="inbox-list">
         <span className="inbox-folder">Inbox</span>
         <div className="inbox-row">
@@ -799,7 +753,7 @@ export function InboxMail({
       <div className="inbox-open">
         <h3 className="inbox-subject">{subject}</h3>
         <div className="inbox-sender">
-          <span className="inbox-avatar" style={{ background: look.accent }} aria-hidden>
+          <span className="inbox-avatar" style={{ background: ACCENTS[0] }} aria-hidden>
             <ShieldCheck className="size-[18px]" />
           </span>
           <div className="inbox-sender-text">
@@ -839,7 +793,7 @@ export function InboxMail({
       </div>
       <div className="inbox-body">
         <FieldKeys.Provider value={asKeys}>
-          <Letter tpl={mail} report={report} inc={inc} customer={customer} letterhead={letterhead} />
+          <Letter tpl={mail} inc={inc} customer={customer} letterhead={letterhead} frame={drawn} outline={outline} />
         </FieldKeys.Provider>
       </div>
     </article>
@@ -854,7 +808,7 @@ export const A4 = { w: 794, h: 1123 } as const;
 
 /* Where a page may end: before any of these, never inside one. A heading is kept with what follows it. */
 const BREAK_BEFORE = '.letter-body > *, .rpt-sec, .rpt-sec > *, .rpt-long, .rpt-long > *, .rpt-long > :is(ul, ol) > li, .rpt-pairs tr, .rpt-rows tbody tr, .tbl-plain tbody tr';
-const KEEP_WITH_NEXT = '.rpt-sec-title, .rpt-label, .rpt-long > :is(h4, h5, h6), .mail-report-head, .letter-head, .rpt-head';
+const KEEP_WITH_NEXT = '.rpt-sec-title, .rpt-label, .rpt-long > :is(h4, h5, h6), .rpt-head';
 
 const topIn = (el: HTMLElement, root: HTMLElement) => {
   let y = 0;
@@ -939,7 +893,7 @@ export function ReportPages({
   const body = (aria: boolean) => (
     <FieldKeys.Provider value={asKeys}>
       <div aria-hidden={aria ? undefined : true}>
-        <Letter tpl={report} report={report} inc={inc} customer={customer} letterhead={null} frame={frame} outline={outline} />
+        <Letter tpl={report} inc={inc} customer={customer} letterhead={null} frame={frame} outline={outline} />
       </div>
     </FieldKeys.Provider>
   );

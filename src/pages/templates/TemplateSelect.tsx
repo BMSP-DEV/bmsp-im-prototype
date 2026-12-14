@@ -10,20 +10,20 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 /* How many things send with each template: Auto Incident Policy rules (Site and default) for a report,
-   email rules for an email. A template nothing sends with is not in use, apart from the Default. */
+   customers that picked it for an email. A template nothing sends with is not in use, apart from the Default. */
 export function useTemplateUse() {
-  const { policies, policyDefaults, rules } = useStore();
+  const { policies, policyDefaults, customers } = useStore();
   return useMemo(() => {
     const use = new Map<string, number>();
     const add = (id: string | null) => id && use.set(id, (use.get(id) ?? 0) + 1);
     for (const r of [...policies, ...policyDefaults]) if (r.action !== 'ignore') add(r.templateId);
-    for (const r of rules) add(r.templateId);
+    for (const c of customers) add(c.emailTemplateId);
     return use;
-  }, [policies, policyDefaults, rules]);
+  }, [policies, policyDefaults, customers]);
 }
 
-/* "11 policies" for a report, "2 rules" for an email. */
-export const usageText = (t: Template, n: number) => (t.kind === 'report' ? plural(n, 'policy', 'policies') : plural(n, 'rule'));
+/* "11 policies" for a report, "2 customers" for an email. */
+export const usageText = (t: Template, n: number) => (t.kind === 'report' ? plural(n, 'policy', 'policies') : plural(n, 'customer'));
 
 export const byName = (a: Template, b: Template) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' });
 
@@ -35,7 +35,8 @@ const contains = (_value: string, search: string, keywords?: string[]) => ((keyw
 /* One template out of the whole library. A native select stops working past a few dozen options, so this is
    a button that opens a search over every template of the kind: the ones in use first, with how many send
    with each, then the rest. `mark` labels one row, such as the template picked automatically for this case.
-   `only` narrows the list (the templates on one frame); `none` adds a first row for no template, as value "". */
+   `only` narrows the list (the templates on one frame); `none` adds a first row for no template, as value "".
+   With no `kind` it lists both kinds, as a frame's templates are. */
 export function TemplateSelect({
   kind,
   value,
@@ -46,7 +47,7 @@ export function TemplateSelect({
   none,
   className,
 }: {
-  kind: TemplateKind;
+  kind?: TemplateKind;
   value: string;
   onChange: (id: string) => void;
   label: string;
@@ -59,7 +60,7 @@ export function TemplateSelect({
   const use = useTemplateUse();
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const list = templates.filter((t) => t.kind === kind && (!only || only(t)));
+  const list = templates.filter((t) => (!kind || t.kind === kind) && (!only || only(t)));
   const chosen = list.find((t) => t.id === value);
   const inUse = (t: Template) => t.builtIn || (use.get(t.id) ?? 0) > 0;
   const used = list.filter(inUse).sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || byName(a, b));
@@ -71,7 +72,7 @@ export function TemplateSelect({
       <CommandItem
         key={t.id}
         value={t.id}
-        keywords={[t.name, t.note, t.kind === 'report' ? frameOf(t, frames).name : '']}
+        keywords={[t.name, t.note, frameOf(t, frames).name]}
         className="gap-2 pointer-coarse:min-h-11"
         onSelect={() => {
           onChange(t.id);
@@ -80,6 +81,7 @@ export function TemplateSelect({
       >
         <Check className={cn('size-4 flex-none text-foreground', t.id === value ? 'opacity-100' : 'opacity-0')} />
         <span className="min-w-0 flex-1 truncate">{t.name}</span>
+        {!kind && <span className="flex-none text-xs text-muted-foreground">{t.kind === 'email' ? 'Email' : 'Report'}</span>}
         {mark?.id === t.id && <span className="flex-none text-xs text-muted-foreground">{mark.text}</span>}
         {n > 0 && <span className="flex-none text-xs text-muted-foreground tabular-nums">{usageText(t, n)}</span>}
       </CommandItem>

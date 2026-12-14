@@ -7,14 +7,13 @@ import type { SendAttempt } from './types';
 
 
 /* A logged attempt drawn as the mail the customer gets (or would have got): sender, the three recipient lines,
-   subject, body from the templates the attempt used, and the exact file attached. Same look as the send sheet. */
+   subject, body from the email template the attempt used, and the exact file attached. Same look as the send sheet. */
 export function MailPreview({ attempt, className }: { attempt: SendAttempt; className?: string }) {
   const { incidents, customerOf, templates, smtps, letterheads } = useStore();
   const inc = incidents.find((i) => i.id === attempt.incidentId);
   const customer = customerOf(attempt.customerId);
   const smtp = smtps.find((s) => s.id === attempt.smtpId) ?? smtpOf(customer, smtps);
   const mail = templates.find((t) => t.id === attempt.emailTemplateId);
-  const report = templates.find((t) => t.id === attempt.reportTemplateId);
   const lines = (['to', 'cc', 'bcc'] as const).map((line) => ({ line, emails: attempt.recipients.filter((r) => r.line === line).flatMap((r) => r.emails) }));
 
   return (
@@ -54,9 +53,9 @@ export function MailPreview({ attempt, className }: { attempt: SendAttempt; clas
         </div>
       </dl>
       {inc && mail && (
-        /* Drawn with the template's current look and the customer's letterhead. */
+        /* Drawn from the email template's frame as it is now, in the customer's letterhead. */
         <div className="mailmsg-body">
-          <Letter tpl={mail} report={report ?? mail} inc={inc} customer={customer} letterhead={letterheadFor(customer, letterheads)} />
+          <Letter tpl={mail} inc={inc} customer={customer} letterhead={letterheadFor(customer, letterheads)} />
         </div>
       )}
       {attempt.file && (

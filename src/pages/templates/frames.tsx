@@ -1,30 +1,33 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, Copy, Hash, Image as ImageIcon, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { fmtDate, plural } from '../../lib';
+import { AlertTriangle, Check, Copy, Hash, Image as ImageIcon, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { fmtDate, plural, useMemory } from '../../lib';
 import { useStore } from '../../store';
 import { DEFAULT_REPORT_STYLE } from '../../reportStyle';
-import { DICT, DICT_GROUPS, FIELD_LABEL, fieldName, frameOf, placedIn, PLACEHOLDERS, ReportPages, SLOT_FILL, TABLE_COLUMNS, TEXT_MAX, templatesUsingSlots, TYPE_LABEL } from '../../templates';
-import { EmptyState, Field, ICON_SM, Pill } from '../../ui';
-import type { FrameSection, FrameSlot, ReportBandStyle, ReportFrame, SlotKind, Template } from '../../types';
+import { BLOCK_LABEL, frameOf, framesFor, InboxMail, placedIn, PLACEHOLDERS, ReportPages, SLOT_FILL, TABLE_COLUMNS, TEXT_MAX, templatesUsingSlots, TYPE_LABEL } from '../../templates';
+import { defaultSmtp } from '../../sends';
+import { EmptyState, Field, ICON_SM, Pill, Segmented } from '../../ui';
+import type { FrameSection, FrameSlot, ReportBandStyle, ReportFrame, SlotKind, Template, TemplateKind } from '../../types';
 import { FrameLook, ImageField, NumberField, SectionLook } from './look';
 import { ChipRadio, DASHED, NOTE, sampleCase } from './parts';
 import { TemplateSelect } from './TemplateSelect';
+import { emailSections, FrameComposer } from './composer';
+import { FieldMenu, FieldRows, InsertField, insertAt, move, RowTools, TEXT_FIELDS } from './fields';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { Item, ItemGroup, ItemTitle } from '@/components/ui/item';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const KINDS: SlotKind[] = ['text', 'longtext', 'table', 'markdown', 'image', 'fixed'];
-const KIND_HINT: Record<SlotKind, string> = {
+/* The slots a report frame may hold; a divider is for email frames only. */
+type ReportSlotKind = Exclude<SlotKind, 'divider'>;
+const KINDS: ReportSlotKind[] = ['text', 'longtext', 'table', 'markdown', 'image', 'fixed'];
+const KIND_HINT: Record<ReportSlotKind, string> = {
   text: 'Case fields the template picks, label and value on one row, in 1 or 2 columns',
   longtext: 'Paragraphs the template writes, with case fields in them',
   table: 'One table field the template picks, rows under a header, showing the columns set here',
@@ -60,29 +63,6 @@ const THIRD_CELL = 'col-span-2 @lg/sec:col-span-1 @lg/sec:col-start-3 @lg/sec:ro
 const SLOT_CELL = 'col-span-2 @lg/sec:col-start-2 @lg/sec:row-start-1';
 const TOOLS_CELL = 'col-start-2 row-start-1 justify-self-end @lg/sec:col-start-4';
 
-function move<T>(list: T[], i: number, by: -1 | 1) {
-  const next = [...list];
-  [next[i], next[i + by]] = [next[i + by], next[i]];
-  return next;
-}
-
-/* Up, down and remove for one row of a list. */
-function RowTools({ name, i, count, onMove, onRemove, disabled }: { name: string; i: number; count: number; onMove: (by: -1 | 1) => void; onRemove: () => void; disabled?: boolean }) {
-  return (
-    <span className="ml-auto inline-flex flex-none items-center">
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${name} up`} disabled={disabled || i === 0} onClick={() => onMove(-1)}>
-        <ArrowUp {...ICON_SM} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${name} down`} disabled={disabled || i === count - 1} onClick={() => onMove(1)}>
-        <ArrowDown {...ICON_SM} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-bad" aria-label={`Remove ${name}`} disabled={disabled} onClick={onRemove}>
-        <Trash2 {...ICON_SM} />
-      </Button>
-    </span>
-  );
-}
-
 function KindBadge({ kind }: { kind: SlotKind }) {
   return (
     <Badge variant="outline" className={cn('h-6 flex-none rounded-md px-1.5 text-[11px] font-normal text-ink-2', kind === 'fixed' && DASHED)}>
@@ -94,12 +74,6 @@ function KindBadge({ kind }: { kind: SlotKind }) {
 }
 
 /* ---------- Template side: fill the frame's slots ---------- */
-
-/* The dashed round button that opens a slot's menu of fields. */
-const ADD_CHIP = cn(DASHED, 'ml-auto h-[26px] rounded-full pr-2.5 pl-2 font-normal text-ink-2 hover:border-brand hover:text-brand');
-/* The fields a slot's text can name, grouped as in the dictionary: short values and paragraphs, never tables. */
-const TEXT_FIELDS = DICT_GROUPS.map((g) => ({ ...g, items: g.items.filter((f) => f.type !== 'table') })).filter((g) => g.items.length);
-const TABLE_FIELDS = Object.values(DICT).filter((f) => f.type === 'table');
 
 function SlotHead({ slot, note, children }: { slot: FrameSlot; note?: string; children?: ReactNode }) {
   return (
@@ -116,45 +90,11 @@ function SlotHead({ slot, note, children }: { slot: FrameSlot; note?: string; ch
 function TextSlot({ slot, value, onChange }: { slot: FrameSlot; value: string; onChange: (text: string) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const markdown = slot.kind === 'markdown';
-  const insert = (key: string) => {
-    const el = box.current;
-    const at = el?.selectionStart ?? value.length;
-    const end = el?.selectionEnd ?? at;
-    const token = `{{${key}}}`;
-    onChange((value.slice(0, at) + token + value.slice(end)).slice(0, TEXT_MAX));
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
-    });
-  };
+  const insert = (key: string) => insertAt(box.current, value, key, TEXT_MAX, onChange);
   return (
     <div className="flex flex-col gap-1.5 rounded-md border bg-card px-2.5 py-2">
       <SlotHead slot={slot}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" size="xs" className={ADD_CHIP}>
-              <Plus size={12} strokeWidth={2} />
-              Insert field
-              <ChevronDown size={12} strokeWidth={2} className="text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="max-h-80 w-72 overflow-auto" onCloseAutoFocus={(e) => e.preventDefault()}>
-            {TEXT_FIELDS.map((g, gi) => (
-              <div key={g.title}>
-                {gi > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="text-xs text-muted-foreground">{g.title}</DropdownMenuLabel>
-                {g.items.map((f) => (
-                  <DropdownMenuItem key={f.key} onSelect={() => insert(f.key)}>
-                    <span className="flex min-w-0 flex-col">
-                      <span>{f.label}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground">{`{{${f.key}}}`}</span>
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-              </div>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <InsertField groups={TEXT_FIELDS} onInsert={insert} className="ml-auto" />
       </SlotHead>
       <Textarea
         ref={box}
@@ -179,37 +119,12 @@ function TextSlot({ slot, value, onChange }: { slot: FrameSlot; value: string; o
    order (a field already elsewhere says so, and may sit in more than one slot), a table with its one field,
    paragraphs and markdown with text, an image with a picture. Fixed text is the frame's and only shown. */
 export function PlacementEditor({ draft, frame, onChange, error }: { draft: Template; frame: ReportFrame; onChange: (patch: Partial<Template>) => void; error: string | null }) {
-  const placements = draft.placements ?? {};
-  const slotName = (id: string) => frame.sections.flatMap((s) => s.slots).find((x) => x.id === id)?.name ?? '';
-  const setSlot = (slot: FrameSlot, keys: string[]) => {
-    const next = { ...placements, [slot.id]: keys };
-    if (!keys.length) delete next[slot.id];
-    onChange({ placements: next });
-  };
   /* A text or image slot's value, or none when emptied. */
   const setIn = (key: 'texts' | 'images', slot: FrameSlot, value: string) => {
     const next = { ...draft[key], [slot.id]: value };
     if (!value) delete next[slot.id];
     onChange({ [key]: next });
   };
-  const elsewhere = (key: string, slot: FrameSlot) =>
-    Object.entries(placements)
-      .filter(([id, keys]) => id !== slot.id && keys.includes(key) && slotName(id))
-      .map(([id]) => slotName(id));
-  const setLabel = (key: string, value: string) => {
-    const next = { ...draft.fieldLabels, [key]: value };
-    if (!value) delete next[key];
-    onChange({ fieldLabels: next });
-  };
-  const labelInput = (key: string, className?: string) => (
-    <Input
-      className={cn('h-8 min-w-0 flex-1', className)}
-      aria-label={`Name shown for ${FIELD_LABEL[key]}`}
-      value={draft.fieldLabels?.[key] ?? ''}
-      placeholder={FIELD_LABEL[key]}
-      onChange={(e) => setLabel(key, e.target.value)}
-    />
-  );
   return (
     <div className="flex flex-col gap-3">
       {error && <span className="text-[13px] text-bad">{error}</span>}
@@ -236,83 +151,17 @@ export function PlacementEditor({ draft, frame, onChange, error }: { draft: Temp
                   <ImageField label="Image" drop value={draft.images?.[slot.id] ?? ''} onChange={(data) => setIn('images', slot, data)} />
                 </div>
               );
-            const keys = placedIn(draft, slot);
-            if (slot.kind === 'table') {
-              const key = keys[0] ?? '';
-              return (
-                <div key={slot.id} className="flex flex-col gap-1.5 rounded-md border bg-card px-2.5 py-2">
-                  <SlotHead slot={slot} note={slot.columns ? `Shows the first ${plural(slot.columns, 'column')}` : 'Shows every column'} />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <NativeSelect
-                      size="sm"
-                      wrapperClassName="min-w-0 flex-1 basis-44"
-                      aria-label={`Table in ${slot.name}`}
-                      value={key}
-                      onChange={(e) => setSlot(slot, e.target.value ? [e.target.value] : [])}
-                    >
-                      <NativeSelectOption value="">No table</NativeSelectOption>
-                      {TABLE_FIELDS.map((f) => (
-                        <NativeSelectOption key={f.key} value={f.key}>
-                          {f.label}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                    {key && labelInput(key, 'basis-44')}
-                  </div>
-                </div>
-              );
-            }
-            const options = DICT_GROUPS.map((g) => ({ ...g, items: g.items.filter((f) => f.type === slot.kind) })).filter((g) => g.items.length);
+            if (SLOT_FILL[slot.kind] !== 'fields') return null;
+            const table = slot.kind === 'table';
             return (
               <div key={slot.id} className="flex flex-col gap-1.5 rounded-md border bg-card px-2.5 py-2">
-                <SlotHead slot={slot} note={slot.columns === 2 ? '2 columns' : '1 column'}>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="outline" size="xs" className={ADD_CHIP}>
-                        <Plus size={12} strokeWidth={2} />
-                        Add field
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="max-h-80 w-72 overflow-auto">
-                      {options.map((g, gi) => (
-                        <div key={g.title}>
-                          {gi > 0 && <DropdownMenuSeparator />}
-                          <DropdownMenuLabel className="text-xs text-muted-foreground">{g.title}</DropdownMenuLabel>
-                          {g.items.map((f) => {
-                            const on = keys.includes(f.key);
-                            const other = elsewhere(f.key, slot);
-                            return (
-                              <DropdownMenuCheckboxItem
-                                key={f.key}
-                                checked={on}
-                                onSelect={(e) => e.preventDefault()}
-                                onCheckedChange={(checked) => setSlot(slot, checked ? [...keys, f.key] : keys.filter((k) => k !== f.key))}
-                              >
-                                <span className="flex min-w-0 flex-col">
-                                  <span>{f.label}</span>
-                                  {other.length > 0 && <span className="text-[11px] text-muted-foreground">Also in {other.join(', ')}</span>}
-                                </span>
-                              </DropdownMenuCheckboxItem>
-                            );
-                          })}
-                        </div>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                <SlotHead slot={slot} note={table ? (slot.columns ? `One table, first ${plural(slot.columns, 'column')}` : 'One table, every column') : slot.columns === 2 ? '2 columns' : '1 column'}>
+                  <FieldMenu draft={draft} frame={frame} slot={slot} onChange={onChange} className="ml-auto" />
                 </SlotHead>
-                {keys.length ? (
-                  <ol className="flex flex-col divide-y rounded-md border" aria-label={`Fields in ${slot.name}, in order`}>
-                    {keys.map((key, i) => (
-                      <li key={key} className="flex min-h-10 items-center gap-2 py-1 pr-1 pl-2.5">
-                        <span className="w-5 flex-none text-right font-mono text-xs text-muted-foreground">{i + 1}</span>
-                        {labelInput(key)}
-                        {draft.fieldLabels?.[key] && <span className={cn(NOTE, 'hidden truncate @md/tw:inline')}>{FIELD_LABEL[key]}</span>}
-                        <RowTools name={fieldName(draft, key)} i={i} count={keys.length} onMove={(by) => setSlot(slot, move(keys, i, by))} onRemove={() => setSlot(slot, keys.filter((k) => k !== key))} />
-                      </li>
-                    ))}
-                  </ol>
+                {placedIn(draft, slot).length ? (
+                  <FieldRows draft={draft} slot={slot} onChange={onChange} />
                 ) : (
-                  <p className={NOTE}>No fields yet</p>
+                  <p className={NOTE}>{table ? 'No table yet. Add field picks one.' : 'No fields yet. Add field picks them, in order.'}</p>
                 )}
               </div>
             );
@@ -339,7 +188,9 @@ function lookProblem(f: ReportFrame) {
 /* A section without its own look. */
 const withoutStyle = ({ style: _style, ...section }: FrameSection): FrameSection => section;
 
-/* ---------- Frames: the layouts report templates are built on ---------- */
+/* ---------- Frames: the layouts templates are built on, report frames for report templates, email frames for email ---------- */
+
+const FRAME_KIND: Record<TemplateKind, string> = { report: 'Report', email: 'Email' };
 
 interface Editing {
   draft: ReportFrame;
@@ -347,24 +198,35 @@ interface Editing {
   isNew: boolean;
 }
 
-const blankFrame = (by: string): ReportFrame => ({
+/* A new report frame starts with one section of key facts; a new email frame with a text block and key facts. */
+const blankSections = (kind: TemplateKind): FrameSection[] =>
+  kind === 'email'
+    ? emailSections([
+        { id: uid('slot'), kind: 'longtext', name: 'Text' },
+        { id: uid('slot'), kind: 'text', name: 'Key facts', columns: 2 },
+      ])
+    : [{ id: uid('sec'), title: 'Summary', slots: [{ id: uid('slot'), kind: 'text', name: 'Key facts', columns: 2 }] }];
+
+const blankFrame = (kind: TemplateKind, by: string): ReportFrame => ({
   id: uid('frm'),
+  kind,
   name: '',
   note: '',
   builtIn: false,
-  sections: [{ id: uid('sec'), title: 'Summary', slots: [{ id: uid('slot'), kind: 'text', name: 'Key facts', columns: 2 }] }],
+  sections: blankSections(kind),
   style: DEFAULT_REPORT_STYLE,
   updatedAt: Date.now(),
   updatedBy: by,
 });
 
-/* A copy with new ids throughout, so its slots never share placements with the original. */
+/* A copy with new slot ids, so its slots never share placements with the original. An email frame's one section
+   keeps its fixed id. */
 const copyFrame = (f: ReportFrame, by: string): ReportFrame => ({
   ...f,
   id: uid('frm'),
   name: `${f.name} copy`,
   builtIn: false,
-  sections: f.sections.map((s) => ({ ...s, id: uid('sec'), slots: s.slots.map((x) => ({ ...x, id: uid('slot') })) })),
+  sections: f.sections.map((s) => ({ ...s, id: f.kind === 'email' ? s.id : uid('sec'), slots: s.slots.map((x) => ({ ...x, id: uid('slot') })) })),
   updatedAt: Date.now(),
   updatedBy: by,
 });
@@ -376,17 +238,23 @@ function cutSlots(initial: ReportFrame, draft: ReportFrame) {
 }
 
 export function FramesView() {
-  const { frames, templates, customers, incidents, saveFrame, removeFrame, toast, me, can } = useStore();
+  const { frames, templates, customers, incidents, smtps, saveFrame, removeFrame, toast, me, can } = useStore();
   const canManage = can('templates', 'manage');
-  const [picked, setPicked] = useState(frames[0].id);
+  /* Report and email frames are listed apart: a template only ever uses a frame of its own kind. */
+  const [kind, setKindState] = useMemory<TemplateKind>('templates:frameKind', 'report');
+  const [picked, setPicked] = useState<string | null>(null);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [query, setQuery] = useState('');
   const [sampleId, setSampleId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
 
-  const shown = frames.find((f) => f.id === picked) ?? frames[0];
+  const ofKind = framesFor(kind, frames);
+  const shown = ofKind.find((f) => f.id === picked) ?? ofKind[0];
   const frame = edit?.draft ?? shown;
-  const usedBy = (f: ReportFrame) => templates.filter((t) => t.kind === 'report' && frameOf(t, frames).id === f.id);
+  /* An email frame is edited as the email itself, in the composer; a report frame as its sections beside its pages. */
+  const email = frame.kind === 'email';
+  /* Only templates of the frame's own kind sit on it. */
+  const usedBy = (f: ReportFrame) => templates.filter((t) => t.kind === f.kind && frameOf(t, frames).id === f.id);
   const users = usedBy(edit?.initial ?? shown);
   const dirty = !!edit && JSON.stringify(edit.draft) !== JSON.stringify(edit.initial);
   const cut = edit && !edit.isNew ? templatesUsingSlots(templates, edit.initial.id, cutSlots(edit.initial, edit.draft)) : [];
@@ -395,7 +263,17 @@ export function FramesView() {
 
   const nameClash = !!edit && frames.some((f) => f.id !== edit.draft.id && f.name.trim() === edit.draft.name.trim());
   const nameError = !edit ? null : !edit.draft.name.trim() ? 'Enter a name.' : nameClash ? 'A frame with this name already exists.' : null;
-  const emptyError = !edit ? null : !edit.draft.sections.length ? 'Add at least 1 section.' : edit.draft.sections.some((s) => !s.title.trim()) ? 'Give every section a title.' : null;
+  const emptyError = !edit
+    ? null
+    : edit.draft.kind === 'email'
+      ? edit.draft.sections[0]?.slots.length
+        ? null
+        : 'Add at least 1 block.'
+      : !edit.draft.sections.length
+        ? 'Add at least 1 section.'
+        : edit.draft.sections.some((s) => !s.title.trim())
+          ? 'Give every section a title.'
+          : null;
   const lookError = edit && lookProblem(edit.draft);
   const lookIsDefault = !!edit && JSON.stringify(edit.draft.style) === JSON.stringify(DEFAULT_REPORT_STYLE) && edit.draft.sections.every((s) => !s.style);
   const canSave = !!edit && (edit.isNew || dirty) && !nameError && !emptyError && !lookError;
@@ -405,10 +283,22 @@ export function FramesView() {
   /* The preview shows each field as its key, as on the template page; the renderer still takes a case. */
   const customer = customers[0];
   const inc = sampleCase(incidents, customer, null);
-  const previewTpl: Template = sample ?? { id: 'frame-preview', kind: 'report', name: frame.name, builtIn: false, note: '', heading: frame.name || 'New frame', placements: {}, updatedAt: 0, updatedBy: '' };
+  const previewTpl: Template = sample ?? {
+    id: 'frame-preview',
+    kind: frame.kind,
+    name: frame.name,
+    builtIn: false,
+    note: '',
+    heading: frame.kind === 'email' ? 'Heading from each template' : frame.name || 'New frame',
+    placements: {},
+    /* An email's subject is the template's, so the bare layout says where it comes from. */
+    ...(frame.kind === 'email' ? { subject: 'Subject set by each email template' } : {}),
+    updatedAt: 0,
+    updatedBy: '',
+  };
 
   const q = query.trim().toLowerCase();
-  const list = frames.filter((f) => !q || [f.name, f.note, ...usedBy(f).map((t) => t.name)].join(' ').toLowerCase().includes(q));
+  const list = ofKind.filter((f) => !q || [f.name, f.note, ...usedBy(f).map((t) => t.name)].join(' ').toLowerCase().includes(q));
 
   /* Leaving the editor with unsaved changes asks first, in place, as the template editor does. */
   const guard = (run: () => void) => {
@@ -422,6 +312,13 @@ export function FramesView() {
     guard(() => {
       setPicked(id);
       setSampleId(null);
+    });
+  const setKind = (next: TemplateKind) =>
+    guard(() => {
+      setKindState(next);
+      setPicked(null);
+      setSampleId(null);
+      setQuery('');
     });
   const start = (draft: ReportFrame, isNew: boolean) => guard(() => setEdit({ draft, initial: draft, isNew }));
   const save = (after?: () => void) => {
@@ -438,7 +335,7 @@ export function FramesView() {
   };
   const remove = (f: ReportFrame) => {
     removeFrame(f.id);
-    setPicked(frames.find((x) => x.builtIn)?.id ?? frames[0].id);
+    setPicked(null);
     toast(`Deleted ${f.name}`, () => saveFrame(f));
   };
 
@@ -467,10 +364,10 @@ export function FramesView() {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className={NOTE}>Fields from</span>
       <TemplateSelect
-        kind="report"
         label="Fields from template"
         className="w-[min(320px,100%)]"
         value={sample?.id ?? ''}
+        kind={frame.kind}
         onChange={(id) => setSampleId(id || null)}
         only={(t) => users.includes(t)}
         none="No template, bare layout"
@@ -478,7 +375,13 @@ export function FramesView() {
     </div>
   );
 
-  const preview = <ReportPages asKeys report={previewTpl} inc={inc} customer={customer} frame={frame} outline />;
+  /* A report frame shows as its A4 pages, an email frame as the email in the customer's mail app. */
+  const preview =
+    frame.kind === 'email' ? (
+      <InboxMail asKeys outline mail={previewTpl} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} frame={frame} />
+    ) : (
+      <ReportPages asKeys report={previewTpl} inc={inc} customer={customer} frame={frame} outline />
+    );
 
   return (
     <div className="page">
@@ -486,11 +389,12 @@ export function FramesView() {
         <div className="tpl-grid">
           <Card variant="pane" role="region" aria-label={edit ? 'Edit frame' : 'Frame'} className={cn('tw @container/tw gap-3.5 pt-4 pb-0', edit && 'shadow-[inset_0_2px_0_var(--accent)]')}>
             <CardHeader className="tw-head items-start gap-x-3 gap-y-1.5 @max-md/tw:has-data-[slot=card-action]:grid-cols-1">
-              <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">{edit ? (edit.isNew ? 'New frame' : `Edit ${edit.initial.name}`) : shown.name}</CardTitle>
+              <CardTitle className="text-xl leading-7 [overflow-wrap:anywhere]">{edit ? (edit.isNew ? `New ${frame.kind} frame` : `Edit ${edit.initial.name}`) : shown.name}</CardTitle>
               <CardDescription className="flex flex-col items-start gap-1.5">
                 <span className="inline-flex flex-wrap gap-1.5">
                   {edit ? dirty && <Pill tone="amber">Unsaved</Pill> : shown.builtIn && <Pill tone="gray">Default</Pill>}
-                  {!edit?.isNew && <Pill tone={users.length ? 'green' : 'gray'}>{users.length ? `Used by ${plural(users.length, 'template')}` : 'No templates yet'}</Pill>}
+                  {!edit?.isNew && <Pill tone="gray">{FRAME_KIND[frame.kind]} frame</Pill>}
+                  {!edit?.isNew && <Pill tone={users.length ? 'green' : 'gray'}>{users.length ? `Used by ${plural(users.length, `${frame.kind} template`)}` : 'No templates yet'}</Pill>}
                 </span>
                 {!edit && shown.note && <span className={NOTE}>{shown.note}</span>}
               </CardDescription>
@@ -563,7 +467,7 @@ export function FramesView() {
             )}
 
             {edit ? (
-              <div className="tw-body tw-edit">
+              <div className={cn('tw-body', !email && 'tw-edit')}>
                 <FieldGroup className="form flex min-w-0 flex-col gap-4">
                   {cut.length > 0 && (
                     <Alert variant="warning">
@@ -573,13 +477,37 @@ export function FramesView() {
                     </Alert>
                   )}
                   <div className="flex flex-col gap-2 rounded-lg border bg-card/40 p-3" role="group" aria-label="Frame details">
-                    <div className="grid grid-cols-1 items-start gap-3 @lg/tw:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+                    {/* The kind is chosen once, when the frame is made: templates already on a frame stay of its kind. */}
+                    {edit.isNew && (
+                      <Field label="For" hint={edit.draft.kind === 'email' ? 'Email templates build on it. It is drawn as an HTML email.' : 'Report templates build on it. It is drawn as A4 PDF pages.'}>
+                        <ChipRadio
+                          label="Frame for"
+                          value={edit.draft.kind}
+                          onChange={(k) => {
+                            /* Choosing what the new frame is for is not an edit to lose: only its content is. The
+                               other kind starts from its own blank layout. */
+                            setEdit((e) => {
+                              if (!e || e.draft.kind === k) return e;
+                              const sections = blankSections(k);
+                              return { ...e, draft: { ...e.draft, kind: k, sections }, initial: { ...e.initial, kind: k, sections } };
+                            });
+                            setKindState(k);
+                          }}
+                          options={[
+                            { id: 'report', label: 'Report templates' },
+                            { id: 'email', label: 'Email templates' },
+                          ]}
+                        />
+                      </Field>
+                    )}
+                    <div className={cn('grid grid-cols-1 items-start gap-3', email ? '@lg/tw:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]' : '@lg/tw:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]')}>
                       <Field label="Name" hint={nameError && edit.draft.name ? <span className="text-bad">{nameError}</span> : undefined}>
                         <Input value={edit.draft.name} autoFocus={edit.isNew} onChange={(e) => set({ name: e.target.value })} />
                       </Field>
                       <Field label="Purpose">
                         <Input value={edit.draft.note} placeholder="Optional" onChange={(e) => set({ note: e.target.value })} />
                       </Field>
+                      {!email && (
                       <div className="@lg/tw:pt-[26px]">
                         <FrameLook
                           style={edit.draft.style}
@@ -589,9 +517,18 @@ export function FramesView() {
                           onReset={() => set({ style: DEFAULT_REPORT_STYLE, sections: edit.draft.sections.map(withoutStyle) })}
                         />
                       </div>
+                      )}
                     </div>
                     {lookError && <span className="text-xs leading-5 text-bad">{lookError}</span>}
                   </div>
+                  {email ? (
+                    <Field label="Email" hint={emptyError ? <span className="text-bad">{emptyError}</span> : 'Select a block to move, delete or set it. Select the header band for its colours and logo.'}>
+                      <div className="flex flex-col gap-3">
+                        {samplePicker}
+                        <FrameComposer frame={edit.draft} sample={previewTpl} inc={inc} customer={customer} onChange={set} />
+                      </div>
+                    </Field>
+                  ) : (
                   <Field label={`Sections · ${edit.draft.sections.length}`} hint={emptyError ? <span className="text-bad">{emptyError}</span> : undefined}>
                     <div className="flex flex-col gap-3">
                       {edit.draft.sections.map((section, si) => (
@@ -722,11 +659,14 @@ export function FramesView() {
                       </div>
                     </div>
                   </Field>
+                  )}
                 </FieldGroup>
-                <div className="tw-edit-preview" aria-live="polite">
-                  {samplePicker}
-                  {preview}
-                </div>
+                {!email && (
+                  <div className="tw-edit-preview" aria-live="polite">
+                    {samplePicker}
+                    {preview}
+                  </div>
+                )}
               </div>
             ) : (
               <>
@@ -751,10 +691,20 @@ export function FramesView() {
                   </InputGroupAddon>
                 )}
               </InputGroup>
+              <Segmented
+                label="Show frames for"
+                className="[&_[data-slot=tabs-list]]:w-full [&_[data-slot=tabs-trigger]]:flex-1 [&_[data-slot=tabs-trigger]]:px-2"
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { id: 'report', label: `Report ${framesFor('report', frames).length}` },
+                  { id: 'email', label: `Email ${framesFor('email', frames).length}` },
+                ]}
+              />
               <div className="flex items-center gap-2">
-                <span className={NOTE}>{q ? `Showing ${list.length} of ${frames.length}` : plural(frames.length, 'frame')}</span>
+                <span className={NOTE}>{q ? `Showing ${list.length} of ${ofKind.length}` : plural(ofKind.length, `${kind} frame`)}</span>
                 {canManage && (
-                  <Button variant="outline" size="sm" className="ml-auto" onClick={() => start(blankFrame(me.name), true)}>
+                  <Button variant="outline" size="sm" className="ml-auto" onClick={() => start(blankFrame(kind, me.name), true)}>
                     <Plus {...ICON_SM} className="text-muted-foreground" />
                     Create frame
                   </Button>
@@ -782,9 +732,9 @@ export function FramesView() {
                       </span>
                       {f.note && <span className="text-[13px] leading-5 text-ink-2">{f.note}</span>}
                     </button>
-                    <span className="text-[13px] leading-5 text-ink-2">{f.sections.map((s) => s.title).join(' · ')}</span>
+                    <span className="text-[13px] leading-5 text-ink-2">{f.kind === 'email' ? f.sections.flatMap((s) => s.slots.map((x) => x.name || BLOCK_LABEL[x.kind])).join(' · ') : f.sections.map((s) => s.title).join(' · ')}</span>
                     <span className={NOTE}>
-                      {on.length ? `Used by ${plural(on.length, 'template')}` : 'No templates yet'} · Last edited {fmtDate(f.updatedAt)} · {f.updatedBy}
+                      {on.length ? `Used by ${plural(on.length, `${f.kind} template`)}` : 'No templates yet'} · Last edited {fmtDate(f.updatedAt)} · {f.updatedBy}
                     </span>
                   </Item>
                 );

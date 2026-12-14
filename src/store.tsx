@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
-import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATE_RULES, TEMPLATES, LETTERHEADS, REPORT_FRAMES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
+import { CUSTOMER_VIEW_ID, CUSTOMERS, INCIDENTS, IOCS, TEMPLATES, LETTERHEADS, REPORT_FRAMES, VIOLATIONS, incidentFromViolations, nextViolation } from './mock';
 import { fmtDate, formatCaseNo, plural, useStored } from './lib';
 import { SECURONIX_TOKENS, securonixUser, tokenState, type SecuronixToken } from './securonix';
 import { incidentFromDraft, securonixClose, securonixLookup, type IncidentDraft } from './intake';
@@ -44,7 +44,6 @@ import type {
   SignInPolicy,
   SmtpConfig,
   Template,
-  TemplateRule,
   Letterhead,
   ReportFrame,
   UnmappedGroup,
@@ -111,10 +110,9 @@ interface Store {
   shortcuts: boolean;
   setShortcuts: (on: boolean) => void;
   templates: Template[];
-  rules: TemplateRule[];
   saveTemplate: (template: Template) => void;
   removeTemplate: (id: string) => void;
-  /* Report frames: the layouts report templates are built on. */
+  /* Frames: the layouts templates are built on, each for report or email templates. */
   frames: ReportFrame[];
   saveFrame: (frame: ReportFrame) => void;
   removeFrame: (id: string) => void;
@@ -284,7 +282,7 @@ export interface SendInput {
   emailTemplateId: string;
   reportTemplateId: string;
   subject: string;
-  mailEdit?: Delivery['mailEdit'];
+  subjectEdit?: Delivery['subjectEdit'];
   /* The analyst made the PDF by hand in the send sheet. */
   pdfByHand?: boolean;
 }
@@ -302,8 +300,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [customers, setCustomers] = useState(CUSTOMERS);
   const [iocs, setIocs] = useState(IOCS);
   const [templates, setTemplates] = useState(TEMPLATES);
-  /* Which customer gets which template; set in Auto Incident, no longer on the Templates page. */
-  const [rules] = useState(TEMPLATE_RULES);
   const [letterheads, setLetterheads] = useState(LETTERHEADS);
   const [frames, setFrames] = useState(REPORT_FRAMES);
   const [allViolations, setViolations] = useState(VIOLATIONS);
@@ -643,8 +639,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mail = templates.find((t) => t.id === input.emailTemplateId);
       deliverToCase(
         attempt,
-        `Sent PDF to ${recipients.map((r) => r.name).join(', ')} · Report ${report?.name} · Email ${mail?.name}${input.mailEdit ? ' (text edited for this send only)' : ''}`,
-        { mailEdit: input.mailEdit, manual: !!input.pdfByHand },
+        `Sent PDF to ${recipients.map((r) => r.name).join(', ')} · Report ${report?.name} · Email ${mail?.name}${input.subjectEdit ? ' (subject edited for this send only)' : ''}`,
+        { subjectEdit: input.subjectEdit, manual: !!input.pdfByHand },
       );
       if (attempt.state === 'failed') updateIncident(inc.id, (x) => x, `Failed to send email: ${attempt.detail}`);
       return attempt;
@@ -1603,7 +1599,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     shortcuts,
     setShortcuts,
     templates,
-    rules,
     letterheads,
     frames,
     violations,

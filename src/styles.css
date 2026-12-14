@@ -2185,9 +2185,6 @@ html[data-shortcuts='off'] .queue-foot {
   border-radius: 0;
   background: none;
 }
-.paper .mail-report-head:first-child {
-  margin-top: 0;
-}
 /* A long hash or address wraps inside the sheet of paper instead of pushing it wider. */
 .paper .tbl {
   table-layout: fixed;
@@ -2251,12 +2248,8 @@ html[data-shortcuts='off'] .queue-foot {
   padding: 16px 18px;
   font-size: 13px;
 }
-.mailmsg-body .mail-text,
-.mailmsg-body .mail-report-head {
+.mailmsg-body .mail-text {
   margin-top: 0;
-}
-.mailmsg-body .mail-report-head + .tbl {
-  margin-top: -6px;
 }
 .mailmsg-attach {
   display: flex;
@@ -2276,12 +2269,6 @@ html[data-shortcuts='off'] .queue-foot {
   background: var(--surface);
   font-size: 12px;
 }
-
-.mail-report-head {
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 500;
-}
 .mail-text {
   margin-top: 8px;
   font-size: 13px;
@@ -2289,16 +2276,13 @@ html[data-shortcuts='off'] .queue-foot {
   white-space: pre-line;
 }
 
-/* The letter: a template's look and the customer's frame, as the customer gets it (templates.tsx Letter).
-   Colours come from the template (--letter-accent) and the frame (--frame-color); the paper stays light. */
+/* The letter: a template's body in the customer's letterhead, as the customer gets it (templates.tsx Letter).
+   The letterhead's colour comes in as --frame-color; the paper stays light. */
 .letter {
   --letter-gap: 12px;
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.letter[data-density='compact'] {
-  --letter-gap: 6px;
 }
 .letter-body {
   display: flex;
@@ -2306,51 +2290,8 @@ html[data-shortcuts='off'] .queue-foot {
   gap: var(--letter-gap);
   min-width: 0;
 }
-.letter-body > .mail-text,
-.letter-body .mail-report-head {
+.letter-body > .mail-text {
   margin-top: 0;
-}
-.letter-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  color: var(--letter-accent);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-}
-.letter[data-header='band'] .letter-head {
-  padding: 10px 14px;
-  border-radius: 6px;
-  background: var(--letter-accent);
-  color: #ffffff;
-}
-.letter[data-header='line'] .letter-head {
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--letter-accent);
-}
-.letter[data-header='plain'] .letter-head {
-  color: var(--text);
-}
-.letter[data-align='center'] .letter-head,
-.letter[data-align='center'] .letter-sign,
-.letter[data-align='center'] .letter-note {
-  justify-content: center;
-  text-align: center;
-}
-.letter-head-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.letter-soc {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
 }
 .letter-mark {
   display: inline-flex;
@@ -2371,34 +2312,6 @@ html[data-shortcuts='off'] .queue-foot {
   max-width: 120px;
   max-height: 32px;
   object-fit: contain;
-}
-.letter-sign {
-  font-weight: 500;
-}
-.letter-note {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 18px;
-}
-.letter-table .mail-report-head {
-  margin-bottom: 4px;
-  color: var(--letter-accent);
-}
-.letter[data-table='striped'] .tbl td {
-  border-bottom: 0;
-}
-.letter[data-table='striped'] .tbl tr:nth-child(odd) td {
-  background: color-mix(in srgb, var(--letter-accent) 7%, #ffffff);
-}
-.letter[data-table='boxed'] .tbl {
-  border: 1px solid var(--line-2);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.letter[data-table='boxed'] .tbl td + td {
-  border-left: 1px solid var(--line);
 }
 
 /* A report body: the frame's sections, each slot filled with the template's fields (templates.tsx ReportSections). */
@@ -2476,20 +2389,16 @@ html[data-shortcuts='off'] .queue-foot {
   min-width: 0;
 }
 /* A field shown by its key on the Templates page: the name it has in the incident, filled in when sent. Tinted
-   in the template's accent so keys stand out from the template's own words. */
+   blue so keys stand out from the template's own words. */
 :is(.mail, .letter, .inbox) .fld {
   padding: 0 3px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--letter-accent, #1d5fd1) 9%, transparent);
-  color: var(--letter-accent, #1d5fd1);
+  background: color-mix(in srgb, #1d5fd1 9%, transparent);
+  color: #1d5fd1;
   font-family: var(--font-mono, monospace);
   font-size: 0.92em;
   /* A key moves to its own line before it breaks; the tables size their columns around it. */
   overflow-wrap: break-word;
-}
-.letter[data-header='band'] .letter-head .fld {
-  background: rgba(255, 255, 255, 0.18);
-  color: inherit;
 }
 .rpt-code {
   max-height: 160px;
@@ -2539,15 +2448,61 @@ html[data-shortcuts='off'] .queue-foot {
   font-size: 12px;
   line-height: 18px;
 }
-.letter[data-table='boxed'] .tbl td:first-child {
-  background: var(--surface-2);
+/* An email's body (templates.tsx EmailHead, EmailBlock): the frame's header band, then its blocks one under
+   another, no section titles. Fixed text reads as the message; muted fixed text is a small grey footer. */
+.eml-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--eml-fill);
+  color: var(--eml-ink);
 }
-.letter[data-table='striped'] .tbl td,
-.letter[data-table='boxed'] .tbl td {
-  padding-left: 10px;
+.eml-logo {
+  flex: none;
+  max-width: 40%;
+  height: 28px;
+  object-fit: contain;
 }
-.letter[data-density='compact'] .tbl td {
-  height: 34px;
+.eml-heading {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.eml {
+  display: flex;
+  flex-direction: column;
+  gap: var(--letter-gap);
+  min-width: 0;
+}
+.eml-mark {
+  flex: none;
+  font-size: 15px;
+  font-weight: 700;
+}
+/* An email's body text is 14 px whatever the frame says. */
+.eml .mail-text {
+  margin-top: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+.eml .rpt-fixed {
+  color: inherit;
+}
+.eml .rpt-fixed[data-tone='muted'] {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+.eml-divider {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line-2);
 }
 /* The customer's frame: their letterhead on top, address and notice below, an optional border round it all. */
 .letter[data-frame] {
@@ -2596,6 +2551,175 @@ html[data-shortcuts='off'] .queue-foot {
 }
 .letter-frame-notice {
   font-style: italic;
+}
+
+/* ---------- Composer (pages/templates/composer.tsx): an email frame or template edited as the email ---------- */
+/* A mail window as wide as an HTML email, narrower with the pane: From, To, Subject and the attachment in a strip,
+   then the body as the inbox draws it. Blocks are selected in place; the selected one has an outline and its
+   toolbar on its top edge. */
+.paper.compose {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.compose-strip {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface-2);
+}
+.compose-label {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.compose-hint {
+  min-width: 0;
+  color: var(--text-3);
+  font-style: italic;
+}
+.compose-subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* A text box drawn as the words it holds, in the font around it. */
+.compose-input,
+.cmp-text {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.compose-input {
+  flex: 1;
+}
+.compose-strip .compose-input {
+  font-weight: 600;
+}
+.compose-input:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.compose-input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.compose-input::placeholder,
+.cmp-text::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+.cmp-text {
+  field-sizing: content;
+  min-height: 20px;
+  resize: none;
+}
+.compose-body {
+  padding: 26px 24px 28px;
+}
+@container tw (max-width: 520px) {
+  .compose-strip,
+  .compose-body {
+    padding-inline: 14px;
+  }
+}
+.cmp-block {
+  position: relative;
+  border-radius: 6px;
+  outline: 1px dashed transparent;
+  outline-offset: 4px;
+  cursor: pointer;
+}
+.cmp-block:hover {
+  outline-color: var(--line-2);
+}
+.cmp-block[data-selected],
+.cmp-block:focus-visible {
+  outline: 2px solid var(--accent);
+  cursor: auto;
+}
+.cmp-tools {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.12);
+  translate: 0 calc(-100% - 7px);
+  cursor: auto;
+}
+/* The frame's blocks with "+ Add block" between them: each gap between blocks is an add row. */
+.cmp-blocks {
+  gap: 0;
+  margin-top: calc(-1 * var(--letter-gap));
+}
+.cmp-add {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--letter-gap) + 8px);
+  margin-block: -4px;
+}
+.cmp-add:hover::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  border-top: 1px dashed var(--accent);
+}
+.cmp-add-btn {
+  position: relative;
+  opacity: 0;
+}
+.cmp-add:hover .cmp-add-btn,
+.cmp-add-btn:focus-visible,
+.cmp-add-btn[data-state='open'],
+.cmp-add[data-end] .cmp-add-btn {
+  opacity: 1;
+}
+.cmp-add[data-end] {
+  justify-content: flex-start;
+  height: auto;
+  margin-block: 0;
+  padding-top: 18px;
+}
+.cmp-add[data-end]:hover::before {
+  content: none;
+}
+/* No hover on touch: every add row shows, between blocks as a bare + so the email still reads. */
+@media (pointer: coarse) {
+  .cmp-add-btn {
+    opacity: 1;
+  }
+  .cmp-add {
+    height: 32px;
+  }
+  .cmp-add:not([data-end]) .cmp-add-label {
+    display: none;
+  }
 }
 
 /* ---------- Inbox (InboxMail): an email as the customer's mail app shows it ---------- */
