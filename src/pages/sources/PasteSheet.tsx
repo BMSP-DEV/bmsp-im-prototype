@@ -56,7 +56,7 @@ function check(rows: Row[], customerId: string, sources: LogSource[], names: str
     const key = hostKey(customerId, host);
     if (first.has(key)) return { kind: 'skip', text: `Duplicate of row ${rows[first.get(key)!].line}`, ...none };
     first.set(key, i);
-    const warn = names.includes(product) ? null : `"${product}" is a new name. Template rules may not know it yet.`;
+    const warn = names.includes(product) ? null : `"${product}" is a new name. Check the spelling.`;
     const existing = sources.find((s) => hostKey(s.customerId, s.host) === key);
     if (!existing) return { kind: 'new', text: `${product} · ${SOURCE_CATEGORY_LABEL[category]} · waiting for first log`, warn };
     const next = { ip: ip || null, platform, category, product, resourceGroup: group };

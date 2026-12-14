@@ -14,7 +14,7 @@ import { blankSource, CATEGORIES, hostKey, ipProblem, KNOWN_PRODUCTS, thresholdP
 
 export const ERR = 'text-xs leading-[18px] text-bad';
 
-/* Names template rules match on, plus any already typed into the list, so a new source gets a name the rules know. */
+/* Names already known, plus any typed into the list, so a new source gets a name spelled the same way. */
 function useProductNames() {
   const { sources } = useStore();
   return [...new Set([...KNOWN_PRODUCTS, ...sources.map((s) => s.product)])].sort((a, z) => a.localeCompare(z));
@@ -183,7 +183,7 @@ export function SourceSheet({ source, customerId, onClose, onSaved }: { source: 
         </div>
         <Field
           label="Log source name"
-          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">New name. Template rules that match on name will not know it yet. Check the spelling.</span> : undefined}
+          hint={err('product') ? <span className={ERR}>{err('product')}</span> : unknownName ? <span className="text-warn">New name. Check the spelling.</span> : undefined}
         >
           <Input list="src-products" value={d.product} placeholder="e.g. Palo Alto, FortiGate" aria-invalid={!!err('product')} autoComplete="off" onChange={(e) => set({ product: e.target.value })} />
         </Field>

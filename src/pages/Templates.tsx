@@ -3,23 +3,23 @@ import { AlertTriangle, Check, ChevronLeft, Copy, Eye, ListChecks, Pencil, Plus,
 import { fmtDate, plural, useMemory } from '../lib';
 import { useStore } from '../store';
 import { PageBar } from '../shell';
-import { filledSlots, frameOf, InboxMail, moveToFrame, PLACEHOLDERS, ReportPages } from '../templates';
+import { filledSlots, frameOf, framesFor, InboxMail, moveToFrame, ReportPages } from '../templates';
 import { defaultSmtp } from '../sends';
-import { ChipRadio, DASHED, LetterheadsView, LookForm, NOTE, PreviewDialog, sampleCase } from './templates/parts';
+import { ChipRadio, LetterheadsView, NOTE, PreviewDialog, sampleCase } from './templates/parts';
 import { FramesView, frameSummary, PlacementEditor } from './templates/frames';
+import { TemplateComposer } from './templates/composer';
 import { byName, usageText, useTemplateUse } from './templates/TemplateSelect';
-import { EmptyState, Field, ICON_SM, Pill, Segmented, Tabs, Toggle } from '../ui';
-import type { Template, TemplateKind } from '../types';
+import { EmptyState, Field, ICON_SM, Pill, Segmented } from '../ui';
+import type { Customer, Incident, ReportFrame, Template, TemplateKind } from '../types';
 import { cn } from '@/components/lib/utils';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { FieldGroup, Field as FieldRoot, FieldTitle } from '@/components/ui/field';
+import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Textarea } from '@/components/ui/textarea';
 import { TabsList, Tabs as TabsRoot, TabsTrigger } from '@/components/ui/tabs';
 
 const KIND_LABEL: Record<TemplateKind, string> = { report: 'report', email: 'email' };
@@ -27,9 +27,9 @@ const KIND_LABEL: Record<TemplateKind, string> = { report: 'report', email: 'ema
 type View = TemplateKind | 'frames' | 'letterheads';
 /* The two kinds of template, then the parts they are built from; `about` is each tab's tooltip. */
 const VIEWS: { id: View; label: string; short: string; about: string }[] = [
-  { id: 'report', label: 'Report templates', short: 'Report', about: 'Which case fields a report shows, placed on a frame. Each policy in Auto Incident Policy picks one.' },
-  { id: 'email', label: 'Email templates', short: 'Email', about: 'The email a report goes out with: subject, greeting and text around the table.' },
-  { id: 'frames', label: 'Report frames', short: 'Frames', about: 'The layouts report templates are built on: sections, and slots that take fields.' },
+  { id: 'report', label: 'Report templates', short: 'Report', about: 'Which case fields a PDF report shows, placed on a frame. Each policy in Auto Incident Policy picks one.' },
+  { id: 'email', label: 'Email templates', short: 'Email', about: 'The incident email: a subject, and case fields placed on a frame, sent as an HTML email. Each customer picks one.' },
+  { id: 'frames', label: 'Frames', short: 'Frames', about: 'The layouts templates are built on, report frames and email frames apart: sections, and slots that take fields.' },
   { id: 'letterheads', label: 'Letterheads', short: 'Letterheads', about: "Each customer's header and footer, around every email and report they get." },
 ];
 type Usage = 'all' | 'used' | 'unused';
@@ -41,7 +41,8 @@ interface Editing {
   base: string | null;
 }
 
-/* The page makes templates and nothing else: which customer gets which template is chosen in Auto Incident.
+/* The page makes templates and nothing else: which report template goes out is chosen in Auto Incident Policy,
+   which email template in each customer's incident delivery.
    The big left side is the template itself, read or edited beside its preview; the right side is the list. */
 export function TemplatesPage() {
   const { templates, customers, incidents, letterheads, frames, smtps, removeTemplate, saveTemplate, toast, me, can } = useStore();
@@ -73,18 +74,18 @@ export function TemplatesPage() {
   /* The preview shows keys, not a case's values; the renderer still takes a case, and Preview starts on this customer. */
   const customer = customers[0];
   const shown = ofKind.find((t) => t.id === picked) ?? fallback;
-  /* How many policies (report) or email rules send with each template. A report template cannot be deleted while any policy does. */
+  /* How many policies (report) or customers (email) send with each template. A template cannot be deleted while any does. */
   const useCount = useTemplateUse();
   const usedN = (t: Template) => useCount.get(t.id) ?? 0;
   const inUse = (t: Template) => t.builtIn || usedN(t) > 0;
-  const deletable = (t: Template) => !t.builtIn && (t.kind !== 'report' || usedN(t) === 0);
-  const usedBy = shown.kind === 'report' ? usedN(shown) : 0;
+  const deletable = (t: Template) => !t.builtIn && usedN(t) === 0;
+  const usedBy = usedN(shown);
   const inc = sampleCase(incidents, customer, null);
   const dirty = !!edit && JSON.stringify(edit.draft) !== JSON.stringify(edit.initial);
 
   const q = query.trim().toLowerCase();
-  const matches = (t: Template) => !q || [t.name, t.note, t.kind === 'report' ? frameOf(t, frames).name : ''].join(' ').toLowerCase().includes(q);
-  const searched = ofKind.filter((t) => matches(t) && (kind !== 'report' || !frameFilter || frameOf(t, frames).id === frameFilter));
+  const matches = (t: Template) => !q || [t.name, t.note, frameOf(t, frames).name].join(' ').toLowerCase().includes(q);
+  const searched = ofKind.filter((t) => matches(t) && (!frameFilter || frameOf(t, frames).id === frameFilter));
   const usedCount = searched.filter(inUse).length;
   const list = searched
     .filter((t) => usage === 'all' || (usage === 'used') === inUse(t))
@@ -125,16 +126,13 @@ export function TemplatesPage() {
       setEdit({ draft: t, initial: t, isNew: false, base: null });
       setOpened(true);
     });
-  /* A copy of a template, or a new report on the default frame with no fields yet: pick the frame, then the fields. */
+  /* A copy of a template, or a new one on the built-in frame of its kind with no fields yet: pick the frame, then
+     the fields. A new email also starts with a subject of the incident number and title. */
   const startNew = (from: Template | null, name: string) =>
     guard(() => {
       const id = `${kind === 'report' ? 'rpt' : 'mail'}-${Date.now()}`;
-      const draft: Template = from
-        ? { ...from, id, name, builtIn: false, note: '' }
-        : kind === 'report'
-          ? { id, kind, name, builtIn: false, note: '', heading: 'Incident Report', frameId: (frames.find((f) => f.builtIn) ?? frames[0]).id, placements: {}, updatedAt: 0, updatedBy: '' }
-          : { ...fallback, id, name, builtIn: false, note: '' };
-      setEdit({ draft, initial: draft, isNew: true, base: from?.id ?? (kind === 'email' ? fallback.id : null) });
+      const draft: Template = from ? { ...from, id, name, builtIn: false, note: '' } : { ...blankOf(kind, frames), id, name };
+      setEdit({ draft, initial: draft, isNew: true, base: from?.id ?? null });
       setOpened(true);
     });
   const save = (after?: () => void) => {
@@ -199,11 +197,10 @@ export function TemplatesPage() {
   const draft = edit?.draft;
   const nameClash = !!draft && templates.some((t) => t.kind === draft.kind && t.id !== draft.id && t.name.trim() === draft.name.trim());
   const nameError = !draft ? null : !draft.name.trim() ? 'Enter a name.' : nameClash ? 'A template with this name already exists.' : null;
-  const fieldError = draft?.kind === 'report' && !filledSlots(draft, frameOf(draft, frames)).length ? 'Fill at least 1 slot.' : null;
-  const canSave = !!edit && (edit.isNew || dirty) && !nameError && !fieldError;
+  const fieldError = draft && !filledSlots(draft, frameOf(draft, frames)).length ? (draft.kind === 'email' ? 'Fill at least 1 block.' : 'Fill at least 1 slot.') : null;
+  const subjectError = draft?.kind === 'email' && !draft.subject?.trim() ? 'Enter a subject.' : null;
+  const canSave = !!edit && (edit.isNew || dirty) && !nameError && !fieldError && !subjectError;
   const previewed = draft ?? shown;
-  /* An email shows the default report's table; which report a customer really gets is chosen in Auto Incident. */
-  const report = kind === 'report' ? previewed : (templates.find((t) => t.kind === 'report' && t.builtIn) as Template);
 
   /* Under the preview: where to see real values. */
   const withData = (
@@ -219,8 +216,8 @@ export function TemplatesPage() {
   ) : (
     <>
       {shown.builtIn && <Pill tone="gray">Default</Pill>}
-      {kind === 'report' && <Pill tone="gray">Frame {frameOf(shown, frames).name}</Pill>}
-      {kind === 'report' && !shown.builtIn && <Pill tone="gray">{usedBy ? `In ${plural(usedBy, 'policy', 'policies')}` : 'In no policy yet'}</Pill>}
+      <Pill tone="gray">Frame {frameOf(shown, frames).name}</Pill>
+      {!shown.builtIn && <Pill tone="gray">{usedBy ? `In ${usageText(shown, usedBy)}` : kind === 'report' ? 'In no policy yet' : 'No customer picked it yet'}</Pill>}
     </>
   );
   const note = !edit && shown.note;
@@ -323,7 +320,13 @@ export function TemplatesPage() {
                             size="icon-sm"
                             className="text-muted-foreground"
                             aria-label={`Delete ${shown.name}`}
-                            title={usedBy ? `${plural(usedBy, 'policy', 'policies')} in Auto Incident Policy send with this template. Pick another one there first.` : 'Delete'}
+                            title={
+                              usedBy
+                                ? kind === 'report'
+                                  ? `${plural(usedBy, 'policy', 'policies')} in Auto Incident Policy send with this template. Pick another one there first.`
+                                  : `${plural(usedBy, 'customer')} send incident email with this template. Pick another one in their incident delivery first.`
+                                : 'Delete'
+                            }
                             disabled={usedBy > 0}
                             onClick={() => deleteTemplate(shown)}
                           >
@@ -364,33 +367,39 @@ export function TemplatesPage() {
                 )}
 
                 {edit ? (
-                  <div className="tw-body tw-edit">
+                  /* A report template's form sits beside its pages; an email template is filled in the email itself,
+                     which is its own preview. */
+                  <div className={cn('tw-body', kind === 'report' && 'tw-edit')}>
                     <TemplateForm
                       key={edit.draft.id}
                       editing={edit}
+                      inc={inc}
+                      customer={customer}
                       nameError={nameError}
                       fieldError={fieldError}
+                      subjectError={subjectError}
                       onChange={(patch) => setEdit((e) => (e ? { ...e, draft: { ...e.draft, ...patch } } : e))}
                       onBase={(base, patch) => setEdit((e) => (e ? { ...e, base, draft: { ...e.draft, ...patch } } : e))}
                     />
-                    <div className="tw-edit-preview" aria-live="polite">
-                      {kind === 'report' ? (
-                        <ReportPages asKeys report={report} inc={inc} customer={customer} outline />
-                      ) : (
-                        <InboxMail asKeys mail={previewed} report={report} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} />
-                      )}
-                      {withData}
-                    </div>
+                    {kind === 'report' ? (
+                      <div className="tw-edit-preview" aria-live="polite">
+                        <ReportPages asKeys report={previewed} inc={inc} customer={customer} outline />
+                        {withData}
+                      </div>
+                    ) : (
+                      withData
+                    )}
                   </div>
                 ) : (
                   <>
                     {/* The template alone: every field as its key, no customer's data or letterhead. */}
                     <div className="tw-body border-t pt-4!">
-                      {/* A report is a PDF, so it shows as its A4 pages; an email as it opens in the customer's mail app. */}
+                      {/* A report is a PDF, so it shows as its A4 pages; an email as it opens in the customer's mail app,
+                          drawn from the same kind of frame as HTML. */}
                       {kind === 'report' ? (
-                        <ReportPages asKeys report={report} inc={inc} customer={customer} />
+                        <ReportPages asKeys report={shown} inc={inc} customer={customer} />
                       ) : (
-                        <InboxMail asKeys mail={shown} report={report} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} />
+                        <InboxMail asKeys mail={shown} inc={inc} customer={customer} smtp={defaultSmtp(smtps)} />
                       )}
                       {withData}
                     </div>
@@ -405,7 +414,7 @@ export function TemplatesPage() {
                     <InputGroupAddon>
                       <Search />
                     </InputGroupAddon>
-                    <InputGroupInput value={query} placeholder={kind === 'report' ? 'Search name, purpose, frame' : 'Search name, purpose'} aria-label="Search templates" onChange={(e) => setQuery(e.target.value)} />
+                    <InputGroupInput value={query} placeholder="Search name, purpose, frame" aria-label="Search templates" onChange={(e) => setQuery(e.target.value)} />
                     {query && (
                       <InputGroupAddon align="inline-end">
                         <InputGroupButton size="icon-xs" aria-label="Clear search" onClick={() => setQuery('')}>
@@ -426,20 +435,18 @@ export function TemplatesPage() {
                     ]}
                   />
                   <div className="flex gap-2">
-                    {kind === 'report' && (
-                      <NativeSelect size="sm" aria-label="Frame" wrapperClassName="min-w-0 flex-1" className="pointer-coarse:min-h-11" value={frameFilter} onChange={(e) => setFrameFilter(e.target.value)}>
-                        <option value="">All frames</option>
-                        {frames.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    )}
+                    <NativeSelect size="sm" aria-label="Frame" wrapperClassName="min-w-0 flex-1" className="pointer-coarse:min-h-11" value={frameFilter} onChange={(e) => setFrameFilter(e.target.value)}>
+                      <option value="">All frames</option>
+                      {framesFor(kind, frames).map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
                     <NativeSelect size="sm" aria-label="Sort" wrapperClassName="min-w-0 flex-1" className="pointer-coarse:min-h-11" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
                       <option value="name">Name A to Z</option>
                       <option value="recent">Recently edited</option>
-                      <option value="used">{kind === 'report' ? 'Most policies' : 'Most rules'}</option>
+                      <option value="used">{kind === 'report' ? 'Most policies' : 'Most customers'}</option>
                     </NativeSelect>
                   </div>
                   {selecting ? (
@@ -504,7 +511,7 @@ export function TemplatesPage() {
                     const n = usedN(t);
                     const canGo = deletable(t);
                     const meta = [
-                      t.kind === 'report' ? frameSummary(t, frameOf(t, frames)) : null,
+                      frameSummary(t, frameOf(t, frames)),
                       n ? `In ${usageText(t, n)}` : t.builtIn ? 'Used when nothing else is picked' : 'Not in use',
                       sort === 'recent' ? `edited ${fmtDate(t.updatedAt)}` : null,
                     ]
@@ -564,55 +571,57 @@ export function TemplatesPage() {
 
 /* ---------- Template form: edited in place, beside the result ---------- */
 
-type TextKey = 'subject' | 'banner' | 'greeting' | 'opening' | 'tableTitle' | 'closing' | 'signature' | 'footnote';
+/* A new template of a kind before anything is put in it: the built-in frame of its kind, empty slots. */
+const blankOf = (kind: TemplateKind, frames: ReportFrame[]): Template => ({
+  id: '',
+  kind,
+  name: '',
+  builtIn: false,
+  note: '',
+  heading: kind === 'report' ? 'Incident Report' : 'Security incident notice',
+  frameId: framesFor(kind, frames)[0]?.id,
+  placements: {},
+  ...(kind === 'email' ? { subject: '{{incident_id}} {{title}}' } : {}),
+  updatedAt: 0,
+  updatedBy: '',
+});
 
-/* Everything one template says and how it looks: starting from another template copies all of it, never the name. */
-const COPIED = [
-  'heading',
-  'frameId',
-  'placements',
-  'texts',
-  'images',
-  'fieldLabels',
-  'subject',
-  'banner',
-  'greeting',
-  'opening',
-  'includeReport',
-  'tableTitle',
-  'closing',
-  'signature',
-  'footnote',
-  'look',
-] as const;
+/* Everything one template says: starting from another template copies all of it, never the name. */
+const COPIED = ['heading', 'frameId', 'placements', 'texts', 'images', 'fieldLabels', 'subject'] as const;
 
+/* Report and email alike: a frame, its slots filled. An email adds the subject line on top. */
 function TemplateForm({
   editing,
+  inc,
+  customer,
   nameError,
   fieldError,
+  subjectError,
   onChange,
   onBase,
 }: {
   editing: Editing;
+  inc: Incident;
+  customer: Customer;
   nameError: string | null;
   fieldError: string | null;
+  subjectError: string | null;
   onChange: (patch: Partial<Template>) => void;
   onBase: (base: string, patch: Partial<Template>) => void;
 }) {
   const { templates, frames } = useStore();
   const { draft, isNew, base } = editing;
+  const email = draft.kind === 'email';
   const [named, setNamed] = useState(!isNew);
-  const [tab, setTab] = useMemory<'content' | 'look'>('templates:form-tab', 'content');
-  const [target, setTarget] = useState<TextKey>('subject');
   /* Fields, texts and images the last frame change had no slot for, said once under the frame picker. */
   const [dropped, setDropped] = useState<string[]>([]);
-  const inputs = useRef<Partial<Record<TextKey, HTMLInputElement | HTMLTextAreaElement | null>>>({});
   const bases = templates.filter((t) => t.kind === draft.kind);
   const frame = frameOf(draft, frames);
 
+  /* Blank goes back to what a new template starts with: the built-in frame of its kind, nothing in its slots. */
   const startFrom = (id: string) => {
-    const t = templates.find((x) => x.id === id);
-    if (t) onBase(id, Object.fromEntries(COPIED.map((k) => [k, t[k]])) as Partial<Template>);
+    const t = templates.find((x) => x.id === id) ?? blankOf(draft.kind, frames);
+    onBase(id, Object.fromEntries(COPIED.map((k) => [k, t[k]])) as Partial<Template>);
     setDropped([]);
   };
   const pickFrame = (id: string) => {
@@ -622,152 +631,64 @@ function TemplateForm({
     setDropped(lost);
     onChange({ frameId: to.id, ...moved });
   };
-  /* Case data goes in where the cursor is, in the box that was last typed in. */
-  const insert = (key: string) => {
-    const el = inputs.current[target];
-    const value = draft[target] ?? '';
-    const at = el?.selectionStart ?? value.length;
-    const end = el?.selectionEnd ?? at;
-    const token = `{{${key}}}`;
-    onChange({ [target]: value.slice(0, at) + token + value.slice(end) });
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
-    });
-  };
-  /* Case data to drop into the text: the row sits under whichever box is being typed in. */
-  const tokens = (key: TextKey) =>
-    target === key && (
-      <div className="-mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Insert incident data at the cursor">
-        {PLACEHOLDERS.map((p) => (
-          <Button
-            key={p.key}
-            type="button"
-            variant="outline"
-            size="xs"
-            className={cn(DASHED, 'h-[26px] rounded-full pr-2.5 pl-2 font-normal text-ink-2 hover:border-brand hover:bg-transparent hover:text-brand has-[>svg]:pr-2.5 has-[>svg]:pl-2 dark:hover:bg-transparent')}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => insert(p.key)}
-          >
-            <Plus size={12} strokeWidth={2} />
-            {p.label}
-          </Button>
-        ))}
-      </div>
-    );
-  /* One text block: a line or a box, with the incident-data chips under it while it is in use. */
-  const text = (key: TextKey, label: string, rows = 0) => (
-    <>
-      <Field label={label}>
-        {rows ? (
-          <Textarea
-            rows={rows}
-            ref={(el) => {
-              inputs.current[key] = el;
-            }}
-            value={draft[key] ?? ''}
-            onFocus={() => setTarget(key)}
-            onChange={(e) => onChange({ [key]: e.target.value })}
-          />
-        ) : (
-          <Input
-            ref={(el) => {
-              inputs.current[key] = el;
-            }}
-            value={draft[key] ?? ''}
-            onFocus={() => setTarget(key)}
-            onChange={(e) => onChange({ [key]: e.target.value })}
-          />
-        )}
-      </Field>
-      {tokens(key)}
-    </>
-  );
-
   return (
     <div className="form flex min-w-0 flex-col gap-4">
-      {/* A report's look is its frame's, set under Report frames; only an email has a look of its own. */}
-      {draft.kind === 'email' && (
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { id: 'content', label: 'Content' },
-            { id: 'look', label: 'Look' },
-          ]}
-        />
-      )}
-      {draft.kind === 'email' && tab === 'look' ? (
-        <LookForm draft={draft} onChange={onChange} />
-      ) : (
-        <FieldGroup className="form">
-          {isNew && bases.length > 1 && (
-            <Field label="Start from">
-              <ChipRadio
-                label="Start from template"
-                value={base ?? ''}
-                onChange={startFrom}
-                options={[...(draft.kind === 'report' && !base ? [{ id: '', label: 'Blank' }] : []), ...bases.map((t) => ({ id: t.id, label: t.name }))]}
-              />
-            </Field>
-          )}
-          <div className="form-2">
-            <Field label="Name" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
-              <Input
-                value={draft.name}
-                autoFocus={isNew}
-                aria-invalid={named && !!nameError}
-                onChange={(e) => {
-                  onChange({ name: e.target.value });
-                  setNamed(true);
-                }}
-                onBlur={() => setNamed(true)}
-              />
-            </Field>
-            <Field label="Purpose">
-              <Input value={draft.note} placeholder="Optional" onChange={(e) => onChange({ note: e.target.value })} />
-            </Field>
-          </div>
+      <FieldGroup className="form">
+        {isNew && bases.length > 0 && (
+          <Field label="Start from">
+            <ChipRadio
+              label="Start from template"
+              value={base ?? ''}
+              onChange={startFrom}
+              options={[{ id: '', label: 'Blank' }, ...bases.map((t) => ({ id: t.id, label: t.name }))]}
+            />
+          </Field>
+        )}
+        <div className="form-2">
+          <Field label="Name" hint={named && nameError ? <span className="text-bad">{nameError}</span> : undefined}>
+            <Input
+              value={draft.name}
+              autoFocus={isNew}
+              aria-invalid={named && !!nameError}
+              onChange={(e) => {
+                onChange({ name: e.target.value });
+                setNamed(true);
+              }}
+              onBlur={() => setNamed(true)}
+            />
+          </Field>
+          <Field label="Purpose">
+            <Input value={draft.note} placeholder="Optional" onChange={(e) => onChange({ note: e.target.value })} />
+          </Field>
+        </div>
 
-          {draft.kind === 'report' ? (
-            <>
-              <Field label="Report heading">
-                <Input value={draft.heading ?? ''} onChange={(e) => onChange({ heading: e.target.value })} />
-              </Field>
-              <Field
-                label="1. Frame"
-                hint={
-                  dropped.length ? (
-                    <span className="text-warn">The new frame has no slot for {dropped.join(', ')}, so they were taken out.</span>
-                  ) : (
-                    frame.note || undefined
-                  )
-                }
-              >
-                <ChipRadio label="Frame" value={frame.id} onChange={pickFrame} options={frames.map((f) => ({ id: f.id, label: f.name }))} />
-              </Field>
-              <Field label={`2. Slots · ${filledSlots(draft, frame).length} filled`}>
-                <PlacementEditor draft={draft} frame={frame} onChange={onChange} error={fieldError} />
-              </Field>
-            </>
-          ) : (
-            <>
-              {text('subject', 'Subject')}
-              {text('banner', 'Header text')}
-              {text('greeting', 'Greeting')}
-              {text('opening', 'Opening text', 3)}
-              <FieldRoot orientation="horizontal" className="justify-between">
-                <FieldTitle className="text-[13px] leading-5 text-ink-2">Report table</FieldTitle>
-                <Toggle checked={draft.includeReport ?? false} label="Include the report template table in the email" onChange={(includeReport) => onChange({ includeReport })} />
-              </FieldRoot>
-              {draft.includeReport && text('tableTitle', 'Table title')}
-              {text('closing', 'Closing text', 2)}
-              {text('signature', 'Signature', 2)}
-              {text('footnote', 'End note', 2)}
-            </>
-          )}
-        </FieldGroup>
-      )}
+        {!email && (
+          <Field label="Report heading">
+            <Input value={draft.heading ?? ''} onChange={(e) => onChange({ heading: e.target.value })} />
+          </Field>
+        )}
+        <Field
+          label="1. Frame"
+          hint={
+            dropped.length ? (
+              <span className="text-warn">The new frame has no slot for {dropped.join(', ')}, so they were taken out.</span>
+            ) : (
+              frame.note || undefined
+            )
+          }
+        >
+          <ChipRadio label="Frame" value={frame.id} onChange={pickFrame} options={framesFor(draft.kind, frames).map((f) => ({ id: f.id, label: f.name }))} />
+        </Field>
+        {email ? (
+          <Field label={`2. Email · ${filledSlots(draft, frame).length} blocks filled`} hint="Type the subject and heading in place. Select a block to fill it; fixed text and dividers come from the frame.">
+            <TemplateComposer draft={draft} frame={frame} inc={inc} customer={customer} subjectError={subjectError} fieldError={fieldError} onChange={onChange} />
+          </Field>
+        ) : (
+          <Field label={`2. Slots · ${filledSlots(draft, frame).length} filled`}>
+            <PlacementEditor draft={draft} frame={frame} onChange={onChange} error={fieldError} />
+          </Field>
+        )}
+      </FieldGroup>
     </div>
   );
 }
